@@ -365,15 +365,15 @@ export interface BashOutput {
  * Returns { pattern, path } if detected, null otherwise
  */
 export function detectPaprGrepCommand(command: string): { pattern: string; path: string } | null {
-  // Match: grep [options] "pattern" path/to/PAPR/...
-  // Also match: grep [options] pattern path/to/PAPR/... (without quotes)
-  const grepRegex = /\bgrep\s+(?:-[a-zA-Z]+\s+)*["']?([^"'\s]+)["']?\s+(.+)/i;
+  // Match: grep [options] "multi word pattern" path/to/PAPR/...   (quoted: keep the whole phrase)
+  // Also match: grep [options] pattern path/to/PAPR/...            (unquoted: one word)
+  const grepRegex = /\bgrep\s+(?:-[a-zA-Z]+\s+)*(?:"([^"]+)"|'([^']+)'|([^"'\s]+))\s+(.+)/i;
   const match = command.match(grepRegex);
   
   if (!match) return null;
   
-  const pattern = match[1];
-  const grepPath = match[2].trim();
+  const pattern = match[1] ?? match[2] ?? match[3]!;
+  const grepPath = match[4]!.trim();
 
   if (isPaprAppsOrJobsSearchPath(grepPath)) {
     return { pattern, path: grepPath };
@@ -389,6 +389,51 @@ export function detectPaprContextGrepCommand(command: string): { pattern: string
   const grepPath = m[4]!.trim().replace(/\\/g, "/");
   const inPapr = /(?:\/orgs\/[^/]+\/namespaces\/[^/]+|\/Papr|\$\{?PAPR_HOME\}?)\/(?:documents|workspace|repos\/[^/\s"']+)(?:[/\s"']|$)/i;
   return inPapr.test(grepPath) ? { pattern: m[1] ?? m[2] ?? m[3]!, path: m[4]!.trim() } : null;
+}
+
+/**
+ * grep of the chat export (Chats/*.txt under the Papr Work folder) or of chats.db: the agent is looking for something
+ * said earlier, so it gets earlier-context hits (whole messages), never code pointers.
+ */
+export function detectPaprChatGrepCommand(command: string): { pattern: string; path: string } | null {
+  const m = command.match(/\bgrep\s+(?:-[a-zA-Z]+\s+)*(?:"([^"]+)"|'([^']+)'|([^"'\s]+))\s+(.+)/i);
+  if (!m) return null;
+  const p = m[4]!.trim().replace(/\\/g, "/");
+  const inPapr = /(?:\/orgs\/[^/]+\/namespaces\/[^/]+|\/Papr|\$\{?PAPR_HOME\}?)\/Chats(?:[/\s"']|$)/i;
+  return inPapr.test(p) ? { pattern: m[1] ?? m[2] ?? m[3]!, path: m[4]!.trim() } : null;
+}
+
+/** What the on-device code search embeds for a grep: pattern words + the user's request (searchQuery.ts). */
+async function deviceQuery(pattern: string): Promise<string> {
+  try {
+    const [{ codeSearchQuery }, { getUserMessageForTools }] = await Promise.all([
+      import("./codeEmbed/searchQuery.js"),
+      import("./context.js"),
+    ]);
+    return codeSearchQuery(pattern, getUserMessageForTools());
+  } catch {
+    return pattern;
+  }
+}
+
+/** Earlier-context block for a chat/doc grep: the user's request is the question when there is one. "" on any miss. */
+async function earlierContextBlock(pattern: string, kind: "chat" | "doc"): Promise<string> {
+  try {
+    const [{ getContextSearchRuntime }, { contextBlock }, { getUserMessageForTools }, { patternWords }] = await Promise.all([
+      import("./contextSearch/runtime.js"),
+      import("./contextSearch/format.js"),
+      import("./context.js"),
+      import("./codeEmbed/searchQuery.js"),
+    ]);
+    const rt = await getContextSearchRuntime();
+    if (!rt) return "";
+    const req = getUserMessageForTools()?.trim();
+    const q = [patternWords(pattern), req ? req.slice(0, 600) : ""].filter(Boolean).join("\n");
+    const r = await rt.search(q, { k: 3, kind });
+    return contextBlock(r);
+  } catch {
+    return "";
+  }
 }
 
 /** grep/rg flags that take a value as the next token (so the value is not mistaken for the pattern). */
@@ -508,12 +553,12 @@ export interface DeviceGrepHits {
 export function mergeDeviceHits(
   device: DeviceGrepHits["hits"],
   memory: MemoryCodeSearch["hits"],
-): MemoryCodeSearch["hits"] {
+): Array<MemoryCodeSearch["hits"][number] & { lineStart?: number; lineEnd?: number }> {
   const norm = (p: string) => p.replace(/\\/g, "/");
   const have = (p: string) => device.some((d) => norm(p) === d.path || norm(p).endsWith(`/${d.path}`));
   const floor = Math.min(...device.map((d) => d.score));
   const rest = memory.filter((m) => m.path && !have(m.path)).map((m, i) => ({ path: m.path, score: floor - 0.001 * (i + 1) }));
-  return [...device.map((d) => ({ path: d.path, score: d.score })), ...rest];
+  return [...device.map((d) => ({ path: d.path, score: d.score, lineStart: d.lineStart, lineEnd: d.lineEnd })), ...rest];
 }
 
 export function deviceHitsBlock(dev: DeviceGrepHits): string {
@@ -534,7 +579,7 @@ async function searchPaprMemoryForCode(
     const paprKey = await getApiKey('PAPR_API_KEY');
     
     if (!paprKey) {
-      return none; // No PAPR key, skip memory search
+      return none; // No PAPR key: code pointers still run without memory
     }
     
     // Import Papr client
@@ -600,6 +645,7 @@ async function searchPaprMemoryForCode(
       return none;
     }
     
+    // papr-code-search v2 ranks these hits (with the code graph and link sources) after grep finishes.
     const hits = response.data.memories.map((m) => {
       const md = m.customMetadata as Record<string, string> | undefined;
       return { path: md?.file_path ?? "", score: typeof m.score === "number" ? m.score : 0 };
@@ -929,19 +975,33 @@ async function executeBashCommandInner(
         );
       }
       // On-device papr-embed-code (Neural Engine / ONNX) runs alongside; never blocks grep (2 s budget, [] when not ready).
-      devicePromise = import("./codeEmbed/runtime.js").then((m) => m.deviceHitsForGrep(grepInfo.path, grepInfo.pattern));
+      // Query = the pattern as words + the user's request (Code Bench: 29 -> 41 of 50 misses in the semantic top 10).
+      devicePromise = deviceQuery(grepInfo.pattern).then((q) =>
+        import("./codeEmbed/runtime.js").then((m) => m.deviceHitsForGrep(grepInfo.path, q)),
+      );
     }
 
-    if (contextGrep) {
-      devicePromise = import("./codeEmbed/runtime.js").then((m) => m.deviceHitsForGrep(contextGrep.path, contextGrep.pattern));
+    // documents/ greps and greps of the chat export: earlier-context search (keyword + papr-embed + Jev, whole
+    // messages / sections). workspace/ and repos/ keep the code index hits.
+    const chatGrep = grepInfo || contextGrep ? null : detectPaprChatGrepCommand(command);
+    const docGrep = contextGrep && /\/documents(?:[/\s"']|$)/.test(contextGrep.path.replace(/\\/g, "/")) ? contextGrep : null;
+    let contextPromise: Promise<string> | null = null;
+    if (docGrep || chatGrep) {
+      const g = (docGrep ?? chatGrep)!;
+      contextPromise = earlierContextBlock(g.pattern, docGrep ? "doc" : "chat");
+    }
+    if (contextGrep && !docGrep) {
+      devicePromise = deviceQuery(contextGrep.pattern).then((q) =>
+        import("./codeEmbed/runtime.js").then((m) => m.deviceHitsForGrep(contextGrep.path, q)),
+      );
     }
 
     // The user's own git repos (~/Developer/…): on-device hits once they allowed the repo; asked once otherwise.
-    const repoGrep = grepInfo || contextGrep ? null : detectRepoGrepCommand(command);
+    const repoGrep = grepInfo || contextGrep || chatGrep ? null : detectRepoGrepCommand(command);
     let repoAsk: string | undefined;
     if (repoGrep) {
       devicePromise = import("./codeEmbed/repoGrep.js").then(async (m) => {
-        const r = await m.repoHitsForGrep(repoGrep.path, repoGrep.pattern, 2_000, cwd ? cwd.replace(/^~(?=\/|$)/, os.homedir()) : undefined);
+        const r = await m.repoHitsForGrep(repoGrep.path, await deviceQuery(repoGrep.pattern), 2_000, cwd ? cwd.replace(/^~(?=\/|$)/, os.homedir()) : undefined);
         repoAsk = r.askRepo;
         return r;
       });
@@ -1108,6 +1168,11 @@ async function executeBashCommandInner(
       }
     }
 
+    if (contextPromise) {
+      const block = await contextPromise.catch(() => "");
+      if (block) memoryResults = memoryResults ? `${block}\n${memoryResults}` : block;
+    }
+
     // On-device hits lead: same model the ranking was tuned on (papr-embed-code), current local files, no network.
     if ((grepInfo || contextGrep || repoGrep) && devicePromise) {
       const dev = await devicePromise.catch(() => null);
@@ -1134,6 +1199,16 @@ async function executeBashCommandInner(
     let sanitizedStdout = sanitizeError(stdout || "", apiKeys);
     const sanitizedStderr = sanitizeError(stderr || "", apiKeys);
     
+    // papr-code-search v2: ≤5 ranked pointers (papr-embed + code graph + bm25 + command/load/table/entity links).
+    // Runs even when memory returned nothing; "" on any failure.
+    if (grepInfo) {
+      const { codePointersForGrep } = await import("./codeSearchV2.js");
+      // Lexical/link sources use the grep pattern, not the boilerplate memory query ("Find Papr mini-apps code…").
+      const { getUserMessageForTools } = await import("./context.js");
+      const pointers = await codePointersForGrep(grepInfo.path, command, grepInfo.pattern, grepInfo.pattern, memoryHits, stdout || "", getUserMessageForTools());
+      if (pointers) memoryResults = memoryResults ? `${pointers}\n${memoryResults}` : pointers;
+    }
+
     // Combine memory results with grep results if available
     if (memoryResults && sanitizedStdout) {
       sanitizedStdout = `${memoryResults}\n\n=== Grep Results (Exact Match) ===\n${sanitizedStdout}`;
@@ -1175,6 +1250,16 @@ async function executeBashCommandInner(
     });
     if (sqliteWarnings.length > 0) {
       sanitizedStdout += formatSqlitePathWarningBlock(sqliteWarnings);
+    }
+
+    // papr-code-harness v1.2: note when the agent repeats the same command with the same output
+    try {
+      const { checkLoop } = await import("./loopBreaker.js");
+      const { getCurrentChatId, getCurrentDelegationJobId } = await import("./context.js");
+      const sid = getCurrentDelegationJobId() ?? getCurrentChatId() ?? "";
+      sanitizedStdout += checkLoop(sid, input.command, `${stdout ?? ""}\u0000${stderr ?? ""}`);
+    } catch {
+      // best-effort only
     }
 
     const appDbGuidance = buildAppDbBashGuidance(command);
