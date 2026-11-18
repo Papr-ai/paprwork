@@ -10,12 +10,20 @@
  * Nothing here ever blocks or fails a grep: search has a hard time budget, indexing runs in the background a few
  * files per tick, and every error degrades to "no on-device hits".
  *
- * Env: PAPR_CODE_EMBED=0 turns it off. PAPR_CODE_EMBED_DOWNLOAD=0 never downloads the model.
+ * Also indexes the Papr Work folder's non-code context (documents/, workspace/, repos/<name>/): adopted at startup,
+ * kept fresh by the existing watchers (cloud-sync workspace watcher for workspace/, a documents/repos watcher here).
+ *
+ * Cloud tier (cloud agent gateway, or a device that fails the on-device checks): no model is loaded. Files the cloud
+ * lacks are chunked with the model's tokenizer (exact boundaries) and sent as text; memory embeds them with the same
+ * model and does not store the text. Search is server-embedded. PAPR_CODE_EMBED_TIER=cloud forces it (tests).
+ * Env: PAPR_CODE_EMBED=0 turns it off. PAPR_CODE_EMBED_LOCAL=0 never runs the model on this device (cloud tier, or off). PAPR_CODE_EMBED_CONTEXT=0 skips documents/workspace/repos. PAPR_CODE_EMBED_DOWNLOAD=0 never downloads the model.
  *      PAPR_CODE_EMBED_CLOUD_SYNC=0 never uploads vectors. PAPR_CODE_EMBED_COREML=0 stays on ONNX. PAPR_CODE_EMBED_DATA_DIR overrides <PAPR_HOME>/data. PAPR_CODE_EMBED_HELPER = path to the Swift helper.
  */
 import * as fs from "fs";
 import * as path from "path";
-import { CodeIndexer } from "./codeIndexer.js";
+import * as os from "os";
+import { CodeIndexer, QUARANTINE_AFTER, SKIP_DIRS } from "./codeIndexer.js";
+import { contextEnabled, contextRootFor, contextRoots, contextSkip } from "./contextRoots.js";
 import type { PostClient } from "./cloudSync.js";
 import { availableMemBytes, canRunNow, readDeviceFacts, selfTestPasses, staticTier, type EmbedTier } from "./deviceHealth.js";
 import { CODE_EMBED_DIM, CODE_EMBED_MODEL, downloadModel, modelDir, WorkerOnnxEmbedder, modelInstalled, type Embedder } from "./embedder.js";
@@ -48,6 +56,14 @@ export interface DeviceHit {
 const REFRESH_EVERY_MS = 30_000;
 const SYNC_EVERY_MS = 5 * 60_000;
 const TICK_MS = 250;
+/** The on-device embed process died on its own (native abort, OOM kill): wait before loading it again, doubling. */
+export const CRASH_BACKOFF_MS = 30_000;
+export const CRASH_BACKOFF_MAX_MS = 30 * 60_000;
+/** This many crashes within CRASH_WINDOW_MS turns the local tier off for CRASH_DISABLE_MS (persisted across restarts,
+ *  so a crash that also takes the app down cannot loop either). */
+export const CRASH_LIMIT = 3;
+export const CRASH_WINDOW_MS = 60 * 60_000;
+export const CRASH_DISABLE_MS = 24 * 60 * 60_000;
 
 export class CodeEmbedRuntime {
   readonly store: CodeVectorStore;
@@ -55,6 +71,10 @@ export class CodeEmbedRuntime {
   tier: EmbedTier;
   tierReasons: string[];
   private emb: Embedder | null = null;
+  /** The ONNX base process (also the upgrade's long-document fallback). */
+  private base: Embedder | null = null;
+  /** No embedder load before this time (backoff after a crash or failed load). */
+  private retryAt = 0;
   private embLoading: Promise<Embedder | null> | null = null;
   private downloading: Promise<void> | null = null;
   private refreshedAt = new Map<string, number>();
@@ -75,6 +95,21 @@ export class CodeEmbedRuntime {
     const decision = staticTier(readDeviceFacts(freeDisk), { cloudAvailable: d.cloudAvailable });
     this.tier = d.tierOverride ?? decision.tier;
     this.tierReasons = decision.reasons;
+    const fallback: EmbedTier = d.cloudAvailable ? "cloud" : "off";
+    // A blob still marked in flight means the last run died while embedding it (an older build ran ONNX in the
+    // gateway, so a native abort took everything down): count it against that blob and as a crash.
+    const crashed = this.store.takeInflight();
+    if (crashed) {
+      this.store.noteEmbedFailure(crashed);
+      this.noteCrash();
+    }
+    if (this.tier === "local" && process.env.PAPR_CODE_EMBED_LOCAL === "0") {
+      this.tier = fallback;
+      this.tierReasons = ["on-device embedding turned off (PAPR_CODE_EMBED_LOCAL=0)"];
+    } else if (this.tier === "local" && this.localDisabledUntil() > Date.now()) {
+      this.tier = fallback;
+      this.tierReasons = [`on-device embedder crashed ${CRASH_LIMIT} times; off until ${new Date(this.localDisabledUntil()).toISOString()}`];
+    }
     this.indexer = new CodeIndexer({
       store: this.store,
       tier: () => this.tier,
@@ -84,10 +119,82 @@ export class CodeEmbedRuntime {
     });
   }
 
+  /** Cloud client only while the active workspace is still the one this index belongs to. */
+  private async cloudForScope(): Promise<PostClient | null> {
+    if (this.d.scope && this.d.activeScope && this.d.activeScope() !== this.d.scope) return null;
+    const c = await this.d.cloud();
+    if (this.d.scope && this.d.activeScope && this.d.activeScope() !== this.d.scope) return null;
+    return c;
+  }
+
+  /** Cloud tier: the model's tokenizer only (no ONNX), so chunks match what a Mac cuts. null while it downloads. */
+  tokenCounter(): Promise<((s: string) => number) | null> {
+    if (this.counter) return Promise.resolve(this.counter);
+    if (!this.counterLoading) {
+      this.counterLoading = (async () => {
+        try {
+          if (!this.d.loadTokenCounter && !tokenizerInstalled(this.d.dataDir)) {
+            this.status = "downloading tokenizer";
+            await downloadTokenizer(this.d.dataDir);
+          }
+          this.counter = await (this.d.loadTokenCounter ?? loadTokenCounter)(this.d.dataDir);
+          this.status = "ready (cloud tier)";
+          return this.counter;
+        } catch (e) {
+          this.status = `tokenizer failed: ${(e as Error).message}`;
+          return null;
+        } finally {
+          this.counterLoading = null;
+        }
+      })();
+    }
+    return this.counterLoading;
+  }
+
+  private crashTimes(): number[] {
+    try {
+      return (JSON.parse(this.store.getMeta("embed_crashes") ?? "[]") as number[]).filter((t) => Date.now() - t < CRASH_WINDOW_MS);
+    } catch {
+      return [];
+    }
+  }
+
+  private localDisabledUntil(): number {
+    return Number(this.store.getMeta("local_disabled_until") ?? 0) || 0;
+  }
+
+  /** Record an embed-process crash; after CRASH_LIMIT in the window, turn the local tier off (persisted). */
+  private noteCrash(): void {
+    const times = [...this.crashTimes(), Date.now()];
+    this.store.setMeta("embed_crashes", JSON.stringify(times));
+    this.retryAt = Date.now() + Math.min(CRASH_BACKOFF_MAX_MS, CRASH_BACKOFF_MS * 2 ** (times.length - 1));
+    if (times.length >= CRASH_LIMIT) {
+      const until = Date.now() + CRASH_DISABLE_MS;
+      this.store.setMeta("local_disabled_until", String(until));
+      if (this.tier === "local") {
+        this.tier = this.d.cloudAvailable ? "cloud" : "off";
+        this.tierReasons = [`on-device embedder crashed ${times.length} times in an hour; off until ${new Date(until).toISOString()}`];
+      }
+    }
+  }
+
+  /** The embed process died on its own: drop it, count the crash, and back off before loading it again. */
+  private onEmbedderDied(e: Embedder, why: string): void {
+    if (this.emb !== e && this.base !== e) return;
+    const up = this.emb !== e ? this.emb : null;
+    this.emb = null;
+    this.base = null;
+    void up?.close().catch(() => undefined);
+    this.noteCrash();
+    this.status = this.tier === "local" ? `embedder crashed (${why}); retrying after ${new Date(this.retryAt).toISOString()}` : `embedder crashed (${why}); ${this.tierReasons[0]}`;
+    console.warn(`[codeEmbed] ${this.status}`);
+  }
+
   /** The loaded embedder, starting download/load in the background. Resolves null while unavailable. */
   embedder(): Promise<Embedder | null> {
     if (this.emb) return Promise.resolve(this.emb);
     if (this.tier !== "local") return Promise.resolve(null);
+    if (Date.now() < this.retryAt) return Promise.resolve(null);
     if (!(this.d.installed ?? modelInstalled)(this.d.dataDir)) {
       if (!this.downloading && process.env.PAPR_CODE_EMBED_DOWNLOAD !== "0") {
         this.status = "downloading model";
@@ -103,23 +210,36 @@ export class CodeEmbedRuntime {
       this.embLoading = (async () => {
         try {
           const e = await (this.d.loadEmbedder ?? ((r) => WorkerOnnxEmbedder.start(r)))(this.d.dataDir);
-          // Speed self-test: catches emulation and throttled laptops the static rules miss.
-          const t = Date.now();
-          for (let i = 0; i < 8; i++) await e.embedQuery(`self test ${i}: where is the retry logic`);
-          if (!selfTestPasses(Date.now() - t)) {
+          const ex = e as Embedder & { onExit?: (l: (i: { code: number | null; signal: string | null }) => void) => void };
+          ex.onExit?.((i) => this.onEmbedderDied(e, String(i.signal ?? i.code)));
+          // Speed self-test: catches emulation and throttled laptops the static rules miss. One untimed warm-up
+          // (first run allocates and JITs), then up to 2 timed rounds: one busy moment must not disable it all session.
+          await e.embedQuery("warm up");
+          let ms = Infinity;
+          for (let round = 0; round < 2 && !selfTestPasses(ms); round++) {
+            const t = Date.now();
+            for (let i = 0; i < 8; i++) await e.embedQuery(`self test ${i}: where is the retry logic`);
+            ms = Date.now() - t;
+          }
+          if (!selfTestPasses(ms)) {
             this.tier = this.d.cloudAvailable ? "cloud" : "off";
             this.tierReasons = [`self-test too slow (${Date.now() - t} ms for 8 queries)`];
             await e.close();
             this.status = "self-test failed";
             return null;
           }
+          if ((e as { dead?: boolean }).dead) return null; // died during the self-test (already counted)
           this.emb = e;
+          this.base = e;
           this.status = `ready (${e.constructor.name})`;
           this.kick(true); // index now instead of waiting for the idle re-check
           this.startUpgrade(e);
           return e;
         } catch (err) {
           this.status = `load failed: ${(err as Error).message}`;
+          // A process that died while loading or self-testing counts as a crash too, so it cannot be retried in a loop.
+          if (/exited/.test((err as Error).message ?? "")) this.noteCrash();
+          else this.retryAt = Date.now() + CRASH_BACKOFF_MS;
           return null;
         } finally {
           this.embLoading = null;
@@ -157,6 +277,58 @@ export class CodeEmbedRuntime {
     this.kick();
   }
 
+  /** A file under a known root changed on disk (app watcher, agent write, summary/README regenerated): mark it
+   *  pending now so it is re-embedded in the background before the next grep, not after the 30 s rescan. */
+  noteChange(absPath: string): boolean {
+    let root = [...this.roots].find((r) => absPath.startsWith(r + path.sep));
+    if (!root && this.d.paprRoot && contextEnabled()) {
+      // A new repo cloned into repos/, or documents/ created after startup: adopt it now.
+      const ctx = contextRootFor(absPath, this.d.paprRoot);
+      if (ctx && fs.existsSync(ctx)) {
+        this.touch(ctx, true);
+        return true;
+      }
+    }
+    if (!root) return false;
+    const rel = path.relative(root, absPath).split(path.sep);
+    const extra = contextSkip(root);
+    if (rel.some((seg) => SKIP_DIRS.has(seg) || seg.startsWith(".") || extra?.dirs.has(seg))) return false;
+    if (extra?.file?.test(rel.join("/"))) return false;
+    if (fs.existsSync(absPath)) this.indexer.noteWrite(root, absPath);
+    else this.indexer.refresh(root);
+    this.kick();
+    return true;
+  }
+
+  /** Startup: fetch/load the model in the background and keep previously indexed roots fresh. Never throws. */
+  warm(): void {
+    if (this.tier === "off") return;
+    for (const r of this.store.roots()) if (fs.existsSync(r)) this.roots.add(r);
+    for (const r of this.contextRoots()) this.roots.add(r);
+    if (this.tier === "cloud") {
+      void this.tokenCounter().then((c) => { if (c) for (const r of this.roots) this.touch(r, true); });
+      return;
+    }
+    void this.embedder().then((e) => { if (e) for (const r of this.roots) this.touch(r, true); });
+  }
+
+  /** documents/, workspace/, repos/<name>/ that exist now ([] when off or no Papr root). */
+  contextRoots(): string[] {
+    return this.d.paprRoot && contextEnabled() ? contextRoots(this.d.paprRoot) : [];
+  }
+
+  info() {
+    // Device facts and crash history, so a report like "the gateway keeps crashing" comes with the machine it ran on.
+    const f = readDeviceFacts(null);
+    const GBf = (b: number) => Math.round((b / 1e9) * 10) / 10;
+    return {
+      scope: this.store.scope(), tier: this.tier, reasons: this.tierReasons, status: this.status, backend: this.backend,
+      modelInstalled: (this.d.installed ?? modelInstalled)(this.d.dataDir), roots: this.roots.size, ...this.store.stats(),
+      device: { platform: f.platform, arch: f.arch, os: `${os.type()} ${os.release()}`, cpu: f.cpuModel, cores: f.physicalCores, ramGB: GBf(f.totalMemBytes), availableGB: GBf(f.freeMemBytes), translated: f.translated },
+      crashes: { lastHour: this.crashTimes().length, localDisabledUntil: this.localDisabledUntil() || null, quarantined: this.store.quarantined(QUARANTINE_AFTER).size },
+    };
+  }
+
   /** Background: embed pending files a few at a time, then sync vectors to the cloud. One loop at a time. */
   private kick(now = false): void {
     if (this.loop && !now) return;
@@ -164,7 +336,12 @@ export class CodeEmbedRuntime {
     const tick = async () => {
       try {
         const r = await this.indexer.embedPending(4);
-        const pending = this.store.pendingBlobs().length;
+        // Quarantined blobs are not pending on device: counting them would spin this loop forever.
+        const pending = this.tier === "local" ? this.indexer.localPending().length : this.store.pendingBlobs().length;
+        if ((this.tier as EmbedTier) === "cloud") {
+          this.loop = setTimeout(tick, 0); // the local tier just turned off (crashes): carry on in the cloud
+          return;
+        }
         if (r.embedded > 0 || (pending > 0 && r.skipped === null)) {
           this.loop = setTimeout(tick, TICK_MS);
           return;
