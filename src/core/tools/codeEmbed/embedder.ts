@@ -137,6 +137,61 @@ class OnnxEmbedder implements Embedder {
   }
 }
 
+/** Tokenizer files only (~11 MB): enough for a cloud-tier device to cut the exact chunks a Mac would, no model. */
+export const TOKENIZER_FILES = ["tokenizer.json", "tokenizer_config.json"] as const;
+
+export function tokenizerInstalled(root: string): boolean {
+  return TOKENIZER_FILES.every((f) => sizeIs(path.join(modelDir(root), f), MODEL_MANIFEST[f]!.size));
+}
+
+/** Download just the tokenizer (pinned, verified, resumable: same path as the model download). */
+export function downloadTokenizer(root: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  const manifest = Object.fromEntries(TOKENIZER_FILES.map((f) => [f, MODEL_MANIFEST[f]!]));
+  return downloadModel(root, fetchImpl, { coreml: false, manifest, files: TOKENIZER_FILES });
+}
+
+/** Token counter with the model's tokenizer (pure JS, no onnxruntime). */
+export async function loadTokenCounter(root: string): Promise<(text: string) => number> {
+  const dir = modelDir(root);
+  const { Tokenizer }: any = await import("@huggingface/tokenizers");
+  const tok = new Tokenizer(
+    JSON.parse(fs.readFileSync(path.join(dir, "tokenizer.json"), "utf8")),
+    JSON.parse(fs.readFileSync(path.join(dir, "tokenizer_config.json"), "utf8")),
+  );
+  return (text: string) => tok.encode(text, { add_special_tokens: false }).ids.length;
+}
+
+/** Lower a process to background priority. Never throws (already lower, or gone). */
+export function lowerPriority(pid: number | undefined, nice = EMBED_NICE): void {
+  if (!pid) return;
+  try {
+    if (os.getPriority(pid) < nice) os.setPriority(pid, nice);
+  } catch {}
+}
+
+/** Indexing is background work: the embed process runs at this nice level (below the app, above idle). */
+export const EMBED_NICE = 10;
+/** Threads for the ONNX embed process: min(4, cores/2). Measured on an M2 Pro: 2 threads doubles query latency (677 vs
+ *  348 ms) and ONNX is the only search path on Intel and Windows, so the thread count stays; nice 10 plus no spinning
+ *  is what keeps indexing out of the user's way (the kernel gives the app the cores first). */
+export const EMBED_THREADS = Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));
+
+/** ONNX session options. allow_spinning off: idle threads sleep instead of busy-waiting between runs (ORT spins by
+ *  default, which shows as CPU use with no work done). */
+export function onnxSessionOptions(threads: number): Record<string, unknown> {
+  return {
+    executionProviders: ["cpu"],
+    graphOptimizationLevel: "all",
+    // No BFC arena: it grows to the largest run ever seen and never gives memory back, and an arena Extend that
+    // fails under memory pressure aborts the process. Plain allocations free after each run.
+    enableCpuMemArena: false,
+    enableMemPattern: false,
+    intraOpNumThreads: threads,
+    interOpNumThreads: 1,
+    extra: { session: { intra_op: { allow_spinning: "0" }, inter_op: { allow_spinning: "0" } } },
+  };
+}
+
 /** Load the on-device embedder. Throws if packages or model files are missing. */
 export async function loadEmbedder(root: string, opts: { threads?: number } = {}): Promise<Embedder> {
   const dir = modelDir(root);
@@ -151,16 +206,7 @@ export async function loadEmbedder(root: string, opts: { threads?: number } = {}
   if (typeof eos !== "number") throw new Error("tokenizer has no <|endoftext|>");
   const session = await (ort.InferenceSession ?? ort.default.InferenceSession).create(
     path.join(dir, "onnx/model_quantized.onnx"),
-    {
-      executionProviders: ["cpu"],
-      graphOptimizationLevel: "all",
-      // No BFC arena: it grows to the largest run ever seen and never gives memory back, and an arena Extend that
-      // fails under memory pressure aborts the process. Plain allocations free after each run.
-      enableCpuMemArena: false,
-      enableMemPattern: false,
-      // Leave cores for the app: indexing is background work.
-      intraOpNumThreads: opts.threads ?? Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))),
-    },
+    onnxSessionOptions(opts.threads ?? EMBED_THREADS),
   );
   return new OnnxEmbedder(ort.Tensor ? ort : ort.default, session, tok, eos);
 }
@@ -253,12 +299,14 @@ export class WorkerOnnxEmbedder implements Embedder {
       // the gateway already loads onnxruntime-node with.
       execPath: process.execPath,
       execArgv,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", PAPR_EMBED_ROOT: root, PAPR_EMBED_THREADS: opts.threads ? String(opts.threads) : "", ...opts.env },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", PAPR_EMBED_ROOT: root, PAPR_EMBED_THREADS: String(opts.threads ?? EMBED_THREADS), ...opts.env },
       serialization: "advanced", // Float32Array crosses as-is
       stdio: ["ignore", "ignore", "inherit", "ipc"],
     });
     child.unref();
     (child as any).channel?.unref?.();
+    // Background priority from the start (the child also lowers itself; this covers test fixtures and races).
+    lowerPriority(child.pid);
     await new Promise<void>((ok, err) => {
       const t = setTimeout(() => { child.kill(); err(new Error("embed process load timeout")); }, 120_000);
       const onExit = (c: number | null, s: string | null) => { clearTimeout(t); err(new Error(`embed process exited during load (${s ?? c})`)); };
