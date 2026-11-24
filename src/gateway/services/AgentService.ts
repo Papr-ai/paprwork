@@ -205,6 +205,22 @@ export interface IsolatedJobRunDiagnostics {
   maxTurns?: number;
 }
 
+/** Any tool that names an app, job or repo path also adopts it in the on-device code index (fire-and-forget). */
+async function wrapToolsForCodeIndex<T extends Record<string, any>>(tools: T): Promise<T> {
+  try {
+    const [{ wrapToolsWithIndexOnTouch }, { noteCodeEmbedTouch }, { getPaprRoot }] = await Promise.all([
+      import("../../core/tools/codeEmbed/touch.js"),
+      import("../../core/tools/codeEmbed/runtime.js"),
+      import("../../core/utils/paprRoot.js"),
+    ]);
+    return wrapToolsWithIndexOnTouch(tools, noteCodeEmbedTouch, () => {
+      try { return getPaprRoot(); } catch { return undefined; }
+    });
+  } catch {
+    return tools;
+  }
+}
+
 export class AgentService {
   private storageManager: StorageManager;
   private sessionManager: ChatSessionManager;
@@ -1763,9 +1779,13 @@ export class AgentService {
       // turn end. Reset here so a previous turn's searches can never be
       // attributed to this turn's answer.
       resetSearchOutcomes(chatId);
-      const registryTools = wrapToolsWithMemorySearchFirstGate(
-        this.toolRegistry.getToolsForMastra(options?.allowedToolIds),
-      );
+      const registryTools = runtime.tools
+        ? wrapToolsWithMemorySearchFirstGate(
+            await wrapToolsForCodeIndex(
+              this.toolRegistry.getToolsForMastra(options?.allowedToolIds),
+            ),
+          )
+        : {};
 
       // Which schemas ride in the request. Decided once, here, and never
       // revised mid-turn: the tool block sits in the cached prefix, so one
