@@ -87,7 +87,7 @@ export function registerFocusRoutes(app: Express): void {
       );
       // Done on a goal's item: snapshot the goal's number so the brief can say in 14 days whether it moved.
       const readouts = await import("./focusReadouts.js");
-      const goalId = status === "complete" ? readouts.goalIdOf(str(b.title), str(b.why)) : null;
+      const goalId = status === "complete" ? (/^G\d+$/.test(str(b.goalId)) ? str(b.goalId) : readouts.goalIdOf(str(b.title), str(b.why))) : null;
       if (goalId) await readouts.startReadout({ key: String(req.params.key), goalId, title: str(b.title) }).catch(() => null);
       else await readouts.cancelReadout(String(req.params.key)).catch(() => undefined);
       void changed("reviews");

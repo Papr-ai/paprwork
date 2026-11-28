@@ -63,7 +63,7 @@ function Card({ i, type, onReview }: { i: BriefItem; type: string; onReview: OnR
   switch (type) {
     case "timeline": return <TimelineCard i={i} onReview={onReview} />;
     case "priorities":
-      return <div className="card"><div className="pri-head"><span className="pri-rank">{i.rank}</span><div className="pri-body"><div className="pri-title">{i.title}</div><div className="pri-why">{i.why ?? ""}</div></div></div><Meta i={i} /><Hover i={i} onReview={onReview} /></div>;
+      return <div className="card"><div className="pri-head"><span className="pri-rank">{i.rank}</span><div className="pri-body"><div className="pri-title">{i.title}</div>{i._goalLabel ? <div className="pri-goal">{i._goalLabel}</div> : null}<div className="pri-why">{i.why ?? ""}</div></div></div><Meta i={i} /><Hover i={i} onReview={onReview} /></div>;
     case "tracker": {
       const pct = Math.round(((i.current ?? 0) / (i.target || 1)) * 100);
       return <div className="card"><div className="tracker-label"><span>{i.label}</span><span className="tracker-val">{i.current}/{i.target} {i.unit ?? ""}</span></div>
