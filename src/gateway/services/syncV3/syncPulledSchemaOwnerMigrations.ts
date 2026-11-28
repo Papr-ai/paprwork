@@ -313,7 +313,13 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
    * the schema is checked and tested like the owner — audit E).
    */
   includeLinked?: boolean;
-}): Promise<{ copied: string[]; skipped: string[] }> {
+  /**
+   * Propose: a draft migration mirrored here earlier and since deleted from the
+   * app folder is moved aside (never ran on the real database), so it isn't
+   * proposed again (#1105).
+   */
+  pruneDeleted?: boolean;
+}): Promise<{ copied: string[]; skipped: string[]; removed?: string[] }> {
   const paprRoot = input.paprRoot ?? getPaprRoot();
   const appDir =
     input.appsRoot !== undefined
@@ -322,6 +328,7 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
   const databasesDir = path.join(appDir, "databases");
   const copied: string[] = [];
   const skipped: string[] = [];
+  const removed: string[] = [];
 
   if (!existsSync(databasesDir)) {
     return { copied, skipped };
@@ -346,6 +353,9 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
     const registrySlug = registrySlugForRepoSlug(owned, slug);
     const migrationsDir = path.join(databasesDir, slug, "migrations");
     const sqlFiles = await listSqlFilesInDir(migrationsDir);
+    const dbPath = owned.get(registrySlug);
+    const registryDir = path.join(paprRoot, "data", "databases", registrySlug, "migrations");
+    const mirroredNow: string[] = [];
     for (const fileName of sqlFiles) {
       const repoPath = `databases/${registrySlug}/migrations/${fileName}`;
       // A declined proposal's migration is moved to _quarantine in the real
@@ -370,8 +380,10 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
       });
       if (outcome.kind === "written") {
         copied.push(outcome.registryRelativePath);
+        mirroredNow.push(fileName);
       } else if (outcome.kind === "unchanged") {
         skipped.push(repoPath);
+        mirroredNow.push(fileName);
       } else if (outcome.kind === "skipped") {
         skipped.push(`${repoPath} (${outcome.reason})`);
       } else if (outcome.kind === "conflict") {
@@ -380,9 +392,75 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
         skipped.push(repoPath);
       }
     }
+    if (dbPath && existsSync(registryDir)) {
+      removed.push(
+        ...(await trackAppFolderMirror(registryDir, dbPath, sqlFiles, mirroredNow, input.pruneDeleted === true)),
+      );
+    }
   }
 
-  return { copied, skipped };
+  return { copied, skipped, ...(input.pruneDeleted ? { removed } : {}) };
+}
+
+/** Names this app folder mirrored into the registry folder (dotfile: never staged or applied). */
+export const APP_FOLDER_MIRROR_MANIFEST = ".app-folder-mirrored.json";
+
+async function readMirrorManifest(registryDir: string): Promise<string[]> {
+  try {
+    const raw = JSON.parse(await fs.readFile(path.join(registryDir, APP_FOLDER_MIRROR_MANIFEST), "utf8"));
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Remember which registry migrations came from the app folder. With `prune`,
+ * one that is gone from the app folder and never ran on the real database
+ * (a deleted draft) moves to _quarantine/{name}.deleted. Applied ones stay:
+ * they are history. If the ledger can't be read, nothing is moved.
+ */
+export async function trackAppFolderMirror(
+  registryDir: string,
+  dbPath: string,
+  appFolderFiles: string[],
+  mirroredNow: string[],
+  prune: boolean,
+  readApplied: (dbPath: string) => Promise<Set<string> | null> = readRealLedgerIds,
+): Promise<string[]> {
+  const before = await readMirrorManifest(registryDir);
+  const inAppFolder = new Set(appFolderFiles);
+  const keep = new Set(mirroredNow);
+  const removed: string[] = [];
+  const gone = before.filter((f) => !inAppFolder.has(f) && existsSync(path.join(registryDir, f)));
+  if (prune && gone.length > 0) {
+    const applied = await readApplied(dbPath).catch(() => null);
+    for (const f of gone) {
+      if (!applied || applied.has(f.replace(/\.sql$/, ""))) {
+        keep.add(f);
+        continue;
+      }
+      const q = path.join(registryDir, "_quarantine");
+      await fs.mkdir(q, { recursive: true });
+      await fs.rename(path.join(registryDir, f), path.join(q, `${f}.deleted`));
+      removed.push(f);
+    }
+  } else {
+    for (const f of gone) keep.add(f);
+  }
+  const next = [...keep].sort();
+  if (next.join("\n") !== [...before].sort().join("\n")) {
+    await fs.writeFile(path.join(registryDir, APP_FOLDER_MIRROR_MANIFEST), `${JSON.stringify(next)}\n`);
+  }
+  return removed;
+}
+
+/** The real database's ledger (not test copies or held proposals). */
+async function readRealLedgerIds(dbPath: string): Promise<Set<string> | null> {
+  const { queryRegistryDatabase } = await import("../jobs/registryDbSchemaReader.js");
+  const ledger = await queryRegistryDatabase({ dbPath }, "SELECT id FROM schema_migrations");
+  if (!ledger) return null;
+  return new Set(ledger.rows.map((r) => String(r.id ?? "").replace(/\.sql$/, "")));
 }
 
 function isQuarantined(paprRoot: string, dbPath: string | undefined, fileName: string): boolean {
