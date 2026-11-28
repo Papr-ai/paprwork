@@ -67,6 +67,12 @@ async function call<T>(path: string, init?: RequestInit & { json?: unknown }): P
   return data;
 }
 
+/** Did it work? A done item's goal number when it was checked off vs now (focusReadouts.ts). */
+export interface Readout {
+  key: string; goalId: string; title: string; label: string; before: number; doneOn: string; dueOn: string;
+  after?: number | null; verdict?: "up" | "down" | "flat" | "no_data";
+}
+
 export const focusApi = {
   today: () => call<{ briefs: BriefRow[]; reviews: ReviewRow[] }>("/api/focus/today"),
   state: () => call<FocusState>("/api/workspace/focus"),
@@ -77,10 +83,11 @@ export const focusApi = {
   saveThree: (picks: FocusPick[]) => call<FocusState>("/api/workspace/focus", { method: "PUT", json: { picks, confirm: true } }),
   repick: () => call<FocusState>("/api/workspace/focus/repick", { method: "POST" }),
   startTracker: (goalId: string) => call("/api/workspace/focus/tracker", { method: "POST", json: { goalId } }),
-  review: (key: string, body: { briefDate: string; section: string; itemType: string; title: string; status: string; note?: string; taskId?: string }) =>
+  review: (key: string, body: { briefDate: string; section: string; itemType: string; title: string; status: string; note?: string; taskId?: string; why?: string }) =>
     call(`/api/focus/reviews/${encodeURIComponent(key)}`, { method: "PUT", json: body }),
   unreview: (key: string, briefDate?: string) =>
     call(`/api/focus/reviews/${encodeURIComponent(key)}${briefDate ? `?date=${encodeURIComponent(briefDate)}` : ""}`, { method: "DELETE" }),
+  readouts: (goal?: string) => call<{ rows: Readout[] }>(`/api/focus/readouts${goal ? `?goal=${encodeURIComponent(goal)}` : ""}`),
   briefJob: () => call<{ jobId: string }>("/api/focus/brief-job", { method: "POST" }),
   runJob: (jobId: string) => call("/api/jobs/run", { method: "POST", json: { jobId, wait: false } }),
 };
