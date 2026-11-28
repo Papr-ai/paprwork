@@ -248,6 +248,10 @@ export function buildPrReviewAgentPrompt(input: {
   branch?: string | null;
   headSha?: string | null;
   stagedPaths?: string[];
+  /** The plain-language checks the review sheet showed (step 9). */
+  checks?: Array<{ tone: string; text: string }>;
+  /** Set when accepting can delete team data. */
+  confirm?: string | null;
 }): string {
   const parts = [
     `Help me review an incoming contribute-back proposal for my app (${input.sourceAppId}).`,
@@ -271,8 +275,19 @@ export function buildPrReviewAgentPrompt(input: {
         : "";
     parts.push(`Files in proposal: ${preview}${extra}.`);
   }
+  if (input.checks && input.checks.length > 0) {
+    parts.push(`Checks shown to me: ${input.checks.map((c) => `[${c.tone}] ${c.text}`).join(" ")}`);
+  }
+  if (input.confirm) {
+    parts.push(`Accepting needs my explicit OK because: ${input.confirm}`);
+  }
   parts.push(
-    "Use check_cloud_app_contributions or list_cloud_app_prs, then get_cloud_app_pr_review({ requestId }) for the PR diff (Papr per-app GitHub token — not my personal GitHub login). Do not use inspect_cloud_repo or local edit_file to review this proposal. Optionally read_cloud_app_pr_file for full files. Summarize risks and recommend Accept or Decline; use resolve_cloud_app_pr to approve/reject.",
+    input.requestId
+      ? `Use get_cloud_app_pr_review({ requestId: "${input.requestId}" }) for the diff (Papr per-app GitHub token, not my personal GitHub login); read_cloud_app_pr_file for full files.`
+      : "Use list_cloud_app_prs, then get_cloud_app_pr_review({ requestId }) for the diff (Papr per-app GitHub token, not my personal GitHub login); read_cloud_app_pr_file for full files.",
+    "Do not use inspect_cloud_repo or edit_file to review it, and don't open the proposal preview folders (data/proposal-preview): I can see it myself with Try it, which runs it in Preview on a test copy of the team's data.",
+    "Tell me in plain words what it changes, anything risky (especially data: migrations, dropped or rewritten columns), and whether you'd accept or decline.",
+    "Don't accept or decline until I say so. Then use resolve_cloud_app_pr; if approve answers 409 destructive_change, show me the list and only retry with confirmDestructive: true after I agree.",
   );
   return parts.join(" ");
 }
@@ -302,7 +317,8 @@ export function buildProposalConflictMergeAgentPrompt(input: {
   parts.push(
     "Steps: 1) get_cloud_app_pr_review({ requestId }) for what the contributor changed; read_cloud_app_pr_file for their full versions and read_file on my local app for mine.",
     "2) For each overlapping spot, write a merged version that keeps the intent of both, and show me a short before/after per file. Do not write anything yet.",
-    "3) Only after I confirm: write the merged files into my app, publish with push_cloud_sync({ appId }), then resolve_cloud_app_pr({ requestId, action: \"approve\", mergedManually: true }). If that returns merge_not_published, the publish has not reached the web yet — wait for it and retry; don't tell me it's accepted until it succeeds.",
+    "3) Only after I confirm: write the merged files into my app (they show in Preview, not Live, until published), publish with push_cloud_sync({ appId }), then resolve_cloud_app_pr({ requestId, action: \"approve\", mergedManually: true }). If that returns merge_not_published, the publish has not reached the web yet — wait for it and retry; don't tell me it's accepted until it succeeds.",
+    "If the proposal has migrations (databases/<db>/migrations/*.sql), keep them as their own files: don't merge SQL into an existing migration or renumber ones I already published. A migration that drops or rewrites data needs my explicit OK first.",
     "Ignore build outputs (dist/, backend/bundle.json, __papr__/, metadata.json) — they are regenerated on publish. If the two changes can't sensibly be combined, say so and suggest declining.",
   );
   return parts.join(" ");

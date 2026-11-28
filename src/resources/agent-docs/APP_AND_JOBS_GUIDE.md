@@ -2966,7 +2966,11 @@ submit_cloud_app_pr({
 list_cloud_app_prs({ status: "pending" })
 get_cloud_app_pr_review({ requestId: "..." })
 resolve_cloud_app_pr({ requestId: "...", action: "approve" })  // merges PR, then Get updates (pullAppFromCloud) for sourceAppId
+// 409 destructive_change → show destructiveChanges, then (after the owner says yes) confirmDestructive: true
+// mergeState "conflict" → merge by hand, push_cloud_sync, then { action: "approve", mergedManually: true }
 ```
+
+Only accept/decline after the owner says so. The owner can **Try it** from the review sheet (Preview, test copy of team data); don't read `data/proposal-preview` yourself.
 
 There is **no local folder merge** on the owner's machine — approve merges the PR on GitHub, then sync pulls. See `docs/SYNC_CONTRACT.md` §6.
 

@@ -216,6 +216,11 @@ User asks to run something while Mac might be asleep
 
 Approve **merges the PR on GitHub** (via Papr GitHub App), then the owner's desktop runs `pullNow()` — there is no copy-from-contributor-folder merge on the owner's machine. Details: `docs/SYNC_CONTRACT.md` §6.
 
+**Owner review (share bar → review sheet):** each proposal shows plain-language **Checks** (builds on Live, data change, rows lost). **Try it** runs the proposal in Preview on a test copy of the team's data; **Ask Pen** / **Merge with Pen** open a chat with the request id and checks.
+- Recommend; don't accept/decline until the owner says so.
+- `resolve_cloud_app_pr` approve → 409 `destructive_change`: show `destructiveChanges` in plain words, retry with `confirmDestructive: true` only after a yes.
+- `mergeState: "conflict"` (Needs update): read both versions (`read_cloud_app_pr_file` + `read_file`), show the merge, write locally after OK (lands in Preview), `push_cloud_sync`, then approve with `mergedManually: true` (409 `merge_not_published` = wait and retry). Keep the proposal's migrations as separate files; never renumber published ones.
+
 ---
 
 ## Related docs
