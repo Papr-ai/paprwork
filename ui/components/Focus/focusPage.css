@@ -999,3 +999,21 @@
 .fpage-shell .readout-verdict { flex: none; font-size: 12.5px; font-weight: 600; color: var(--mid); }
 .fpage-shell .readout.is-up .readout-verdict { color: var(--green, #1a8f4c); }
 .fpage-shell .readout.is-down .readout-verdict { color: var(--red, #d23b3b); }
+
+/* Weekly review: asks, stuck goals, cadence */
+.fpage-shell .wrnote { margin: -6px 0 0; font-size: 12.5px; color: var(--soft); }
+.fpage-shell .wrask nav { grid-row: 1 / span 2; grid-column: 2; align-self: center; display: flex; gap: 4px; }
+.fpage-shell .wrchip { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 4px 10px; font: 500 12px var(--font); color: var(--mid); cursor: pointer; }
+.fpage-shell .wrchip:hover { border-color: rgba(0,96,224,.35); color: var(--ink); }
+.fpage-shell .wrchip.on { border-color: transparent; background: rgba(0,96,224,.1); color: var(--blue); }
+.fpage-shell .wrresults { list-style: none; margin: 0; padding: 0; }
+.fpage-shell .wrresults .wrpill { color: var(--mid); background: rgba(10,16,32,.06); }
+.fpage-shell .wrresults .is-up .wrpill { color: #0a7a3d; background: rgba(16,160,80,.1); }
+.fpage-shell .wrtalk { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.fpage-shell .wrtalk svg { width: 13px; height: 13px; }
+.fpage-shell .wrcadence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--soft); }
+.fpage-shell .wrcadence label { display: inline-flex; align-items: center; gap: 6px; }
+.fpage-shell .wrcadence select { font: 500 12.5px var(--font); color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; }
+.fpage-shell .wrcal { display: inline-flex; align-items: center; gap: 2px; }
+@media (max-width: 520px) { .fpage-shell .wrask { grid-template-columns: 1fr; } .fpage-shell .wrask nav { grid-row: auto; grid-column: 1; margin-top: 6px; } }
+@media (prefers-color-scheme: dark) { .fpage-shell .wrchip.on { background: rgba(76,157,255,.14); color: #8ab8ff; } .fpage-shell .wrresults .wrpill { background: rgba(255,255,255,.08); } }

@@ -132,6 +132,24 @@ export function registerFocusRoutes(app: Express): void {
     });
   });
 
+  // Weekly review: Pen's prepared numbers (GET), your cadence (PUT settings), finish or skip (POST).
+  app.get("/api/focus/review", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => (await import("./focusWeeklyReview.js")).getReview());
+  });
+  app.put("/api/focus/review/settings", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => (await import("./focusWeeklyReview.js")).setReviewSettings((req.body ?? {}) as never));
+  });
+  app.post("/api/focus/review/done", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const out = await (await import("./focusWeeklyReview.js")).finishReview((req.body ?? {}) as never);
+      void changed("reviews");
+      return out;
+    });
+  });
+
   // Open tasks with their goal chain: the candidate pool for the brief's priorities.
   app.get("/api/focus/open-tasks", (req, res) => {
     if (!guard(req, res)) return;
