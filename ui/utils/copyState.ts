@@ -114,9 +114,10 @@ function resolveChip(s: CopyState): CopyBar["chip"] {
   if (linked && s.updatesPaused) return chip("Updates paused", "warn", "recheck_access", "Check again");
   if (linked && s.publisherAhead) return chip("Publisher has updates", "info", "get_updates", "Get updates");
   if (linked && s.proposal === "rejected") return chip("Proposal declined", "bad", "see_decline", "See why");
-  if (linked && s.proposal === "approved") return chip("Proposal accepted", "ok", "view_proposal", "View");
+  // New edits after an accepted proposal are the thing to act on; "accepted" would hide them.
   if (onTeam && s.hasUnproposedEdits !== false && s.hasLocalEdits === true)
     return chip("Edits not proposed", "warn", "propose", "Propose");
+  if (linked && s.proposal === "approved") return chip("Proposal accepted", "ok", "view_proposal", "View");
   if (!onTeam && s.live && s.hasUnpublishedEdits) return chip("Edits not published", "warn", "publish", "Publish");
   if (linked && s.proposal === "pending") return chip("Proposal sent", "idle", "view_proposal", "View");
   if (!onTeam && !s.live) return chip("Not on the web yet", "idle");
