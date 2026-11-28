@@ -991,3 +991,11 @@
 @media (prefers-color-scheme: dark) {
   .fpage-shell .hask-when { color: #e0a14a; }
 }
+
+/* Did it work? readouts: one line per item done ~14 days ago, then → now */
+.fpage-shell .readouts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.fpage-shell .readout { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px; border-radius: 12px; font-size: 13.5px; }
+.fpage-shell .readout-line { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.fpage-shell .readout-verdict { flex: none; font-size: 12.5px; font-weight: 600; color: var(--mid); }
+.fpage-shell .readout.is-up .readout-verdict { color: var(--green, #1a8f4c); }
+.fpage-shell .readout.is-down .readout-verdict { color: var(--red, #d23b3b); }
