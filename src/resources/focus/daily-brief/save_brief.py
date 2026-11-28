@@ -7,6 +7,7 @@ Usage:
     python3 save_brief.py --reviews [days]       # feedback on past briefs
     python3 save_brief.py --tasks                # open tasks with their goal chain
     python3 save_brief.py --asks                 # open asks: to you (ranked) and from you
+    python3 save_brief.py --readouts             # did it work? done items whose 14-day readout is due
     python3 save_brief.py --nudge <nudge.json>   # optional: suggest one rail nudge
 
 Why this script exists
@@ -96,6 +97,15 @@ def print_asks():
     print(json.dumps(call("GET", "open-asks"), ensure_ascii=False, indent=2))
 
 
+def print_readouts():
+    """--readouts: items the user checked off ~14 days ago, with the goal's number then and now.
+
+    Each row: title, goalId, label, before, after, verdict (up | down | flat | no_data), doneOn.
+    The brief opens with one line per row. An empty list means nothing is due: say nothing.
+    """
+    print(json.dumps(call("GET", "readouts").get("rows") or [], ensure_ascii=False, indent=2))
+
+
 def propose_nudge(path):
     """--nudge: suggest (never force) one rail nudge. The app applies its own caps
     (max 1/day, working hours, backoff) and may show it later or not at all.
@@ -127,6 +137,9 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "--asks":
         print_asks()
         return
+    if len(sys.argv) >= 2 and sys.argv[1] == "--readouts":
+        print_readouts()
+        return
     if len(sys.argv) >= 2 and sys.argv[1] == "--tasks":
         print_tasks()
         return
@@ -136,7 +149,7 @@ def main():
         return
 
     if len(sys.argv) < 2:
-        die("usage: save_brief.py <brief.json> | save_brief.py --reviews [days] | save_brief.py --tasks | save_brief.py --asks")
+        die("usage: save_brief.py <brief.json> | save_brief.py --reviews [days] | save_brief.py --tasks | save_brief.py --asks | save_brief.py --readouts")
 
     try:
         with open(sys.argv[1]) as f:
