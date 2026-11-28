@@ -64,7 +64,7 @@ export function useBrief() {
         await focusApi.unreview(key, brief?.date ?? todayKey());
         if (i.task_id) await focusApi.setTaskDone(i.task_id, false).catch(() => undefined);
       } else {
-        await focusApi.review(key, { briefDate: brief?.date ?? todayKey(), section: i._section, itemType: i._type, title: itemTitle(i), status: next, note, taskId: i.task_id });
+        await focusApi.review(key, { briefDate: brief?.date ?? todayKey(), section: i._section, itemType: i._type, title: itemTitle(i), status: next, note, taskId: i.task_id, why: i.why });
         // A brief item that maps to a task: completing it completes the task at its source.
         if (i.task_id && next === "complete") await focusApi.setTaskDone(i.task_id, true).catch(() => undefined);
       }

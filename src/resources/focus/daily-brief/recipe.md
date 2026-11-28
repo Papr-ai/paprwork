@@ -10,6 +10,7 @@ Act as the user's chief of staff: produce one daily brief row in the user's Focu
 - No priority, alert, or hero stat is about Papr infrastructure: job runs/failures, sync, Turso, schema, scrapers, API keys, app polish, or agent tasks.
 - When `IDENTITY.md` has no goals, the brief says so in `hero.subtitle` and does not rank open items as priorities.
 - When a "Waiting On" or "Decisions Pending" section is present, each item cites a person and a date/age that exists in the daily log or an entity page.
+- `save_brief.py --readouts` was run before ranking; no priority repeats a tactic whose readout came back `flat` or `down` for the same goal, and readouts are not restated as brief items (Focus shows them).
 - `save_brief.py --reviews` was run before ranking, and no item the user marked `complete` or `irrelevant` (nor a near-duplicate, nor anything covered by the generalised rule in an irrelevance note) appears in the brief.
 
 ## Quality Rubric
@@ -34,6 +35,7 @@ A brief scoring below the threshold is most often one whose priorities are chore
 - Inventing goals to satisfy the goal-id rule when `IDENTITY.md` has none.
 - Ranking untagged, `[agent]`, `[papr]`, or `(no-goal)` open items as priorities.
 - Resurfacing an item the user checked off or dismissed, or treating an irrelevance note as applying only to that one exact title.
+- Proposing again, for the same goal, the thing a readout just showed did not move it.
 - Skipping `save_brief.py --reviews` (or reading `brief_reviews` via sqlite3).
 - Writing `briefs` via `sqlite3`, a hand-rolled gateway call, or `$JOB_DB`; claiming success without the `SUCCESS:` line.
 
