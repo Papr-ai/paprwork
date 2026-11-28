@@ -10,6 +10,7 @@ export interface GoalName { title: string; rank?: number }
 export type GoalNames = Map<string, GoalName>;
 
 const ID = /\bG\d+\b/g;
+const RANGE = /\s*\(?\bG\d+\s*[–-]\s*G?n\b\)?/g;
 const CHAIN = /\s*\(\s*G\d+(?:\s*(?:→|->|>)\s*G\d+)*\s*\)/g;
 
 /** Every known goal by id; the three carry their place ("your #1 goal"). */
@@ -27,7 +28,7 @@ const quote = (t: string) => `“${t.length > 60 ? `${t.slice(0, 57).trimEnd()}�
 /** "your #1 goal, “Update pricing plans”", or just the goal's name when it isn't one of your three. */
 export function goalPhrase(id: string, names: GoalNames): string {
   const g = names.get(id);
-  if (!g) return "an older goal";
+  if (!g) return "another goal";
   return g.rank ? `your #${g.rank} goal, ${quote(g.title)}` : quote(g.title);
 }
 
@@ -46,7 +47,7 @@ export function firstGoalId(...texts: Array<string | undefined>): string | null 
 
 /** "Send metrics to Dale (G2)" → "Send metrics to Dale". The goal shows as a chip instead. */
 export function stripGoalIds(text: string): string {
-  return text.replace(CHAIN, "").replace(/\s*[·—-]\s*$/, "").trim();
+  return text.replace(CHAIN, "").replace(RANGE, "").replace(/\s*[·—-]\s*$/, "").trim();
 }
 
 /** Body text: "(G7 → G3 → G1)" → "(for your #1 goal, “…”)"; a bare "G3" → its name. */
@@ -54,7 +55,7 @@ export function nameGoals(text: string | undefined, names: GoalNames): string | 
   if (!text) return text;
   return text
     .replace(CHAIN, (chain) => ` (for ${goalPhrase(chain.match(/G\d+/)![0], names)})`)
-    .replace(/\(?\bG\d+\s*[–-]\s*G?n\b\)?/g, "")
+    .replace(RANGE, "")
     .replace(ID, (id) => goalPhrase(id, names))
     .replace(/\s{2,}/g, " ")
     .trim();
@@ -69,7 +70,7 @@ function nameItem(i: BriefItem, names: GoalNames): BriefItem {
     _goalId: goalId ?? undefined,
     _goalLabel: goalId ? goalLabelOf(goalId, names) : undefined,
     title: i.title && stripGoalIds(i.title),
-    subject: i.subject && stripGoalIds(i.subject),
+    subject: nameGoals(i.subject && stripGoalIds(i.subject), names),
     message: nameGoals(i.message, names),
     // The chip names the goal, so the chain in "why" goes; any other id is spelled out.
     why: nameGoals(goalId ? i.why?.replace(CHAIN, "") : i.why, names),
