@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   hasOwnProposalDecision,
   ownAcceptedCopies,
+  ownAcceptedRequestIds,
   pollProposalEvents,
   type ProposalEvent,
 } from "../../../src/gateway/services/cloudSync/proposalEvents.js";
@@ -105,5 +106,28 @@ describe("catch up a copy when its proposal is accepted (audit D)", () => {
       onOwnAccepted: async () => { throw new Error("offline"); },
     });
     expect(n).toBe(1);
+  });
+});
+
+describe("#1106: accepted request id per copy", () => {
+  it("maps each copy to the accepted request (latest wins)", () => {
+    const m = ownAcceptedRequestIds([
+      ev(),
+      ev({ id: "e2", requestId: "cr-2" }),
+      ev({ id: "e3", installedAppId: "copy-2", requestId: "cr-9" }),
+      ev({ id: "e4", type: "proposal.declined", requestId: "cr-x" }),
+    ]);
+    expect([...m]).toEqual([["copy-app", "cr-2"], ["copy-2", "cr-9"]]);
+  });
+  it("passes them to the catch-up", async () => {
+    const seen: Array<[string[], Map<string, string> | undefined]> = [];
+    await pollProposalEvents("/tmp/papr-test-nonexistent", "u1", {
+      ...quiet,
+      fetchEvents: async () => ({ events: [ev()], cursor: "1" }),
+      onDecided: async () => undefined,
+      onOwnAccepted: async (ids, req) => { seen.push([ids, req]); },
+    });
+    expect(seen[0]![0]).toEqual(["copy-app"]);
+    expect(seen[0]![1]?.get("copy-app")).toBe("cr-1");
   });
 });
