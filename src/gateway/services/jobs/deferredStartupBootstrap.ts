@@ -24,12 +24,18 @@ export async function runDeferredJobsWorkspaceBootstrap(): Promise<void> {
     `[Gateway] Background: jobs maintenance complete (${maintenanceMs}ms); home repair deferred`,
   );
 
-  void runDeferredHomeWorkspaceRepair().catch((err) => {
-    console.warn(
-      "[Gateway] Deferred home/workspace repair failed:",
-      err instanceof Error ? err.message : err,
-    );
-  });
+  void runDeferredHomeWorkspaceRepair()
+    .catch(async (err) => {
+      console.warn(
+        "[Gateway] Deferred home/workspace repair failed:",
+        err instanceof Error ? err.message : err,
+      );
+      // The built-in jobs don't depend on the Home repair. Refresh them anyway, or a
+      // parked replica leaves the sleep job on an old prompt until the next good boot.
+      await ensureBuiltInJobs().catch((e) =>
+        console.warn("[Gateway] Built-in job sync failed:", e instanceof Error ? e.message : e),
+      );
+    });
 }
 
 /** After fresh replica migrations — brief pause for sync handle (not env-configurable). */
@@ -96,12 +102,7 @@ async function runDeferredHomeWorkspaceRepair(): Promise<void> {
     );
   }
 
-  const { getWorkspaceService } = await import("../WorkspaceService.js");
-  await getWorkspaceService().ensureSleepJob();
-  await getWorkspaceService().ensureWikiWriterJob();
-  // Daily Brief + trackers are Papr Work's own jobs now (re-links ones Home used to own).
-  const { ensureFocusSystemJobs } = await import("../focusSystemJobs.js");
-  await ensureFocusSystemJobs();
+  await ensureBuiltInJobs();
 
   await saveGatewayDeferredBootState({
     appliedEpoch: DEFERRED_HOME_WORKSPACE_BOOT_EPOCH,
@@ -114,4 +115,14 @@ async function runDeferredHomeWorkspaceRepair(): Promise<void> {
     `[Gateway] Background: deferred workspace boot complete (${elapsedMs}ms; ` +
       `repair=${repairRan ? "ran" : "skipped"} projection=${projectionOutcome})`,
   );
+}
+
+/** Sleep cycle, Wiki Writer, Daily Brief + trackers: create or refresh prompt/config. */
+async function ensureBuiltInJobs(): Promise<void> {
+  const { getWorkspaceService } = await import("../WorkspaceService.js");
+  await getWorkspaceService().ensureSleepJob();
+  await getWorkspaceService().ensureWikiWriterJob();
+  // Daily Brief + trackers are Papr Work's own jobs now (re-links ones Home used to own).
+  const { ensureFocusSystemJobs } = await import("../focusSystemJobs.js");
+  await ensureFocusSystemJobs();
 }
