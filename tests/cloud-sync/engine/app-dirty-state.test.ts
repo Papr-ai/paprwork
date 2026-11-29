@@ -125,6 +125,27 @@ describe("appDirtyState", () => {
     expect(await dirty()).toBe(true);
   });
 
+  it("a stale app-folder copy of a schema-owned migration file isn't unpublished (the real one matches)", async () => {
+    // Registry: this app owns s5newdb. The real file lives in data/databases/…
+    const dbDir = path.join(paprDir, "data", "databases", "s5newdb");
+    fs.mkdirSync(path.join(dbDir, "migrations"), { recursive: true });
+    fs.writeFileSync(
+      path.join(paprDir, "data", "databases.json"),
+      JSON.stringify({ databases: { d1: { status: "active", schemaOwnerAppId: APP, localPath: path.join(dbDir, "data.db") } } }),
+    );
+    const rel = "databases/s5newdb/migrations/snapshot.json";
+    fs.writeFileSync(path.join(dbDir, "migrations", "snapshot.json"), '{"generatedAt":"stable"}\n');
+    oids[APP][rel] = await computeBlobOidForContent('{"generatedAt":"stable"}\n');
+    // A pull left an older copy in the app folder (publish never reads it).
+    await edit(rel, '{"generatedAt":"clock"}\n');
+    expect(await dirty()).toBe(false);
+    // An edit to the real file does count.
+    fs.writeFileSync(path.join(dbDir, "migrations", "snapshot.json"), '{"generatedAt":"new"}\n');
+    noteAppPathEdited(paprDir, APP, rel);
+    await flushAppDirtyForTests(paprDir, APP);
+    expect(await dirty()).toBe(true);
+  });
+
   it("ignores files publish never uploads", async () => {
     await edit("assets/clip.mp4", "bytes");
     expect(await dirty()).toBe(false);
