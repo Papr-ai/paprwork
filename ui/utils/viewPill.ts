@@ -58,6 +58,18 @@ const NO_CHANGES: PillStatus = {
   hint: "You have no changes. Preview shows the same app as Live.",
 };
 const UP_TO_DATE: PillStatus = { label: "Up to date", tone: "ok" };
+/**
+ * Owner's Live on this computer has something the web doesn't (rows that didn't
+ * send, a held structure change, a stale web copy). Live must mean "what's on
+ * the web", so never call that "Up to date".
+ */
+const NOT_ON_WEB: PillStatus = {
+  label: "Not on web",
+  tone: "warn",
+  verb: "Review",
+  action: "owner_chip",
+  hint: "Some of Live on this computer hasn't reached the web yet, so others don't see it. Open to send it.",
+};
 
 /** Blue only when there's something to press; in-progress and FYI stay grey. */
 function tone(t: PublishBarChipTone, hasVerb: boolean): PillTone {
@@ -176,6 +188,7 @@ export function resolveViewPill(input: ViewPillInput): ViewPillModel {
       preview = { label: "Not published yet", tone: "warn", verb: "Publish", action: "publish" };
     }
     if (!input.ownerLive) live = { label: "Local only", tone: "idle", hint: "Not on the web yet. Publish to share it." };
+    else if (/^Unpublished changes/.test(ownerChip.label)) live = NOT_ON_WEB;
     else live = liveStatus(ownerChip.label, ownerChip.tone, undefined, "owner_chip") ?? UP_TO_DATE;
   }
 
