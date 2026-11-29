@@ -999,3 +999,7 @@
 .fpage-shell .readout-verdict { flex: none; font-size: 12.5px; font-weight: 600; color: var(--mid); }
 .fpage-shell .readout.is-up .readout-verdict { color: var(--green, #1a8f4c); }
 .fpage-shell .readout.is-down .readout-verdict { color: var(--red, #d23b3b); }
+
+/* The goal a brief item moves, by name (never "G2") */
+.fpage-shell .pri-goal { margin-top: 4px; font: normal 600 11.5px var(--font); color: var(--blue); }
+.fpage-shell .hfocus header { display: flex; align-items: center; gap: 8px; }

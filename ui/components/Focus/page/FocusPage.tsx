@@ -2,10 +2,11 @@
  * The Focus page, native. Same experience as the Home app it replaces: day stepper, Today | All tasks,
  * and full-page sub-views for a goal, Edit your three and the Monday review.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { askText } from "../../../../src/resources/mini-app-sdk/papr-dialog";
 import { fmtDay, itemTitle, type BriefItem } from "./brief";
 import { useBrief } from "./useBrief";
+import { goalNames, nameBrief } from "./goalNames";
 import { useFocusData } from "./useFocusData";
 import type { FocusAck, FocusFeed } from "../focusBridge";
 import { useNeedsUi } from "./useNeedsUi";
@@ -80,8 +81,11 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   };
 
   const g = sub?.view === "goal" && sub.id ? d.find(sub.id) : null;
+  // People read goal names, never ids (G1, G7 → G3 → G1).
+  const names = useMemo(() => goalNames(d.three, d.goals), [d.three, d.goals]);
+  const named = useMemo(() => ({ ...b, brief: nameBrief(b.brief, names) }), [b, names]);
   // All tasks needs today's brief too: its Waiting On (promises Pen found) and which asks are in the plan.
-  const latest = b.idx === 0 ? b.brief : null;
+  const latest = b.idx === 0 ? named.brief : null;
   const notes = latest ? pickWaiting(latest.sections).notes : null;
   const planIds = new Set(onePlan(latest ? pickPlan(latest.sections).priorities : [], feed.asks, latest && !latest.stale ? latest.date : todayKey())
     .flatMap((p) => (p.kind === "ask" ? [p.ask.id] : [])));
@@ -119,7 +123,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
             asked={<AskedOfYou feed={feed} ui={ui} planIds={planIds} />}
             waiting={<WaitingSection feed={feed} ui={ui} notes={notes} onReview={(i, n) => void onReview(i, n)} />} /></div>
         ) : (
-          <TodayView b={b} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks} />
+          <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks} />
         )}
       </main>
       {toast ? (
