@@ -57,7 +57,7 @@ const NO_CHANGES: PillStatus = {
   empty: true,
   hint: "You have no changes. Preview shows the same app as Live.",
 };
-const UP_TO_DATE: PillStatus = { label: "Up to date", tone: "ok" };
+const UP_TO_DATE: PillStatus = { label: "Up to date", tone: "ok", hint: "Live is what's on the web, and everything here is there." };
 /**
  * Owner's Live on this computer has something the web doesn't (rows that didn't
  * send, a held structure change, a stale web copy). Live must mean "what's on
@@ -199,13 +199,13 @@ export function resolveViewPill(input: ViewPillInput): ViewPillModel {
     const sent = preview.action === "view_proposal" || preview.action === "see_decline";
     const until = input.copyBar ? (sent ? "it's accepted" : "you propose it and it's accepted") : "you publish";
     live = sent
-      ? { label: "Change pending", tone: "idle", hint: `Live matches the team's version. Your change is only in Preview until ${until}.` }
+      ? { label: "Change pending", tone: "idle", hint: `Live is what's on the web. Your change is only in Preview until ${until}.` }
       : {
           label: "Without edits",
           tone: "idle",
           verb: preview.verb,
           action: "go_preview",
-          hint: `Live matches the team's version. Your edits are only in Preview until ${until}.`,
+          hint: `Live is what's on the web. Your edits are only in Preview until ${until}.`,
         };
   }
 

@@ -46,3 +46,13 @@ describe("isOwnerPreviewDatabase", () => {
     expect(await isOwnerPreviewDatabase("db-1", deps(root))).toBe(true);
   });
 });
+
+describe("assertOnCloud (Live = what's on the web)", () => {
+  it("passes only when the cloud has the change", async () => {
+    const { assertOnCloud } = await import("./ownerPreviewData.js");
+    expect(() => assertOnCloud({ applied: true, replicaApplied: true, cloudApplied: true, backend: "turso-replica" }, "0029", "notes")).not.toThrow();
+    expect(() => assertOnCloud({ applied: true, replicaApplied: true, cloudApplied: false, backend: "turso-replica", pushError: "offline" }, "0029", "notes")).toThrow(/didn't reach the web \(offline\)/);
+    expect(() => assertOnCloud({ applied: false, replicaApplied: false }, "0029", "notes")).toThrow(/didn't apply/);
+    expect(() => assertOnCloud({ applied: true, backend: "legacy-local" }, "0029", "notes")).not.toThrow();
+  });
+});
