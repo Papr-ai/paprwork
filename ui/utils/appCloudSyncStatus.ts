@@ -213,6 +213,7 @@ export interface AppCloudSyncStatus {
   oversizedAppFilesSummary?: string | null;
   /** Local app source differs from last cloud upload (Sync V3 fingerprint / git). */
   hasLocalChanges?: boolean;
+  pendingDataChange?: boolean;
 }
 
 const GIT_ACTIVE_STATUSES = new Set([
@@ -1099,6 +1100,7 @@ export function deriveAppCloudSyncStatus(
     oversizedAppFilesCount,
     oversizedAppFilesSummary,
     hasLocalChanges,
+    pendingDataChange: appSync?.pendingDataChange === true,
   };
 }
 

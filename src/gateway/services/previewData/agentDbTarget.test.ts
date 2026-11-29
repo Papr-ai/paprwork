@@ -25,8 +25,8 @@ describe("agent DB target (preview vs live)", () => {
   });
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  it("rule 1: with a preview, no silent default", async () => {
-    await expect(resolveAgentDbTarget(real, {}, deps())).rejects.toThrow(/target: "preview"/);
+  it("rule 1: with a preview, the default is still Live (#1125)", async () => {
+    expect((await resolveAgentDbTarget(real, {}, deps())).target).toBe("live");
   });
 
   it("rule 2: each side names itself", async () => {
@@ -44,8 +44,8 @@ describe("agent DB target (preview vs live)", () => {
     expect((await resolveAgentDbTarget(real, {}, deps({ shared: false, preview: false }))).label).toBe("live data");
   });
 
-  it("owner of a live app with an unpublished data change: also no silent default (gap 2)", async () => {
-    await expect(resolveAgentDbTarget(real, {}, deps({ shared: false }))).rejects.toThrow(/target: "preview"/);
+  it("owner of a live app with an unpublished data change: default Live, preview on request (gap 2)", async () => {
+    expect((await resolveAgentDbTarget(real, {}, deps({ shared: false }))).target).toBe("live");
     expect((await resolveAgentDbTarget(real, { target: "preview" }, deps({ shared: false }))).source.dbPath).toBe("/pv.db");
   });
 

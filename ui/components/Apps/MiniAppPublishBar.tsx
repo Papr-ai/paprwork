@@ -182,7 +182,8 @@ interface MiniAppPublishBarProps {
   /** Share bar v2: open the Settings panel (code, data, jobs) at a section. */
   onOpenSettings?: (target: "jobs" | "code" | "data" | "settings") => void;
   /** Share bar v2: the view the pill is on, so the iframe can show it. */
-  onActiveViewChange?: (view: PillView) => void;
+  /** view = what the iframe shows; chosen = what the user clicked (Pen follows this: Live data vs Preview data). */
+  onActiveViewChange?: (view: PillView, chosen: PillView) => void;
   /** 8d: the proposal being tried in Preview (null = your own changes). */
   onProposalPreviewChange?: (requestId: string | null, title?: string) => void;
 }
@@ -1870,7 +1871,7 @@ export function MiniAppPublishBar({
   const pill = resolveViewPill({
     copyBar,
     ownerChip: publishBarChip,
-    ownerHasUnpublished: !copyBar && webSyncStatus?.hasLocalChanges === true,
+    ownerHasUnpublished: !copyBar && (webSyncStatus?.hasLocalChanges === true || webSyncStatus?.pendingDataChange === true),
     ownerLive: cloud.live,
     publisherSlug: cloudLineage?.sourceSlug,
     failingJobName: failingJob?.name ?? null,
@@ -1929,8 +1930,8 @@ export function MiniAppPublishBar({
   // the folder (a lagging Live copy can't show stale code).
   const iframeView: PillView = previewEmpty ? "preview" : activePillView;
   useEffect(() => {
-    onActiveViewChange?.(iframeView);
-  }, [iframeView, onActiveViewChange]);
+    onActiveViewChange?.(iframeView, activePillView);
+  }, [iframeView, activePillView, onActiveViewChange]);
   const runPillVerb = (_view: PillView, st: PillStatus) => {
     // Live "Without edits · Propose": open Preview and run its button there.
     if (st.action === "go_preview") {

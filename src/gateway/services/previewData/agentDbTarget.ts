@@ -1,7 +1,8 @@
 /**
  * Agent DB tools (papr_db_query / papr_db_exec) and Preview vs Live (plan §7):
- *  1. When the app has a preview of this database (teammate, or owner of a live app
- *     with an unpublished data change), `target` is required. No silent default.
+ *  1. Default is Live: data rows are real work, and Pen never changes Live's code or
+ *     schema (those go to Preview). `target: "preview"` only when the user asks for
+ *     test data, or the rows need a pending (unpublished) data change (#1125).
  *  2. Every result names its target ("preview of <app>" / "team's live data").
  *  4. A teammate writing Live rows on the team's data must confirm with the user first.
  */
@@ -78,13 +79,6 @@ export async function resolveAgentDbTarget(
       throw new Error("No preview of this database right now (no pending data change), so Preview and Live use the same data. Say so to the user.");
     }
     return live;
-  }
-  if (!opts.target) {
-    throw new Error(
-      `${preview.title} has a preview of this database (a test copy with your pending data change). ` +
-        `Pass target: "preview" (test copy, thrown away) or "live" (the team's real data). ` +
-        `Default to the view the user has open, and tell them which one you used.`,
-    );
   }
   return opts.target === "preview"
     ? { source: preview.source, target: "preview", label: `preview of ${preview.title} (test copy; rows here are thrown away)`, teamData }
