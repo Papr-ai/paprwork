@@ -20,6 +20,20 @@ command, and the gold file(s). This is the set behind "44 of 50 misses recovered
 **Metrics** (per group): `top10` = semantic search alone; `harness` = top 10 + 2 also-check files (the deck metric);
 `shown` = anything the grep output shows (8 semantic lines + 3 pointers + 2 also check).
 
+**What the on-device search embeds (Nov 29).** `deviceHitsForGrep` used to embed the grep pattern alone. It now embeds
+the pattern as words plus the user's request (`codeSearchQuery` in `src/core/tools/codeEmbed/searchQuery.ts`).
+Measured with the cached chunk vectors and queries embedded on a Mac by the shipped Neural Engine embedder
+(`embed-queries-local.mts`, then `rank.mts --qfile <name>`):
+
+| Query the device embeds | misses top10 | misses harness | controls harness | misses top1 |
+|---|---|---|---|---|
+| grep pattern (before) | 29 / 50 | 35 / 50 | 13 / 25 | 13 |
+| user request only | 40 / 50 | 44 / 50 | 14 / 25 | 18 |
+| **pattern + request (now)** | **41 / 50** | **44 / 50** | **17 / 25** | **22** |
+| writer queries (baseline.json, written offline by a model) | 42 / 50 | 45 / 50 | 16 / 25 | 18 |
+
+The baseline gate stays on the writer queries; the product now gets close to it from what it actually has at grep time.
+
 **Run it locally** (vectors from GCS; ~2 min on a laptop):
 
 ```sh

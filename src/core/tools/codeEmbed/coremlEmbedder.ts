@@ -103,9 +103,9 @@ export class CoreMLEmbedder implements Embedder {
     });
   }
 
-  async embedQuery(text: string): Promise<Float32Array> {
+  async embedQuery(text: string, instruction = QUERY_INSTRUCTION): Promise<Float32Array> {
     if (!text.trim()) throw new Error("empty query");
-    const ids = this.ids(`Instruct: ${QUERY_INSTRUCTION}\nQuery:${text}`, Math.min(MAX_QUERY_TOKENS, this.maxTokens));
+    const ids = this.ids(`Instruct: ${instruction}\nQuery:${text}`, Math.min(MAX_QUERY_TOKENS, this.maxTokens));
     return this.run(ids);
   }
 
