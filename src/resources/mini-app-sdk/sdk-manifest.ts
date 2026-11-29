@@ -56,7 +56,7 @@ const AGENT_HINTS: Record<string, Pick<MiniAppSdkModule, "summary" | "exports">>
   {
     "papr-sdk.ts": {
       summary: "Unified SDK entry — prefer this single import",
-      exports: "papr.dialog.*, papr.jobs.*, papr.files.*, papr.connect.*, papr.search.*, papr.entities.*, papr.onHandoff, papr.preview.*",
+      exports: "papr.dialog.*, papr.jobs.*, papr.files.*, papr.connect.*, papr.search.*, papr.entities.*, papr.notify, papr.onHandoff, papr.preview.*",
     },
     "papr-dialog.ts": {
       summary: "Modal text input / confirm / alert (legacy direct import)",
@@ -81,6 +81,10 @@ const AGENT_HINTS: Record<string, Pick<MiniAppSdkModule, "summary" | "exports">>
     "papr-handoff.ts": {
       summary: "Claude/web hand-off into an already-open app: move to the view the card named",
       exports: "papr.onHandoff(({ view, source }) => …) (prefer papr-sdk import)",
+    },
+    "papr-notify.ts": {
+      summary: "Send notifications of kinds declared in metadata.json notifications.kinds (users can turn each kind off)",
+      exports: "papr.notify({ kind, title, body?, key?, level?, forYou? }) (prefer papr-sdk import)",
     },
     "papr-search.ts": {
       summary: "Index app items in Papr Memory and search them by meaning (Claude finds them via papr_search)",
