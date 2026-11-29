@@ -1844,7 +1844,7 @@ export function MiniAppPublishBar({
     }
   };
 
-  // ── Share bar v2 (plan step 7, behind papr.shareBarV2) ───────────────────
+  // ── Share bar v2 (plan step 7, on by default; off with papr.shareBarV2=0) ───────────────────
   const barV2 = shareBarV2Enabled();
   // Background Accept you clicked: Live shows Publishing… until the server says
   // live (then "<title> is live" for a few seconds) or failed (with why).

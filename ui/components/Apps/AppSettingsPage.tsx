@@ -1,5 +1,5 @@
 /**
- * Share bar v2 (plan step 7b, behind papr.shareBarV2): one Settings page for the app.
+ * Share bar v2 (plan step 7b, on by default; off with papr.shareBarV2=0): one Settings page for the app.
  *
  * Grouped list on the left, the chosen section on the right, full size (the app
  * is hidden while it's open; clicking Settings in the pill again closes it).
