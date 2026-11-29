@@ -1871,7 +1871,7 @@ export function MiniAppPublishBar({
   const pill = resolveViewPill({
     copyBar,
     ownerChip: publishBarChip,
-    ownerHasUnpublished: !copyBar && webSyncStatus?.hasLocalChanges === true,
+    ownerHasUnpublished: !copyBar && (webSyncStatus?.hasLocalChanges === true || webSyncStatus?.pendingDataChange === true),
     ownerLive: cloud.live,
     publisherSlug: cloudLineage?.sourceSlug,
     failingJobName: failingJob?.name ?? null,

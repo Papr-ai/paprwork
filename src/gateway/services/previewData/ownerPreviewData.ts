@@ -78,6 +78,41 @@ export async function isOwnerPreviewDatabase(dbId: string, deps?: OwnerPreviewDe
  * Publish step (database first, then code): apply each pending change on the
  * real database. Throws on the first failure so the code isn't published.
  */
+const pendingMemo = new Map<string, { at: number; v: boolean }>();
+/**
+ * Owner of a live app: is a data change (migration) waiting to publish? The app
+ * folder's dirty flag doesn't see database migration files, so the pill said
+ * "Same as Live" while one was pending (#1125). Memoised 5s; status runs often.
+ */
+export async function ownerHasPendingDataChange(paprDir: string, appId: string): Promise<boolean> {
+  if (process.env.PAPR_OWNER_PREVIEW_DATA !== "1") return false;
+  const hit = pendingMemo.get(appId);
+  if (hit && Date.now() - hit.at < 5000) return hit.v;
+  let v = false;
+  try {
+    const { listAppLinkedSyncKeys } = await import("../tursoLinkedSources.js");
+    const { getDatabaseRegistryService } = await import("../DatabaseRegistryService.js");
+    const { resolveMigrationRootFromDbPath } = await import("../jobs/databaseMigrations.js");
+    const { queryRegistryDatabase } = await import("../jobs/registryDbSchemaReader.js");
+    const { pendingMigrations } = await import("../cloudSync/proposalTestCopy.js");
+    for (const dbId of listAppLinkedSyncKeys(appId, paprDir)) {
+      if (!(await isOwnerPreviewDatabase(dbId))) continue;
+      const rec = getDatabaseRegistryService().getById(dbId);
+      const root = rec ? resolveMigrationRootFromDbPath(rec.localPath) : null;
+      if (!rec || !root) continue;
+      const pending = await pendingMigrations((sql) => queryRegistryDatabase({ dbPath: rec.localPath, dbId }, sql), root).catch(() => []);
+      if (pending.length > 0) {
+        v = true;
+        break;
+      }
+    }
+  } catch {
+    v = false;
+  }
+  pendingMemo.set(appId, { at: Date.now(), v });
+  return v;
+}
+
 export async function applyOwnerPendingForPublish(
   paprDir: string,
   appId: string,
