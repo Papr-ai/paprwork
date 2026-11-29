@@ -5,7 +5,7 @@
  * it with no chat open drops the prompt silently — which is what happened to
  * the gated freeform path, since the workspace had only just mounted.
  *
- * Store-only on purpose (getState, no hooks): the gated RecommendStep unmounts
+ * Store-only on purpose (getState, no hooks): the gated onboarding step unmounts
  * the moment it releases the gate, so this must not depend on that component
  * staying alive. Mirrors useChat().createChat(temp id) + OnboardingView's
  * sendInNewChat.
@@ -31,6 +31,15 @@ export function createTempChat(): string {
   });
   useChatStore.setState({ chatStates: next });
   return chatId;
+}
+
+/**
+ * Open an empty new chat (end of onboarding). Not forceNew: if the restored tab
+ * bar already has a blank chat, reuse it rather than stacking a second one.
+ */
+export function openNewChatTab(): void {
+  const { createTab, switchToTab } = useTabStore.getState();
+  switchToTab(createTab("chat", createTempChat(), "New Chat"));
 }
 
 export function openChatWithPrompt(message: string, title?: string): void {
