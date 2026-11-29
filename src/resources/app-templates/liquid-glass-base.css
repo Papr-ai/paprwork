@@ -11,7 +11,10 @@
 /* --- Design Tokens --- */
 :root {
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+  /* Workspace brand: the gateway injects --brand-* from Settings › Brand
+     (brand.json). Papr defaults apply when no brand is set. */
+  --font-sans: var(--brand-font-body, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif);
+  --font-heading: var(--brand-font-heading, var(--font-sans));
   --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 15px;
@@ -42,17 +45,18 @@
   --ease: cubic-bezier(.2, .8, .2, 1);
 
   /* Brand */
-  --accent: #0161E0;
-  --accent-2: #4f46e5;
+  --accent: var(--brand-primary, #0161E0);
+  --accent-2: var(--brand-accent, #4f46e5);
+  --accent-3: var(--brand-highlight, var(--accent-2));
   --success: #10b981;
   --warning: #f59e0b;
   --error: #ef4444;
   --info: #3b82f6;
 
   /* Light theme */
-  --bg: #ffffff;
+  --bg: var(--brand-background, #ffffff);
   --bg-2: #fafbfc;
-  --text: #14161a;
+  --text: var(--brand-text, #14161a);
   --muted: #667085;
   --border: rgba(15, 23, 42, 0.10);
   --glass: rgba(255, 255, 255, 0.65);
@@ -102,6 +106,7 @@ body {
 
 /* --- Typography --- */
 h1, h2, h3, h4 {
+  font-family: var(--font-heading);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.01em;

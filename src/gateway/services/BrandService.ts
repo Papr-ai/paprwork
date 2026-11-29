@@ -54,6 +54,7 @@ function mergeColors(
   return {
     primary: mergeStringField(base?.primary, override?.primary),
     accent: mergeStringField(base?.accent, override?.accent),
+    highlight: mergeStringField(base?.highlight, override?.highlight),
     background: mergeStringField(base?.background, override?.background),
     text: mergeStringField(base?.text, override?.text),
   };
@@ -119,6 +120,7 @@ function stripEmptyBrandFields(tokens: BrandTokens): BrandTokens {
     const cleaned: BrandColors = {};
     if (isNonEmpty(colors.primary)) cleaned.primary = colors.primary.trim();
     if (isNonEmpty(colors.accent)) cleaned.accent = colors.accent.trim();
+    if (isNonEmpty(colors.highlight)) cleaned.highlight = colors.highlight.trim();
     if (isNonEmpty(colors.background)) cleaned.background = colors.background.trim();
     if (isNonEmpty(colors.text)) cleaned.text = colors.text.trim();
     if (Object.keys(cleaned).length > 0) {
@@ -181,12 +183,33 @@ async function readBrandJsonFile(filePath: string): Promise<BrandTokens | null> 
   }
 }
 
+/**
+ * Brand values are user/agent-written and land inside a <style> tag, so only
+ * allow characters that can appear in colors and font stacks. Anything that
+ * could close the tag or start a new rule (<, >, {, }, ;, \\, @) is dropped.
+ */
+const SAFE_CSS_VALUE = /^[#(),.%\w\s"'-]{1,200}$/;
+
+export function isSafeBrandCssValue(value: string): boolean {
+  return SAFE_CSS_VALUE.test(value) && !/\/\*|url\s*\(|expression\s*\(/i.test(value);
+}
+
 export function buildBrandCssVariables(brand: BrandTokens): Record<string, string> {
+  const raw = buildRawBrandCssVariables(brand);
+  const vars: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (isSafeBrandCssValue(value)) vars[key] = value;
+  }
+  return vars;
+}
+
+function buildRawBrandCssVariables(brand: BrandTokens): Record<string, string> {
   const vars: Record<string, string> = {};
   const colors = brand.colors;
 
   if (colors?.primary) vars["--brand-primary"] = colors.primary;
   if (colors?.accent) vars["--brand-accent"] = colors.accent;
+  if (colors?.highlight) vars["--brand-highlight"] = colors.highlight;
   if (colors?.background) vars["--brand-background"] = colors.background;
   if (colors?.text) vars["--brand-text"] = colors.text;
 

@@ -35,6 +35,7 @@ export const BRAND_JSON_CANONICAL_EXAMPLE = `{
   "colors": {
     "primary": "#0161E0",
     "accent": "#0CCDFF",
+    "highlight": "#00FEFE",
     "background": "#FFFFFF",
     "text": "#131417"
   },
@@ -70,6 +71,7 @@ export function normalizeBrandTokens(raw: unknown): BrandTokens {
   if (colorsRaw) {
     const primary = readStringField(colorsRaw, "primary");
     const accent = readStringField(colorsRaw, "accent");
+    const highlight = readStringField(colorsRaw, "highlight");
     const background =
       readStringField(colorsRaw, "background") ??
       readStringField(colorsRaw, "backgroundLight");
@@ -78,6 +80,7 @@ export function normalizeBrandTokens(raw: unknown): BrandTokens {
       readStringField(colorsRaw, "textLight");
     if (primary) colors.primary = primary;
     if (accent) colors.accent = accent;
+    if (highlight) colors.highlight = highlight;
     if (background) colors.background = background;
     if (text) colors.text = text;
   }
