@@ -102,7 +102,7 @@ export function App() {
   // Check this FIRST before loading anything else
   const [isAuthenticated, setIsAuthenticated] = useState(!REQUIRE_PAPR_AUTH);
   const [authChecked, setAuthChecked] = useState(false);
-  /** Papr signed out, or signed in but pre-app connect/recommend not finished. */
+  /** Papr signed out, or signed in but pre-app setup (org / connect) not finished. */
   const [needsAuthFlow, setNeedsAuthFlow] = useState(REQUIRE_PAPR_AUTH);
   const [authFlowResume, setAuthFlowResume] = useState<
     { initialStage: AuthFlowStage; paprSignedIn: boolean } | undefined
@@ -650,9 +650,6 @@ export function App() {
   if (REQUIRE_PAPR_AUTH && needsAuthFlow) {
     return (
       <>
-      {/* Onboarding's Recommend step installs apps while gated — show the same
-          install progress modal Team/Community use, or nothing looks like it's happening. */}
-      <CloudAppInstallOverlay />
       <AuthFlow
         resume={authFlowResume}
         onComplete={() => {
