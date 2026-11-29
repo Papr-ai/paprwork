@@ -1,8 +1,8 @@
 /**
  * Local persistence for the commercial pre-app AuthFlow gate.
  *
- * Papr login (keychain) and "finished connect + recommend" are separate: a user
- * can be signed in but still owe connect/recommend steps. App.tsx must not
+ * Papr login (keychain) and "finished setup" are separate: a user can be signed
+ * in but still owe org/connect steps. ("recommend" is the final finish stage id.) App.tsx must not
  * treat checkLoginStatus() alone as permission to enter the workspace.
  */
 
