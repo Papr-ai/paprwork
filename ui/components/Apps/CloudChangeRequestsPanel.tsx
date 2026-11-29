@@ -53,6 +53,8 @@ interface CloudChangeRequestsPanelProps {
   onTry?: (requestId: string) => void;
   /** Review sheet v2: app whose checks to load (plain-language Checks + destructive confirm). */
   checksAppId?: string;
+  /** Ask Pen / Merge with Pen opened a chat: close the sheet so it's visible. */
+  onOpenChat?: () => void;
 }
 
 export function CloudChangeRequestsPanel({
@@ -69,6 +71,7 @@ export function CloudChangeRequestsPanel({
   onAccepted,
   onTry,
   checksAppId,
+  onOpenChat,
 }: CloudChangeRequestsPanelProps) {
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -301,8 +304,12 @@ export function CloudChangeRequestsPanel({
                               branch: req.branch,
                               headSha: req.headSha,
                               stagedPaths: changeRequestStagedPaths(req),
+                              checks: reviewChecks.get(req.id)?.data?.checks,
+                              confirm: reviewChecks.get(req.id)?.data?.confirm,
                             }),
+                            checksAppId ? { send: true, title: `Review: ${req.title}`.slice(0, 40) } : {},
                           );
+                          onOpenChat?.();
                         }}
                       >
                         {checksAppId ? "Ask Pen" : "Review with agent"}
@@ -324,7 +331,7 @@ export function CloudChangeRequestsPanel({
                           className="share-sheet__primary-btn"
                           disabled={busy || working}
                           title="It overlaps changes you accepted since. The agent drafts a combined version for you to approve."
-                          onClick={() =>
+                          onClick={() => {
                             openCloudSyncAgentChat(
                               buildProposalConflictMergeAgentPrompt({
                                 sourceAppId: req.sourceAppId,
@@ -333,8 +340,10 @@ export function CloudChangeRequestsPanel({
                                 description: req.description,
                                 stagedPaths: changeRequestStagedPaths(req),
                               }),
-                            )
-                          }
+                              checksAppId ? { send: true, title: `Merge: ${req.title}`.slice(0, 40) } : {},
+                            );
+                            onOpenChat?.();
+                          }}
                         >
                           {checksAppId ? "Merge with Pen" : "Merge with agent"}
                         </button>
