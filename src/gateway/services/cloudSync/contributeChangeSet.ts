@@ -93,6 +93,19 @@ function same(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
+function sameExceptGeneratedAt(a: string, b: string): boolean {
+  try {
+    const strip = (s: string) => {
+      const o = JSON.parse(s) as Record<string, unknown>;
+      delete o.generatedAt;
+      return JSON.stringify(o);
+    };
+    return strip(a) === strip(b);
+  } catch {
+    return false;
+  }
+}
+
 export function buildProposalChangeSet(trees: ProposalTree[]): ProposalChangeSet {
   const writes = new Map<string, string>();
   const deletes: string[] = [];
@@ -132,6 +145,11 @@ export function buildProposalChangeSet(trees: ProposalTree[]): ProposalChangeSet
       }
 
       if (base !== undefined && same(base, content)) continue;
+      // A schema snapshot that only got a new generatedAt isn't a change (#1123).
+      if (base !== undefined && /(^|\/)migrations\/snapshot\.json$/.test(rel) && sameExceptGeneratedAt(base, content)) {
+        ignored.push(repoPath);
+        continue;
+      }
       // Only .sql files are migrations. Other files in a migrations folder
       // (snapshot.json, the schema snapshot) change over time and are never in the
       // ledger, so treating them as migrations blocked every proposal (#503).
