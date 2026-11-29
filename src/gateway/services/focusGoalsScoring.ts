@@ -67,6 +67,8 @@ export interface FocusSignals {
   nextDue?: string;
   overdue?: number;
   onboarding?: boolean;
+  /** Nothing in 30 days: no chat time, no daily-log mention, no open task. Ranks down, never up. */
+  stale?: boolean;
 }
 
 export type FocusRepeat = "daily" | "weekly";
@@ -200,6 +202,13 @@ function fmtDay(iso: string): string {
 }
 
 const STATUS_WEIGHT: Record<string, number> = { "on-track": 2, "at-risk": 2.4, blocked: 2, proposed: 1, unknown: 1.2 };
+/**
+ * A goal nobody touched in 30 days. Sleep flags these at-risk, and at-risk used to be the biggest
+ * status boost, so the oldest, quietest goals won. Stale now costs points instead (and loses the boost).
+ */
+const STALE_PENALTY = 3;
+export const isStale = (s: Pick<FocusSignals, "hours30" | "chats30" | "logDays" | "openTasks" | "onboarding">) =>
+  s.hours30 < 0.1 && s.chats30 === 0 && s.logDays === 0 && s.openTasks === 0 && !s.onboarding;
 
 export function whyLine(g: Pick<FocusGoal, "origin" | "status" | "signals" | "nextStep">, priority?: number): string {
   const s = g.signals;
@@ -211,7 +220,8 @@ export function whyLine(g: Pick<FocusGoal, "origin" | "status" | "signals" | "ne
   if (s.logDays >= 2) parts.push(`In ${s.logDays} of your last 14 daily logs`);
   if (s.overdue) parts.push(`${s.overdue} overdue task${s.overdue > 1 ? "s" : ""}`);
   else if (s.openTasks) parts.push(`${s.openTasks} open task${s.openTasks > 1 ? "s" : ""}${s.nextDue ? ` · next due ${fmtDay(s.nextDue)}` : ""}`);
-  if (g.status === "at-risk") parts.push("Flagged at risk");
+  if (s.stale) parts.unshift("No activity in 30 days");
+  else if (g.status === "at-risk") parts.push("Flagged at risk");
   if (parts.length) return parts.slice(0, 2).join(" · ");
   return g.nextStep ? `Next: ${g.nextStep}` : "From your goals";
 }
@@ -331,8 +341,10 @@ export function scoreFocusCandidates(input: ScoreInput): ScoredActivity {
   const weekAhead = new Date(now + 7 * 86_400_000).toISOString().slice(0, 10);
   const ranked: FocusGoal[] = cands.map((c) => {
     const s = sig.get(c.id)!;
+    s.stale = isStale(s) || undefined;
     const explicit =
-      (STATUS_WEIGHT[c.status ?? "unknown"] ?? 1) +
+      (s.stale ? 1 : (STATUS_WEIGHT[c.status ?? "unknown"] ?? 1)) -
+      (s.stale ? STALE_PENALTY : 0) +
       (c.confidence === "high" ? 0.6 : c.confidence === "medium" ? 0.3 : 0) +
       (c.level === "L2" ? 0.4 : c.level === "L3" ? 0 : 1) +
       (c.priority && c.priority < 99 ? Math.max(0, 5 - c.priority) * 0.25 : 0) +
