@@ -60,6 +60,11 @@ export async function runBackgroundInit(host: CloudSyncLifecycleHost): Promise<v
     return;
   }
 
+  // Workspace brand is shared through the cloud, not the git repo.
+  void import("../brandCloudSync.js")
+    .then((m) => m.startWorkspaceBrandSync())
+    .catch((err: Error) => console.warn("[Brand] sync start:", err.message.slice(0, 120)));
+
   await host.callReposInit();
 
   const tokenResp = await host.fetchRepoToken();
