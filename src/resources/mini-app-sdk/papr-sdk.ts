@@ -16,7 +16,7 @@ import { papr as paprFilesModule } from "./papr-files.ts";
 import { papr as paprConnectModule } from "./papr-connect.ts";
 import { search as paprSearch } from "./papr-search.ts";
 import { onHandoff, type PaprHandoff } from "./papr-handoff.ts";
-import { notify, type PaprNotifyOptions, type PaprNotifyResult } from "./papr-notify.ts";
+import { notify, onNotificationAction, people, type PaprNotificationAction, type PaprNotifyOptions, type PaprNotifyResult, type PaprPerson } from "./papr-notify.ts";
 import {
   subscribeJobEvents,
   type SubscribeJobEventsOptions,
@@ -32,11 +32,13 @@ import {
 export { askConfirm, askText, showAlert };
 export { subscribeJobEvents };
 export { onHandoff };
-export { notify };
+export { notify, onNotificationAction, people };
 export type {
   PaprHandoff,
   PaprNotifyOptions,
   PaprNotifyResult,
+  PaprPerson,
+  PaprNotificationAction,
   PreviewLifecyclePhase,
   PausablePreviewResource,
   SubscribeJobEventsOptions,
@@ -62,6 +64,10 @@ export const papr = {
   onHandoff,
   /** Send a notification of a kind declared in metadata.json (notifications.kinds). */
   notify,
+  /** Teammates you can notify with papr.notify({ to }). */
+  people,
+  /** Button presses (and Done) on your action items in Focus. */
+  onNotificationAction,
   preview: {
     onLifecycle: onPreviewLifecycle,
     onPreviewLifecycle,
