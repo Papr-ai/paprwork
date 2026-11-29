@@ -125,7 +125,8 @@ function isColorful(hex: string): boolean {
   const n = parseInt(hex.slice(1), 16);
   const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  return max - min > 40 && max > 40 && min < 235;
+  // Skip pastels too (backgrounds, tints): a brand color has real saturation and some depth.
+  return max - min > 40 && max > 40 && min < 170;
 }
 
 function rankColors(html: string): string[] {

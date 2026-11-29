@@ -65,6 +65,11 @@ describe("import brand from website", () => {
     expect(brand.logo?.light).toBe("https://acme.example/apple-touch-icon.png");
   });
 
+  it("ignores pastel tints when picking brand colors", () => {
+    const html = `<html><title>T</title><style>.a{background:#FFEBC6}.b{background:#FFEBC6}.c{color:#B2D5FF}.d{color:#5E6AD2}</style></html>`;
+    expect(extractBrandFromHtml(html, new URL("https://t.example/")).colors).toEqual({ primary: "#5E6AD2" });
+  });
+
   it("refuses private, loopback and non-https targets", async () => {
     expect(isPrivateAddress("127.0.0.1")).toBe(true);
     expect(isPrivateAddress("10.1.2.3")).toBe(true);
