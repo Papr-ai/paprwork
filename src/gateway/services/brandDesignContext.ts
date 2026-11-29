@@ -31,8 +31,8 @@ const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().
 export const BRAND_ASK_USER_INSTRUCTION =
   "BRAND UNSET — before designing UI, ask the user ONE short question in chat: " +
   "\"Do you have brand colors, fonts, or a logo I should use? (Or I'll use the clean Papr default look.)\" " +
-  "Then save the answer to $PAPR_HOME/workspace/brand.json (canonical schema; it is shared with the whole workspace and BRAND.md regenerates from it). " +
-  "If they choose defaults, write brand.json sources: [{ date, chat, note: \"User chose Papr default design\" }] so you never ask again. " +
+  "Then save the answer with update_brand (scope workspace): the user applies it on the confirm card. Never hand-edit brand.json or BRAND.md. " +
+  "If they choose the Papr defaults, use them and do not ask again in this chat. " +
   "Do not guess brand from a website unless the user asks. Do not block on this for non-UI work.";
 
 export function summarizeBrand(brand: BrandTokens): BrandDesignContext {

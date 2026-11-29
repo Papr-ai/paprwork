@@ -205,7 +205,59 @@ export function BrandTab() {
 
         <BrandPreview form={form} />
       </div>
+      {canEdit ? <BrandSuggestions onApplied={() => void load()} /> : null}
     </div>
+  );
+}
+
+interface Suggestion { id: string; reason: string; evidence: string[]; diff: Array<{ field: string; label: string; before: string; after: string }> }
+
+/** Ideas from the nightly brand check. Nothing changes until an admin applies one. */
+function BrandSuggestions({ onApplied }: { onApplied: () => void }) {
+  const [items, setItems] = useState<Suggestion[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useCallback(() => {
+    fetch(`${GATEWAY}/api/brand/suggestions`).then((r) => (r.ok ? r.json() : { suggestions: [] }))
+      .then((b: { suggestions?: Suggestion[] }) => setItems(b.suggestions ?? [])).catch(() => setItems([]));
+  }, []);
+  useEffect(refresh, [refresh]);
+  if (!items.length) return null;
+  const act = async (id: string, action: "apply" | "dismiss") => {
+    setBusy(id); setError(null);
+    try {
+      const res = await fetch(`${GATEWAY}/api/brand/suggestions/${id}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      setItems((xs) => xs.filter((x) => x.id !== id));
+      if (action === "apply") onApplied();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="brand-suggestions" aria-label="Suggestions">
+      <span className="brand-tab__label">Suggestions from Pen</span>
+      {error ? <p className="brand-tab__error" role="alert">{error}</p> : null}
+      {items.map((s) => (
+        <article key={s.id} className="brand-suggestions__item">
+          <p className="brand-suggestions__reason">{s.reason}</p>
+          <ul className="brand-suggestions__diff">
+            {s.diff.map((d) => <li key={d.field}><b>{d.label}</b> {d.before || "not set"} → {d.after || "not set"}</li>)}
+          </ul>
+          {s.evidence.length ? <p className="brand-tab__muted">Seen in: {s.evidence.join("; ")}</p> : null}
+          <div className="brand-suggestions__acts">
+            <button type="button" className="brand-tab__button brand-tab__button--primary" disabled={busy === s.id}
+              onClick={() => void act(s.id, "apply")}>Apply for workspace</button>
+            <button type="button" className="brand-tab__button" disabled={busy === s.id} onClick={() => void act(s.id, "dismiss")}>Dismiss</button>
+          </div>
+        </article>
+      ))}
+    </section>
   );
 }
 
