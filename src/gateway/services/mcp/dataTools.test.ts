@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/client";
+import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
+import { capRows, registerDataTools, type Tunnel } from "./dataTools.js";
+import { TunnelError, type TunnelRequest } from "./apiTunnel.js";
+
+const REF = { namespaceId: "ns1", slug: "crm" };
+
+async function connect(tunnel: Tunnel, allowed = () => true) {
+  const server = new McpServer({ name: "t", version: "0" });
+  registerDataTools(server, {
+    tunnel,
+    allowed,
+    resolve: (i) => {
+      if (i.slug === "crm" || i.url) return REF;
+      throw new TunnelError("Give the app's apps.papr.ai link, or its namespaceId and slug.");
+    },
+  });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "c", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return client;
+}
+
+const txt = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
+
+describe("data and job tools", () => {
+  it("registers six tools with read-only vs destructive hints", async () => {
+    const c = await connect(async () => ({ status: 200, body: {} }));
+    const tools = (await c.listTools()).tools;
+    expect(tools.map((t) => t.name).sort()).toEqual(["papr_db_query", "papr_db_schema", "papr_db_write", "papr_job_status", "papr_list_jobs", "papr_run_job"]);
+    const hint = (n: string) => tools.find((t) => t.name === n)!.annotations;
+    expect(hint("papr_db_query")?.readOnlyHint).toBe(true);
+    expect(hint("papr_db_write")?.destructiveHint).toBe(true);
+    expect(hint("papr_run_job")?.destructiveHint).toBe(true);
+  });
+
+  it("query goes through the tunnel with sql and params", async () => {
+    const seen: TunnelRequest[] = [];
+    const c = await connect(async (req) => { seen.push(req); return { status: 200, body: { rows: [{ id: 1 }, { id: 2 }] } }; });
+    const r = await c.callTool({ name: "papr_db_query", arguments: { slug: "crm", sql: "SELECT id FROM leads WHERE x = ?", params: ["a"] } });
+    expect(seen[0]).toMatchObject({ ...REF, method: "POST", path: "/api/db/query", body: { sql: "SELECT id FROM leads WHERE x = ?", params: ["a"] } });
+    expect(r.structuredContent).toEqual({ rows: [{ id: 1 }, { id: 2 }], truncated: false });
+  });
+
+  it("passes the host's refusal through (read-only guard, access)", async () => {
+    const c = await connect(async () => ({ status: 400, body: { error: "Only SELECT queries are allowed" } }));
+    const r = await c.callTool({ name: "papr_db_query", arguments: { slug: "crm", sql: "DELETE FROM leads" } });
+    expect(r.isError).toBe(true);
+    expect(txt(r)).toBe("Only SELECT queries are allowed");
+  });
+
+  it("write reports rows changed", async () => {
+    const c = await connect(async () => ({ status: 200, body: { rowsAffected: 3 } }));
+    const r = await c.callTool({ name: "papr_db_write", arguments: { slug: "crm", sql: "UPDATE leads SET a = 1" } });
+    expect(txt(r)).toBe("Done: 3 row(s) changed.");
+  });
+
+  it("write denied for view-only users says so", async () => {
+    const c = await connect(async () => ({ status: 403, body: { error: "Write not allowed for this link" } }));
+    const r = await c.callTool({ name: "papr_db_write", arguments: { slug: "crm", sql: "UPDATE leads SET a = 1" } });
+    expect(r.isError).toBe(true);
+    expect(txt(r)).toMatch(/Write not allowed/);
+  });
+
+  it("run job: desktop-only jobs return a download link, not an error", async () => {
+    const c = await connect(async () => ({ status: 409, body: { error: "desktop_required", message: "LinkedIn sync only runs in Papr Work desktop.", downloadUrl: "https://papr.ai/download" } }));
+    const r = await c.callTool({ name: "papr_run_job", arguments: { slug: "crm", jobId: "j1" } });
+    expect(r.isError).toBeFalsy();
+    expect(txt(r)).toBe("LinkedIn sync only runs in Papr Work desktop. Get it at https://papr.ai/download");
+  });
+
+  it("run job starts in the background", async () => {
+    const seen: TunnelRequest[] = [];
+    const c = await connect(async (req) => { seen.push(req); return { status: 200, body: { jobId: "j1", status: "running" } }; });
+    await c.callTool({ name: "papr_run_job", arguments: { slug: "crm", jobId: "j1", params: { MODE: "x" } } });
+    expect(seen[0]).toMatchObject({ method: "POST", path: "/api/jobs/run", body: { jobId: "j1", params: { MODE: "x" } } });
+  });
+
+  it("job status shows error and tail of output", async () => {
+    const c = await connect(async (req) => {
+      expect(req.path).toBe("/api/jobs/status/j1");
+      return { status: 200, body: { name: "Sync", status: "failed", error: "boom", lastOutput: "line1\nline2" } };
+    });
+    const r = await c.callTool({ name: "papr_job_status", arguments: { slug: "crm", jobId: "j1" } });
+    expect(txt(r)).toBe("Sync: failed\nError: boom\nOutput:\nline1\nline2");
+  });
+
+  it("rejects a job id that could change the path", async () => {
+    const c = await connect(async () => { throw new Error("should not be called"); });
+    const r = await c.callTool({ name: "papr_job_status", arguments: { slug: "crm", jobId: "../x" } });
+    expect(r.isError).toBe(true);
+  });
+
+  it("list jobs flags desktop-only ones", async () => {
+    const c = await connect(async () => ({ status: 200, body: { jobs: [{ id: "j1", name: "Sync", status: "completed", executionCapability: "local-only" }] } }));
+    const r = await c.callTool({ name: "papr_list_jobs", arguments: { slug: "crm" } });
+    expect(txt(r)).toBe("- Sync (j1): completed · needs Papr Work desktop");
+  });
+
+  it("blocks apps this connector doesn't show", async () => {
+    const c = await connect(async () => { throw new Error("should not be called"); }, () => false);
+    const r = await c.callTool({ name: "papr_db_schema", arguments: { slug: "crm" } });
+    expect(r.isError).toBe(true);
+    expect(txt(r)).toMatch(/isn't available in this connector/);
+  });
+
+  it("unknown app ref gives a plain hint", async () => {
+    const c = await connect(async () => ({ status: 200, body: {} }));
+    const r = await c.callTool({ name: "papr_db_schema", arguments: { slug: "nope" } });
+    expect(r.isError).toBe(true);
+    expect(txt(r)).toMatch(/apps\.papr\.ai link/);
+  });
+});
+
+it("capRows caps at 200", () => {
+  const rows = Array.from({ length: 250 }, (_, i) => i);
+  expect(capRows(rows)).toMatchObject({ truncated: true });
+  expect(capRows(rows).rows).toHaveLength(200);
+});
