@@ -332,8 +332,25 @@ export async function buildSchemaSnapshot(input: {
     schema,
     ...(seed?.trim() ? { seed } : {}),
     rowsVersion: SNAPSHOT_ROWS_VERSION,
-    generatedAt: (input.now ?? new Date()).toISOString(),
+    generatedAt: input.now ? input.now.toISOString() : stableGeneratedAt(covered),
   };
+}
+
+/**
+ * Same schema → same bytes on every desktop. A wall-clock stamp made each
+ * computer's snapshot.json differ, so they overwrote each other on the web and
+ * moved the app forward for nothing (blocked a Maintainer's database publish).
+ * Derived from the newest covered migration's YYYYMMDDHHMMSS id instead.
+ */
+export function stableGeneratedAt(migrations: Array<{ file: string }>): string {
+  let best = "";
+  for (const m of migrations) {
+    const ts = /_(\d{14})_/.exec(m.file)?.[1];
+    if (ts && ts > best) best = ts;
+  }
+  if (!best) return "1970-01-01T00:00:00.000Z";
+  const [y, mo, d, h, mi, se] = [best.slice(0, 4), best.slice(4, 6), best.slice(6, 8), best.slice(8, 10), best.slice(10, 12), best.slice(12, 14)];
+  return `${y}-${mo}-${d}T${h}:${mi}:${se}.000Z`;
 }
 
 function snapshotPath(migrationRoot: string): string {
@@ -361,7 +378,10 @@ export async function writeSchemaSnapshot(
     return true;
   }
   if (previous && snapshotContentKey(previous) === snapshotContentKey(snapshot)) {
-    return false;
+    // Same content: keep it, unless it still carries an old per-desktop clock
+    // stamp — rewrite once to the stable one so every desktop converges.
+    const stable = stableGeneratedAt(previous.migrations ?? []);
+    if (previous.generatedAt === stable || snapshot.generatedAt !== stable) return false;
   }
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, `${JSON.stringify(snapshot, null, 2)}\n`, "utf8");
