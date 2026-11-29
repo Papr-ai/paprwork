@@ -44,6 +44,14 @@ describe("proposal checks (review sheet v2)", () => {
     expect(r.checks.map((c) => c.text)).toContain("No data change: only the app's code.");
   });
 
+  it("migrations the team already has: says so instead of 'only the app's code'", async () => {
+    writeMig("0001_old.sql", "ALTER TABLE tasks DROP COLUMN notes;");
+    const r = await buildProposalChecks({ appId: "app", requestId: "r1", paprRoot: root,
+      databases: [{ label: "team", slug: "team", read, tryOnCopy: async () => {} }] });
+    expect(r.dataChange).toBe(false);
+    expect(r.checks.map((c) => c.text)).toContain("No data change: its team migrations are already on the team's data.");
+  });
+
   it("adding a field never asks; old migrations aren't counted", async () => {
     writeMig("0001_old.sql", "DROP TABLE tasks;");
     writeMig("0003_add.sql", "ALTER TABLE tasks ADD COLUMN priority TEXT;");
