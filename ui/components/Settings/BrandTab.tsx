@@ -19,9 +19,11 @@ import {
   type BrandFormValue,
   type WorkspaceBrandResponse,
 } from "./brandForm";
+import { getGatewayHttpBase } from "../../utils/gatewayHttpBase";
 import "./BrandTab.css";
 
-const GATEWAY = "http://localhost:18789";
+// Dev desktops run the gateway on another port (18799); never hardcode 18789.
+const GATEWAY = getGatewayHttpBase();
 
 type Status = { kind: "idle" | "saving" | "saved" | "error"; message?: string };
 
