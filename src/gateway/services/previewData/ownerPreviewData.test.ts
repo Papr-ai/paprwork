@@ -23,7 +23,9 @@ const deps = (paprRoot: string, o: Partial<{ collab: boolean; iso: string; cloud
 
 describe("isOwnerPreviewDatabase", () => {
   afterEach(() => delete process.env.PAPR_OWNER_PREVIEW_DATA);
-  it("off unless PAPR_OWNER_PREVIEW_DATA=1", async () => {
+  it("on by default; off with PAPR_OWNER_PREVIEW_DATA=0", async () => {
+    expect(await isOwnerPreviewDatabase("db-1", deps(home(true)))).toBe(true);
+    process.env.PAPR_OWNER_PREVIEW_DATA = "0";
     expect(await isOwnerPreviewDatabase("db-1", deps(home(true)))).toBe(false);
   });
   it("owner of a live app: schema changes wait in Preview", async () => {
