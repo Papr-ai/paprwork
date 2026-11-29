@@ -1435,6 +1435,8 @@ export function resolvePublishBarPrimaryAction(input: {
   forkWebPreview?: boolean;
   /** Local edits waiting while the web copy is also ahead (v4: pull, then publish). */
   hasLocalChanges?: boolean;
+  /** Owner's schema change waiting in Preview; only Publish sends it to Live and the web. */
+  pendingDataChange?: boolean;
 }): {
   label: string;
   kind: "publish" | "retry";
@@ -1475,6 +1477,9 @@ export function resolvePublishBarPrimaryAction(input: {
   }
   if (state === "warn") {
     return { label: "Publish", kind: "publish", title: "Send your local edits to the web" };
+  }
+  if (input.pendingDataChange && state !== "action_required") {
+    return { label: "Publish", kind: "publish", title: "Publish your Preview changes to Live and the web" };
   }
   if (state === "updates_available" && hasLocalChanges) {
     return {

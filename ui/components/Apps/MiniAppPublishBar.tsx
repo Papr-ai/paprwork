@@ -1208,6 +1208,9 @@ export function MiniAppPublishBar({
   const publishBarAction = resolvePublishBarPrimaryAction({
     state: publishBarStatus.state,
     hasLocalChanges: webSyncStatus?.hasLocalChanges === true,
+    // Owner's data change waiting in Preview: the files are clean, but Publish
+    // is how it reaches Live and the web, so the button must not be greyed.
+    pendingDataChange: !copyBar && webSyncStatus?.pendingDataChange === true,
     live: cloud.live,
     syncEnabled: workspaceMode === "preview",
     pushing: webSyncPushing || Boolean(shareSyncNotice),
