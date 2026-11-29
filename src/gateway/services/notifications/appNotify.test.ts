@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.fn();
 vi.mock("../../utils/cloudApiClient.js", () => ({ cloudApiFetch: (...a: unknown[]) => fetchMock(...a) }));
+const mentionMock = vi.fn();
+vi.mock("../collab/mentions.js", () => ({ sendMention: (...a: unknown[]) => mentionMock(...a) }));
 vi.mock("../AppService.js", () => ({ getAppService: () => ({ getAppPath: async () => null }) }));
 
-const { sendToTeammates } = await import("./appNotify.js");
+const { sendToTeammates, askTeammates } = await import("./appNotify.js");
 const res = (status: number, body: unknown) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
 
 describe("papr.notify({ to })", () => {
@@ -29,5 +31,12 @@ describe("papr.notify({ to })", () => {
     await expect(sendToTeammates(["x"], {})).rejects.toThrow("aren't in your organization");
     fetchMock.mockResolvedValueOnce(res(404, {}));
     await expect(sendToTeammates(["x"], {})).rejects.toThrow(/isn't available on this server yet/);
+  });
+
+  it("sends an action item as a notified mention tied to the app", async () => {
+    mentionMock.mockResolvedValue([{ toUserId: "u2" }]);
+    const out = await askTeammates(["u2", "u2"], { text: "Review Q4", action: { title: "Review Q4", due: "2026-12-05" }, context: { appId: "a1", appName: "CRM" } });
+    expect(out).toEqual(["u2"]);
+    expect(mentionMock).toHaveBeenCalledWith({ toUserIds: ["u2"], text: "Review Q4", action: { title: "Review Q4", due: "2026-12-05" }, context: { appId: "a1", appName: "CRM" }, notify: true });
   });
 });
