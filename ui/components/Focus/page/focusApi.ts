@@ -73,6 +73,18 @@ export interface Readout {
   after?: number | null; verdict?: "up" | "down" | "flat" | "no_data";
 }
 
+/** The weekly review, prepared by the gateway (focusWeeklyReview.ts). */
+export type SelfReport = "yes" | "no" | "unsure";
+export interface PreparedReview {
+  cadence: "weekly" | "biweekly" | "monthly" | "off"; day: number; calendar?: "offered" | "added" | "declined";
+  due: boolean; lastOn: string | null; nextOn: string | null; quiet: boolean;
+  moved: { goalId: string; title: string; hours7: number; done: number }[];
+  results: Readout[];
+  unmeasured: { goalId: string; title: string; hours7: number; done: number }[];
+  stuck: { goalId: string; title: string; why: string }[];
+  fresh: { goalId: string; title: string; hours7: number }[];
+}
+
 export const focusApi = {
   today: () => call<{ briefs: BriefRow[]; reviews: ReviewRow[] }>("/api/focus/today"),
   state: () => call<FocusState>("/api/workspace/focus"),
@@ -88,6 +100,10 @@ export const focusApi = {
   unreview: (key: string, briefDate?: string) =>
     call(`/api/focus/reviews/${encodeURIComponent(key)}${briefDate ? `?date=${encodeURIComponent(briefDate)}` : ""}`, { method: "DELETE" }),
   readouts: (goal?: string) => call<{ rows: Readout[] }>(`/api/focus/readouts${goal ? `?goal=${encodeURIComponent(goal)}` : ""}`),
+  weekReview: () => call<PreparedReview>("/api/focus/review"),
+  reviewSettings: (body: { cadence?: string; day?: number; calendar?: string }) => call("/api/focus/review/settings", { method: "PUT", json: body }),
+  finishReview: (body: { kept: string[]; closed: string[]; selfReports: Record<string, SelfReport>; skipped?: boolean }) =>
+    call("/api/focus/review/done", { method: "POST", json: body }),
   briefJob: () => call<{ jobId: string }>("/api/focus/brief-job", { method: "POST" }),
   runJob: (jobId: string) => call("/api/jobs/run", { method: "POST", json: { jobId, wait: false } }),
 };

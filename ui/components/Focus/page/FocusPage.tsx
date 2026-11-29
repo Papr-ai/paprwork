@@ -116,7 +116,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
         ) : sub?.view === "edit" ? (
           <div id="view-three"><EditThree data={d.state} focusId={sub.id} promoteId={sub.promote} startOwn={sub.own} onSaved={d.setState} onClose={close} /></div>
         ) : sub?.view === "review" && d.state?.three?.length ? (
-          <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onSaved={d.setState} /></div>
+          <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
         ) : tab === "tasks" ? (
           <div id="view-tasks"><TasksView data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
             asks={feed.asks.length} waits={feed.waiting.length + (notes?.items?.filter((i) => !i._review).length ?? 0)}
