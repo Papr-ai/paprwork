@@ -101,8 +101,8 @@ const targetFields = {
     .enum(["preview", "live"])
     .optional()
     .describe(
-      "preview = the app's test copy (your pending data change; rows are thrown away). live = the team's real data. " +
-        "Required when the database has a preview; use the view the user has open and say which you used.",
+      "Default live = the real data (adding/fixing rows there is normal). preview = the app's test copy, rows thrown away: " +
+        "only when the user asks for test data, or the rows need a field/table from a pending, unpublished data change. Say which you used.",
     ),
   appId: z.string().min(1).optional().describe("App whose preview to use, when several apps share this database"),
 };

@@ -97,6 +97,9 @@ export function MiniAppView({
   const barV2 = shareBarV2Enabled();
   // Share bar v2: Live serves the web's code (/@live/), Preview your folder.
   const [pillView, setPillView] = useState<"live" | "preview">("preview");
+  // What the user clicked. With no edits the iframe stays on Preview (same
+  // files), but Pen must still treat Live as Live: its data is the team's (#1126).
+  const [chosenView, setChosenView] = useState<"live" | "preview">("preview");
   const [tryingProposal, setTryingProposal] = useState<string | null>(null);
   const [tryingProposalTitle, setTryingProposalTitle] = useState<string | null>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
@@ -195,11 +198,11 @@ export function MiniAppView({
     const { setPillView: setAgentPillView } = useAppViewSurfaceStore.getState();
     if (!barV2) return;
     setAgentPillView(appId, {
-      view: pillView,
+      view: chosenView,
       ...(tryingProposal ? { proposal: { id: tryingProposal, title: tryingProposalTitle ?? "Proposal" } } : {}),
     });
     return () => setAgentPillView(appId, null);
-  }, [appId, barV2, pillView, tryingProposal, tryingProposalTitle]);
+  }, [appId, barV2, chosenView, tryingProposal, tryingProposalTitle]);
 
   useEffect(() => {
     const { setSurface } = useAppViewSurfaceStore.getState();
@@ -959,7 +962,10 @@ export function MiniAppView({
             if (barV2) setSettingsSection("jobs");
             else setSideTab("jobs");
           }}
-          onActiveViewChange={setPillView}
+          onActiveViewChange={(view, chosen) => {
+            setPillView(view);
+            setChosenView(chosen);
+          }}
           onProposalPreviewChange={(id, title) => {
             setTryingProposal(id);
             setTryingProposalTitle(title ?? null);

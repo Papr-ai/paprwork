@@ -172,6 +172,8 @@ export interface AppSyncV3Report {
   inflightWriterOps: number;
   deadLetterWriterOps: number;
   hasLocalChanges: boolean;
+  /** Owner Preview data: a schema change waiting to publish. */
+  pendingDataChange?: boolean;
   queuedForUpload: boolean;
 }
 
