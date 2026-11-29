@@ -23,6 +23,14 @@ const base = (o: Partial<SyncPanelInput> = {}): SyncPanelInput => ({
 });
 
 describe("syncPanelModel", () => {
+  it("held structure change: rows wait for Publish, not Retry", () => {
+    const db = { alias: "notes", jobId: "", status: "pending", phase: "pending", detail: "", syncMode: "replica",
+      pendingPush: true, pendingOps: 4, lastReplicaPushError: "Database held for publish",
+      heldForPublish: { since: "2026-11-29T07:14:19Z", migrationIds: ["0028_x"], purpose: "publish" } } as never;
+    const row = buildSyncPanel(base({ status: status({ databases: [db] }) })).rows.find((r) => r.kind === "data");
+    expect(row).toMatchObject({ value: "4 row changes wait for a structure change to publish", action: { id: "publish" } });
+  });
+
   it("in sync: no rows, header is the chip", () => {
     const p = buildSyncPanel(base());
     expect(p.rows).toEqual([]);

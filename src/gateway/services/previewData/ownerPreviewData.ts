@@ -126,6 +126,25 @@ export async function ownerHasPendingDataChange(paprDir: string, appId: string):
   return v;
 }
 
+/**
+ * Live means what's on the web: a publish step only counts once the cloud has it.
+ * Applied on this computer but not pushed (offline, push rejected) stops the
+ * publish, so the code never goes out ahead of its database (#1130).
+ */
+export function assertOnCloud(
+  r: { applied?: boolean; replicaApplied?: boolean; cloudApplied?: boolean; backend?: string; pushError?: string },
+  id: string,
+  label: string,
+): void {
+  if (!r.applied && !r.replicaApplied) throw new Error(`${id} didn't apply to ${label}; nothing was published`);
+  if (r.backend === "turso-replica" && r.cloudApplied === false) {
+    throw new Error(
+      `${id} ran on this computer but didn't reach the web (${r.pushError ?? "push failed"}); ` +
+        "the code wasn't published. It sends when you're back online, or publish again.",
+    );
+  }
+}
+
 export async function applyOwnerPendingForPublish(
   paprDir: string,
   appId: string,
@@ -150,7 +169,7 @@ export async function applyOwnerPendingForPublish(
     await withOwnerPublishApply(dbId, async () => {
       for (const m of pending) {
         const r = await paprDbApplyMigration({ dbId, migrationId: m.id });
-        if (!r.applied && !r.replicaApplied) throw new Error(`${m.id} didn't apply to ${rec.label ?? dbId}; nothing was published`);
+        assertOnCloud(r, m.id, rec.label ?? dbId);
         applied.push(m.id);
       }
     });
