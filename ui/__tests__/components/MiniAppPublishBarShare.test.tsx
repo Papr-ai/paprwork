@@ -91,8 +91,8 @@ beforeEach(() => {
 
 describe("MiniAppPublishBar — Job failing chip", () => {
   // Old bar only; share bar v2 shows a failing job as the dot on Settings (ViewPill tests).
-  beforeEach(() => localStorage.setItem("papr.shareBarV2", "0"));
-  afterEach(() => localStorage.removeItem("papr.shareBarV2"));
+  beforeEach(() => vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "papr.shareBarV2" ? "0" : null) }));
+  afterEach(() => vi.unstubAllGlobals());
   it("shows when a linked job failed and opens that job", () => {
     failingJob.current = { id: "job-9", name: "Search Scraper" };
     const open = vi.fn();
