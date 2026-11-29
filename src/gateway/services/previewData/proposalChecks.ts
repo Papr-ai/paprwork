@@ -28,10 +28,16 @@ const IDENT = String.raw`["\`\[]?([A-Za-z_][\w]*)["\`\]]?`;
 const q = (n: string) => `"${n.replace(/"/g, '""')}"`;
 
 /** One plain sentence per statement, plus how many team rows it would lose. */
-export async function describeStatement(sql: string, read: Read): Promise<{ text: string; lost: number; lostWhat?: string } | null> {
+export async function describeStatement(sql: string, read: Read): Promise<{ text: string; lost: number; lostWhat?: string; clash?: boolean } | null> {
   const s = sql.replace(/\s+/g, " ").trim();
   let m = new RegExp(String.raw`^ALTER TABLE ${IDENT} ADD (?:COLUMN )?${IDENT}`, "i").exec(s);
-  if (m) return { text: `Adds the ${m[2]} field to ${m[1]}.`, lost: 0 };
+  if (m) {
+    const cols = await read(`SELECT name FROM pragma_table_info(${q(m[1]!).replace(/^"|"$/g, "'")})`).catch(() => null);
+    if (cols?.rows.some((r) => String(r.name).toLowerCase() === m![2]!.toLowerCase())) {
+      return { text: `Adds the ${m[2]} field to ${m[1]}, but the team's data already has it, so Accept would fail.`, lost: 0, clash: true };
+    }
+    return { text: `Adds the ${m[2]} field to ${m[1]}.`, lost: 0 };
+  }
   m = new RegExp(String.raw`^CREATE TABLE (?:IF NOT EXISTS )?${IDENT}`, "i").exec(s);
   if (m) return { text: `Adds a new table, ${m[1]}.`, lost: 0 };
   m = new RegExp(String.raw`^CREATE (?:UNIQUE )?INDEX`, "i").exec(s);
@@ -86,9 +92,19 @@ export async function buildProposalChecks(input: {
   for (const db of input.databases) {
     const dir = path.join(code, "databases", db.slug, "migrations");
     const names = (await fs.readdir(dir).catch(() => [] as string[])).filter((n) => n.endsWith(".sql")).sort();
-    const team = await db.read("SELECT max(id) m FROM _papr_schema_migrations").catch(() => null);
-    const teamMax = String(team?.rows[0]?.m ?? "");
-    const mine = names.filter((n) => n.replace(/\.sql$/, "") > teamMax);
+    // New = not in the team's ledger. Comparing to max(id) missed a new file whose
+    // name sorts before one the team already has (copy behind Live, #1123).
+    const team = await db.read("SELECT id FROM _papr_schema_migrations").catch(() => null);
+    const applied = new Set((team?.rows ?? []).map((r) => String(r.id)));
+    const mine = names.filter((n) => !applied.has(n.replace(/\.sql$/, "")));
+    const numOf = (id: string) => /^(\d+)_/.exec(id)?.[1];
+    const usedNums = new Map([...applied].map((id) => [numOf(id), id] as const).filter(([n]) => n));
+    for (const n of mine) {
+      const other = usedNums.get(numOf(n.replace(/\.sql$/, "")));
+      if (other) {
+        checks.push({ tone: "bad", text: `${n} reuses number ${numOf(other)}, already taken on the team's data by ${other}. The contributor's copy is behind Live: they should get updates and propose again.` });
+      }
+    }
     if (mine.length === 0) {
       // Its migration files are ones the team's data already has: say so, or
       // "only the app's code" reads as "there are no migrations" (Pen got that wrong).
@@ -101,7 +117,7 @@ export async function buildProposalChecks(input: {
       for (const stmt of splitSqlStatements(await fs.readFile(path.join(dir, n), "utf8"))) {
         const d = await describeStatement(stmt, db.read);
         if (!d) continue;
-        checks.push({ tone: d.lost > 0 ? "bad" : "ok", text: `Data change (${db.label}): ${d.text}` });
+        checks.push({ tone: d.lost > 0 || d.clash ? "bad" : "ok", text: `Data change (${db.label}): ${d.text}` });
         if (d.lost > 0 && d.lostWhat) lost.push(d.lostWhat);
       }
     }
