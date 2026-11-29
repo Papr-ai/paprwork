@@ -36,6 +36,7 @@ A brief scoring below the threshold is most often one whose priorities are chore
 - Ranking untagged, `[agent]`, `[papr]`, or `(no-goal)` open items as priorities.
 - Resurfacing an item the user checked off or dismissed, or treating an irrelevance note as applying only to that one exact title.
 - Proposing again, for the same goal, the thing a readout just showed did not move it.
+- Saying a goal "moved", "worked" or "is on track" when it has no tracker numbers. Without numbers, state what was done (items checked off, hours) and stop; the weekly review asks the user.
 - Skipping `save_brief.py --reviews` (or reading `brief_reviews` via sqlite3).
 - Writing `briefs` via `sqlite3`, a hand-rolled gateway call, or `$JOB_DB`; claiming success without the `SUCCESS:` line.
 

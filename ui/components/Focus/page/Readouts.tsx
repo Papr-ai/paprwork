@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { focusApi, type Readout } from "./focusApi";
 
-const VERDICT: Record<NonNullable<Readout["verdict"]>, string> = {
+export const VERDICT: Record<NonNullable<Readout["verdict"]>, string> = {
   up: "It worked",
   down: "It went down",
   flat: "No change",
