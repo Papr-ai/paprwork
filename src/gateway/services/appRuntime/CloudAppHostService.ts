@@ -40,6 +40,7 @@ import {
 import { coalesceBatchSourceId, type AppDataSourcesFile } from "../appDataSources.js";
 import { resolveDbEventTarget } from "../../utils/resolveDbEventTarget.js";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
+import { getPublishedBrandStyleTag, injectBrandStyleTag } from "./cloudAppBrand.js";
 import {
   fetchRuntimeDbToken,
   fetchRuntimeFileUrl,
@@ -3056,6 +3057,9 @@ export class CloudAppHostService {
     bypassFresh: boolean,
   ): Promise<void> {
     const publicBaseUrl = getCloudAppPublicBaseUrl(req);
+    // Workspace brand: same --brand-* tag the desktop adds. Fetched alongside the
+    // bundle so it adds no wait; a failed lookup just means no brand tag.
+    const brandTagPromise = getPublishedBrandStyleTag(runtimeAuth.namespaceId).catch(() => "");
     const [bundle, previewMeta] = await Promise.all([
       prefetchIndexHtmlRepoFiles(runtimeAuth, { bypassFresh }),
       resolveCloudAppPreviewMeta({
@@ -3124,6 +3128,8 @@ export class CloudAppHostService {
       runtimeAuth.namespaceId,
       runtimeAuth.slug,
     );
+
+    content = injectBrandStyleTag(content, await brandTagPromise);
 
     const platformScripts = [
       `<script src="/__papr__/papr-native-dialog-shim.js"></script>`,
