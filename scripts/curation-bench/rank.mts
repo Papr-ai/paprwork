@@ -20,6 +20,9 @@ const [dataDir, vecDir, outPath] = process.argv.slice(2) as [string, string, str
 const flag = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const denseFile = flag("--dense");
 const queryMode = (flag("--query") ?? "writer") as "writer" | "pattern";
+// --qfile <name>: query vectors from <vecDir>/queries_<name>.{json,npy} (embed-queries-local.mts: pattern_local,
+// request_local, reqpat_local). The formula's lexical query is then the grep pattern, as in the product (bash.ts).
+const qfile = flag("--qfile");
 // --rerank jev: pointers = shipped jevPointers() over the shipped pool (live Jev via PAPR_API_KEY). Default: formula.
 const rerank = (flag("--rerank") ?? "formula") as "formula" | "jev";
 const jevMs: number[] = [];
@@ -39,8 +42,9 @@ if (denseFile) {
 } else {
   const keys = JSON.parse(fs.readFileSync(path.join(vecDir, "chunks.json"), "utf8")) as Array<[string, number, number, number]>;
   const V = loadNpyF16(path.join(vecDir, "chunks.npy"));
-  const qids = JSON.parse(fs.readFileSync(path.join(vecDir, queryMode === "writer" ? "queries.json" : "queries_pattern.json"), "utf8")) as string[];
-  const QV = loadNpyF16(path.join(vecDir, queryMode === "writer" ? "queries.npy" : "queries_pattern.npy"));
+  const qbase = qfile ? `queries_${qfile}` : queryMode === "writer" ? "queries" : "queries_pattern";
+  const qids = JSON.parse(fs.readFileSync(path.join(vecDir, `${qbase}.json`), "utf8")) as string[];
+  const QV = loadNpyF16(path.join(vecDir, `${qbase}.npy`));
   const rowsOf = new Map<string, number[]>();
   keys.forEach(([b], i) => rowsOf.set(b, [...(rowsOf.get(b) ?? []), i]));
   dense = (iid, files) => {
@@ -76,7 +80,7 @@ for (const g of ["miss", "ctrl"] as const) {
     const q = Q[r.iid]!;
     const pattern = detectGrep(r.cmd) ?? "";
     // codePointerBlock shows nothing when the semantic search returned nothing: same here.
-    const query = queryMode === "writer" ? [...q.queries, ...q.symbols].join(" ") : pattern;
+    const query = queryMode === "writer" && !qfile ? [...q.queries, ...q.symbols].join(" ") : pattern;
     const ranked = d.length === 0 ? { pointers: [], alsoCheck: [], pool: [] } : rankPointers(corpus, new Repo(corpus), {
       memoryHits: d20, command: r.cmd, pattern, query,
     });
@@ -106,5 +110,5 @@ const summary = Object.fromEntries((["miss", "ctrl"] as const).map((g) => [g, {
 }]));
 const ms = [...jevMs].sort((a, b) => a - b);
 const jev = rerank === "jev" ? { calls: ms.length, fallbacks: jevFallbacks, p50: ms[Math.floor(ms.length / 2)], p90: ms[Math.floor(ms.length * 0.9)], max: ms.at(-1) } : undefined;
-fs.writeFileSync(outPath, JSON.stringify({ summary, rerank, jev, dense: denseFile ? "cloud" : "local", query: queryMode, seconds: Math.round((Date.now() - t0) / 1000), rows: out }, null, 1));
+fs.writeFileSync(outPath, JSON.stringify({ summary, rerank, jev, dense: denseFile ? "cloud" : "local", query: qfile ?? queryMode, seconds: Math.round((Date.now() - t0) / 1000), rows: out }, null, 1));
 console.log(JSON.stringify({ ...summary, rerank, jev }));

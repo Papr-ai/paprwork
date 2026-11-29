@@ -4,6 +4,7 @@
  * runtime or asks about a repo: a tool search only reads what is already indexed.
  */
 import type { DeviceHit } from "./runtime.js";
+import { codeSearchQuery, patternWords } from "./searchQuery.js";
 
 export interface SemanticHits {
   source: string;
@@ -11,13 +12,7 @@ export interface SemanticHits {
 }
 
 /** Regex search text -> words the embedding model can use ("copyAppFiles|cloneAppFiles" -> "copyAppFiles cloneAppFiles"). */
-export function queryText(q: string): string {
-  return q
-    .replace(/\\[bBdDsSwW]/g, " ")
-    .replace(/[\\^$.*+?()[\]{}|]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+export { patternWords as queryText } from "./searchQuery.js";
 
 export async function semanticHitsForSearch(
   searchPath: string,
@@ -29,8 +24,13 @@ export async function semanticHitsForSearch(
     process.env.PAPR_CODE_EMBED_SEARCH_TOOLS === "0"
   )
     return null;
-  const text = queryText(query);
-  if (text.length < 3) return null;
+  const words = patternWords(query);
+  if (words.length < 3) return null;
+  let request: string | undefined;
+  try {
+    request = (await import("../context.js")).getUserMessageForTools();
+  } catch {}
+  const text = codeSearchQuery(query, request);
   try {
     const m = await import("./runtime.js");
     if (!(await m.runningCodeEmbedRuntime())) return null;

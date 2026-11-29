@@ -224,6 +224,11 @@ export class CodeEmbedRuntime {
     this.touch(root, true);
   }
 
+  /** Same pause rules for other background embedders sharing this model (the context index). */
+  mayIndexNow(): boolean {
+    return this.tier === "local" && this.mayIndex();
+  }
+
   /** Background indexing may run now: not on low battery, Low Power Mode, a hot CPU or a machine that is paging. */
   private mayIndex(): boolean {
     const s = readPowerState();
@@ -403,7 +408,7 @@ export class CodeEmbedRuntime {
     };
     return {
       model: CODE_EMBED_MODEL, dim: CODE_EMBED_DIM,
-      embedQuery: async (t) => (await load()).embedQuery(t),
+      embedQuery: async (t, i) => (await load()).embedQuery(t, i),
       embedDocuments: async (ts) => (await load()).embedDocuments(ts),
       countTokens: () => { throw new Error("lazy fallback does not count tokens"); },
       close: async () => {}, // the runtime closes this.base itself
@@ -806,6 +811,8 @@ export function startCodeEmbedInBackground(delayMs = 20_000): void {
         rt.warm();
         const { getPaprRoot } = await import("../../utils/paprRoot.js");
         await watchContextDirs(rt, getPaprRoot());
+        // Chats + documents index (earlier-context search): first sync now, then on each search / every minute.
+        void import("../contextSearch/runtime.js").then((m) => m.getContextSearchRuntime()).catch(() => undefined);
       })
       .catch(() => undefined);
   }, delayMs);
