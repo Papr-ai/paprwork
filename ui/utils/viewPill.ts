@@ -216,11 +216,11 @@ export function defaultView(model: ViewPillModel): PillView {
   return model.preview.empty ? "live" : "preview";
 }
 
-/** Behind a flag until Preview shows real changes (step 8). */
+/** On by default; localStorage papr.shareBarV2 = "0" turns it off (kill switch). */
 export function shareBarV2Enabled(): boolean {
   try {
-    return typeof localStorage !== "undefined" && localStorage.getItem("papr.shareBarV2") === "1";
+    return typeof localStorage === "undefined" || localStorage.getItem("papr.shareBarV2") !== "0";
   } catch {
-    return false;
+    return true;
   }
 }

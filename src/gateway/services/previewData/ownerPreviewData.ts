@@ -5,7 +5,7 @@
  * the real database gets it when the owner publishes, right before the code,
  * so Live never runs old code on a new schema or new code on an old one.
  *
- * Opt-in with share bar v2 (PAPR_OWNER_PREVIEW_DATA=1): without the Preview
+ * On by default with share bar v2 (off with PAPR_OWNER_PREVIEW_DATA=0): without the Preview
  * view, a held change would be invisible and the local app would break. Not
  * live yet (no Live copy on this desktop), per-user databases and cloud runs
  * keep the old behaviour either way: apply right away.
@@ -18,6 +18,11 @@ import { getPaprRoot } from "../../../core/utils/paprRoot.js";
 const publishing = new Set<string>();
 
 /** Publish applies the owner's pending changes for real inside this. */
+/** On by default; PAPR_OWNER_PREVIEW_DATA=0 turns it off (kill switch). */
+export function ownerPreviewDataEnabled(): boolean {
+  return process.env.PAPR_OWNER_PREVIEW_DATA !== "0";
+}
+
 export async function withOwnerPublishApply<T>(dbId: string, fn: () => Promise<T>): Promise<T> {
   publishing.add(dbId);
   try {
@@ -66,7 +71,7 @@ async function defaultDeps(): Promise<OwnerPreviewDeps> {
 
 /** Owner's database whose new schema changes wait in Preview until publish. */
 export async function isOwnerPreviewDatabase(dbId: string, deps?: OwnerPreviewDeps): Promise<boolean> {
-  if (process.env.PAPR_OWNER_PREVIEW_DATA !== "1" || publishing.has(dbId)) return false;
+  if (!ownerPreviewDataEnabled() || publishing.has(dbId)) return false;
   const d = deps ?? (await defaultDeps());
   if (d.isCloudRun() || d.isCollaboratorOnShared(dbId)) return false;
   const rec = d.record(dbId);
@@ -93,7 +98,7 @@ export function ownerPreviewChanged(dbId: string, paprRoot = getPaprRoot()): voi
  * "Same as Live" while one was pending (#1125). Memoised 5s; status runs often.
  */
 export async function ownerHasPendingDataChange(paprDir: string, appId: string): Promise<boolean> {
-  if (process.env.PAPR_OWNER_PREVIEW_DATA !== "1") return false;
+  if (!ownerPreviewDataEnabled()) return false;
   const hit = pendingMemo.get(appId);
   if (hit && Date.now() - hit.at < 5000) return hit.v;
   let v = false;
@@ -126,7 +131,7 @@ export async function applyOwnerPendingForPublish(
   appId: string,
   onProgress?: (label: string, detail?: string) => void,
 ): Promise<string[]> {
-  if (process.env.PAPR_OWNER_PREVIEW_DATA !== "1") return [];
+  if (!ownerPreviewDataEnabled()) return [];
   const { listAppLinkedSyncKeys } = await import("../tursoLinkedSources.js");
   const { getDatabaseRegistryService } = await import("../DatabaseRegistryService.js");
   const { resolveMigrationRootFromDbPath } = await import("../jobs/databaseMigrations.js");
