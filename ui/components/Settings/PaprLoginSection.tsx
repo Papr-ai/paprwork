@@ -18,6 +18,7 @@ import { useCloudMemoryStatusStore } from "../../stores/cloudMemoryStatusStore";
 import { formatPaprLoginStatusLine } from "../../utils/cloudMemoryStatus";
 import { openPaprPlanSettings } from "../../utils/paprCloudFeatureUi";
 import { ProfileAiConnections } from "./ProfileAiConnections";
+import { ProfilePhoneField, ProfilePhoneLine, useAccountPhone } from "./ProfilePhone";
 import { formatNamespaceOptionLabel } from "./formatNamespaceOptionLabel";
 import {
   OrgNamespaceSetup,
@@ -1114,6 +1115,7 @@ function ProfileIdentitySection({
   const editSnapshotRef = useRef({ name, email });
   const cloudStatus = useCloudMemoryStatusStore((state) => state.status);
   const loginStatus = formatPaprLoginStatusLine({ connectedSince, cloudStatus });
+  const accountPhone = useAccountPhone(isLoggedIn);
 
   const displayEmail = email.trim() || userEmail || "";
   const displayName = name.trim() || "Add your name";
@@ -1186,6 +1188,7 @@ function ProfileIdentitySection({
             {displayEmail && (
               <div className="profile-merged__display-email">{displayEmail}</div>
             )}
+            {isLoggedIn && <ProfilePhoneLine phone={accountPhone} onAdd={startEditing} />}
             {isLoggedIn && (
               <div className="profile-merged__display-status">
                 <span className="profile-merged__display-status-text">{loginStatus.text}</span>
@@ -1303,6 +1306,8 @@ function ProfileIdentitySection({
               onChange={(event) => onEmailChange(event.target.value)}
             />
           </div>
+
+          {isLoggedIn && <ProfilePhoneField phone={accountPhone} onChange={accountPhone.set} />}
 
           {isLoggedIn && onSyncFromPapr && (
             <button
