@@ -334,7 +334,7 @@ export class CodeEmbedRuntime {
           }
           if (!selfTestPasses(ms)) {
             this.tier = this.d.cloudAvailable ? "cloud" : "off";
-            this.tierReasons = [`self-test too slow (${Date.now() - t} ms for 8 queries)`];
+            this.tierReasons = [`self-test too slow (${ms} ms for 8 queries, twice)`];
             await e.close();
             this.status = "self-test failed";
             return null;
@@ -649,6 +649,28 @@ export class CodeEmbedRuntime {
   }
 }
 
+/** A grep path inside another org/namespace's Papr folder (~/Papr/orgs/<org>/namespaces/<ns>/…) than the active one.
+ *  Those never get on-device hits: the index belongs to the active workspace only. */
+export function isForeignWorkspacePath(p: string, activePaprRoot: string): boolean {
+  const n = p.replace(/\\/g, "/");
+  const m = n.match(/\/orgs\/([^/\s"']+)\/namespaces\/([^/\s"']+)/);
+  if (!m) return false;
+  const a = activePaprRoot.replace(/\\/g, "/").match(/\/orgs\/([^/]+)\/namespaces\/([^/]+)/);
+  return !a || a[1] !== m[1] || a[2] !== m[2];
+}
+
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/** The app/job id in a grep path: the UUID right after an apps/ or jobs/ segment, else the last UUID in the path
+ *  (a UUID earlier in the path, e.g. in a temp or org folder name, is not the project). */
+export function projectIdFromPath(p: string): string | undefined {
+  const n = p.replace(/\\/g, "/");
+  const after = n.match(new RegExp(`/(?:apps|jobs)/(${UUID})(?:/|$|\\s|["'])`, "i"))?.[1];
+  if (after) return after;
+  const all = n.match(new RegExp(UUID, "gi"));
+  return all?.[all.length - 1];
+}
+
 /**
  * On-device hits for a grep inside one Papr app/job, as root-relative paths. Never throws; [] when the path names no
  * project, the runtime is off, or the model is not ready yet (it starts downloading/loading in the background).
@@ -656,8 +678,6 @@ export class CodeEmbedRuntime {
 export async function deviceHitsForGrep(grepPath: string, query: string, budgetMs = 2_000): Promise<{ tier: EmbedTier | "disabled"; backend: string; hits: DeviceHit[] }> {
   const none = { tier: "disabled" as const, backend: "none", hits: [] };
   try {
-    const projectId = grepPath.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];
-    if (!projectId) return none;
     const roots = await import("../../utils/paprRoot.js");
     if (isForeignWorkspacePath(grepPath, roots.getPaprRoot())) return none;
     const ctx = contextEnabled() ? contextRootFor(grepPath, roots.getPaprRoot()) : undefined;

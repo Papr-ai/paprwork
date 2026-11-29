@@ -364,7 +364,7 @@ export interface BashOutput {
  * Detects if command is a grep search in PAPR folders
  * Returns { pattern, path } if detected, null otherwise
  */
-function detectPaprGrepCommand(command: string): { pattern: string; path: string } | null {
+export function detectPaprGrepCommand(command: string): { pattern: string; path: string } | null {
   // Match: grep [options] "pattern" path/to/PAPR/...
   // Also match: grep [options] pattern path/to/PAPR/... (without quotes)
   const grepRegex = /\bgrep\s+(?:-[a-zA-Z]+\s+)*["']?([^"'\s]+)["']?\s+(.+)/i;
