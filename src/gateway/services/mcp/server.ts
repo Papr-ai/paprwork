@@ -46,6 +46,7 @@ import { paprIcons, registerPaprIconRoutes } from "./paprIcon.js";
 import { facadeIssuer, loadOAuthFacadeConfig, registerOAuthFacade, type OAuthFacadeConfig } from "./oauthFacade.js";
 import { allowedIn, LISTED_SUFFIX, loadListingPolicy, personalConnectorNote, splitForConnector, type ConnectorMode, type ListingPolicy } from "./listing.js";
 import { memoryAppSearch, registerSearchTool, type AppSearchFn } from "./searchTool.js";
+import { memoryAccountApi, registerAccountTools, type AccountApi } from "./accountTools.js";
 
 export interface AppScope {
   namespaceId: string;
@@ -115,6 +116,8 @@ export interface BuildDeps {
   /** Listed mode: the user's apps that only the personal connector shows (named, never opened). */
   personalOnly?: ClaudeApp[];
   search?: AppSearchFn;
+  /** Account and billing tools (whoami, usage, credits, plan). */
+  account?: AccountApi;
 }
 
 export function buildMcpServer(
@@ -323,6 +326,8 @@ export function buildMcpServer(
     registerSearchTool(server, { search: deps.search, apps, tools, appsBaseUrl: cfg.appsBaseUrl, appTitle });
   }
 
+  if (deps.account) registerAccountTools(server, caller, deps.account);
+
   const handoff = deps.handoff;
   if (handoff) {
     server.registerTool(
@@ -405,6 +410,7 @@ async function handleMcpPost(
   catalog: CatalogDeps,
   handoff: CreateHandoff | undefined,
   searchFor: ((caller: McpCaller) => AppSearchFn) | undefined,
+  accountFor: ((caller: McpCaller) => AccountApi) | undefined,
   req: Request,
   res: Response,
   scope?: AppScope,
@@ -426,7 +432,7 @@ async function handleMcpPost(
   }
   if (scope) apps = apps.filter((a) => a.namespaceId === scope.namespaceId && a.slug === scope.slug);
   const { shown, personalOnly } = splitForConnector(listing.mode, listing.policy, apps);
-  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(searchFor ? { search: searchFor(caller) } : {}) };
+  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}) };
   const mismatched = legacyBodyWithModernHeader(req, req.body);
   if (mismatched) console.info(`[mcp] 2025-style request sent with protocol header ${mismatched}; serving it as ${req.headers["mcp-protocol-version"]}`);
   // One request, one handler: it classifies the era (2026-07-28 envelope vs 2025) and builds the
@@ -453,6 +459,8 @@ export function registerMcpRoutes(
     listing?: ListingPolicy;
     /** null disables papr_search. */
     search?: ((caller: McpCaller) => AppSearchFn) | null;
+    /** null disables the account tools. */
+    account?: ((caller: McpCaller) => AccountApi) | null;
     /** Shared-client OAuth facade. Defaults to PAPR_MCP_OAUTH_CLIENT_ID; null disables. */
     oauthFacade?: OAuthFacadeConfig | null;
   },
@@ -466,6 +474,7 @@ export function registerMcpRoutes(
   // The handoff needs a memory-minted session; the claims bridge's Parse session works too.
   const handoff = opts.handoff === null ? undefined : (opts.handoff ?? memoryHandoff(memoryBaseUrl, fetch, cfg.appsBaseUrl, cfg.resourceUrl));
   const searchFor = opts.search === null ? undefined : (opts.search ?? ((caller: McpCaller) => memoryAppSearch(memoryBaseUrl, caller)));
+  const accountFor = opts.account === null ? undefined : (opts.account ?? ((caller: McpCaller) => memoryAccountApi(memoryBaseUrl, caller)));
   const facade = opts.oauthFacade === null ? undefined : (opts.oauthFacade ?? loadOAuthFacadeConfig());
   if (facade) registerOAuthFacade(app, cfg, facade);
   registerProtectedResourceMetadata(app, cfg, facade ? facadeIssuer(cfg) : undefined);
@@ -475,10 +484,10 @@ export function registerMcpRoutes(
     resourceMetadataUrl: protectedResourceMetadataUrl(cfg),
   });
   app.post(MCP_PATH, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, req, res).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, req, res).catch(next);
   });
   app.post(`${MCP_PATH}${LISTED_SUFFIX}`, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, req, res, undefined, { mode: "listed", policy }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, req, res, undefined, { mode: "listed", policy }).catch(next);
   });
   app.post(`${MCP_PATH}/a/:namespaceId/:slug`, bearer, (req, res, next: NextFunction) => {
     const { namespaceId, slug } = req.params as Record<string, string>;
@@ -486,7 +495,7 @@ export function registerMcpRoutes(
       res.status(404).json({ jsonrpc: "2.0", error: { code: -32000, message: "Unknown Papr app" }, id: null });
       return;
     }
-    handleMcpPost(cfg, catalog, handoff, searchFor, req, res, { namespaceId, slug }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, req, res, { namespaceId, slug }).catch(next);
   });
   // Stateless server: no standalone SSE stream and no sessions to delete.
   const notAllowed = (_req: Request, res: Response): void => {
