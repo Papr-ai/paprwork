@@ -146,7 +146,8 @@ export function buildProposalChangeSet(trees: ProposalTree[]): ProposalChangeSet
 
       if (base !== undefined && same(base, content)) continue;
       // A schema snapshot that only got a new generatedAt isn't a change (#1123).
-      if (base !== undefined && /(^|\/)migrations\/snapshot\.json$/.test(rel) && sameExceptGeneratedAt(base, content)) {
+      // Test the repo path: in a migrations tree rel is just "snapshot.json".
+      if (base !== undefined && /(^|\/)migrations\/snapshot\.json$/.test(repoPath) && sameExceptGeneratedAt(base, content)) {
         ignored.push(repoPath);
         continue;
       }
