@@ -3011,6 +3011,13 @@ export class AppService {
       console.warn("[AppService] Job event lint failed:", lintError);
     }
     try {
+      const { checkMiniAppNotifyPatterns } = await import("../utils/miniAppNotifyLint.js");
+      const metadataJson = await fs.readFile(path.join(appPath, "metadata.json"), "utf8").catch(() => undefined);
+      issues.push(...checkMiniAppNotifyPatterns(fileContents, metadataJson));
+    } catch (lintError) {
+      console.warn("[AppService] Notify lint failed:", lintError);
+    }
+    try {
       const { checkMiniAppEmojiPatterns } = await import(
         "../utils/miniAppEmojiLint.js"
       );

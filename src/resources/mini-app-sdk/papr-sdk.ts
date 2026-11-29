@@ -17,6 +17,7 @@ import { papr as paprConnectModule } from "./papr-connect.ts";
 import { search as paprSearch } from "./papr-search.ts";
 import { entities as paprEntities } from "./papr-entities.ts";
 import { onHandoff, type PaprHandoff } from "./papr-handoff.ts";
+import { notify, type PaprNotifyOptions, type PaprNotifyResult } from "./papr-notify.ts";
 import {
   subscribeJobEvents,
   type SubscribeJobEventsOptions,
@@ -32,8 +33,11 @@ import {
 export { askConfirm, askText, showAlert };
 export { subscribeJobEvents };
 export { onHandoff };
+export { notify };
 export type {
   PaprHandoff,
+  PaprNotifyOptions,
+  PaprNotifyResult,
   PreviewLifecyclePhase,
   PausablePreviewResource,
   SubscribeJobEventsOptions,
@@ -59,6 +63,8 @@ export const papr = {
   entities: paprEntities,
   /** Claude's "Open in Papr" landed here while the app was open (or just opened it). */
   onHandoff,
+  /** Send a notification of a kind declared in metadata.json (notifications.kinds). */
+  notify,
   preview: {
     onLifecycle: onPreviewLifecycle,
     onPreviewLifecycle,
