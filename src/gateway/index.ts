@@ -2667,6 +2667,41 @@ async function startGateway(): Promise<void> {
       }
     });
 
+    // Workspace brand shared by the team (cloud record; members read, admins edit).
+    //  GET  /api/brand/workspace → { brand, canEdit, updatedAt, source }
+    //  PUT  /api/brand/workspace → save for the whole workspace (admins only)
+    app.get("/api/brand/workspace", async (_req, res) => {
+      try {
+        const sync = await import("./services/brandCloudSync.js");
+        const result = await sync.syncWorkspaceBrand();
+        const state = await sync.readBrandSyncState();
+        res.json({
+          brand: await sync.readLocalBrand(),
+          canEdit: result.canEdit || state.canEdit === true,
+          updatedAt: state.cloudUpdatedAt ?? null,
+          source: result.action === "offline" ? "local" : "cloud",
+        });
+      } catch (err) {
+        res.status(500).json({ error: (err as Error).message });
+      }
+    });
+
+    app.put("/api/brand/workspace", async (req, res) => {
+      try {
+        const brand = (req.body as { brand?: unknown })?.brand;
+        if (!brand || typeof brand !== "object") {
+          res.status(400).json({ error: "brand object required" });
+          return;
+        }
+        const { saveWorkspaceBrand } = await import("./services/brandCloudSync.js");
+        const saved = await saveWorkspaceBrand(brand as never);
+        res.json({ brand: saved.brand, canEdit: true, updatedAt: saved.updatedAt });
+      } catch (err) {
+        const msg = (err as Error).message;
+        res.status(/admins/.test(msg) ? 403 : /\(400\)/.test(msg) ? 400 : 502).json({ error: msg });
+      }
+    });
+
     app.get("/api/brand/assets/:filename", async (req, res) => {
       try {
         const filename = req.params.filename;

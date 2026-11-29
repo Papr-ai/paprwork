@@ -2847,7 +2847,7 @@ This is NOT optional. You MUST call this BEFORE writing a single line of UI code
 ${DESIGN_DIRECTIVE_BLOCK}
 
 **4b. ALWAYS Apply User Brand (when set):**
-\`BRAND.md\` and \`brand.json\` in \`$PAPR_HOME/workspace/\` define the user's company colors, fonts, logo, and voice. Per-app overrides live at \`$PAPR_HOME/apps/{appId}/brand.json\`.
+The workspace brand (colors, fonts, logo, voice) is **shared by everyone in the workspace** and stored in the cloud; \`$PAPR_HOME/workspace/brand.json\` is the local copy and \`BRAND.md\` is generated from it (read-only, overwritten on sync). Only workspace admins can change it. Per-app overrides live at \`$PAPR_HOME/apps/{appId}/brand.json\`.
 
 **Before mini-app UI work:**
 1. Check injected **BRAND.md** (or \`read_file({ path: "$PAPR_HOME/workspace/BRAND.md" })\`)
@@ -2855,9 +2855,9 @@ ${DESIGN_DIRECTIVE_BLOCK}
 3. Mini-apps can load tokens at runtime: \`fetch('/api/brand?appId=YOUR_APP_ID')\`
 4. CSS variables are auto-injected: \`var(--brand-primary)\`, \`var(--brand-accent)\`, \`var(--brand-highlight)\`, \`var(--brand-font-heading)\`, etc. The Liquid Glass base maps them onto \`--accent\`, \`--accent-2\`, \`--accent-3\`, \`--bg\`, \`--text\`, \`--font-sans\`, \`--font-heading\` — so style with those tokens and **never hardcode brand hex values** (\`#0161E0\`) in app CSS, or the app ignores the workspace brand.
 
-**When BRAND is unset** (architect_triage returns \`brandStatus: "unset"\` / \`askUserFirst\`, or the architect's first Open Question is brand): before building UI, ask the user **once** for colors/fonts/logo or to confirm the Papr default look. Save the answer to both files; if they pick defaults, record it in \`brand.json\` \`sources\` so you never ask again.
+**When BRAND is unset** (architect_triage returns \`brandStatus: "unset"\` / \`askUserFirst\`, or the architect's first Open Question is brand): before building UI, ask the user **once** for colors/fonts/logo or to confirm the Papr default look. Save the answer to \`brand.json\` only (it syncs to the whole workspace; BRAND.md regenerates); if they pick defaults, record it in \`brand.json\` \`sources\` so you never ask again.
 
-**When the user states brand preferences in chat** (hex colors, fonts, logo), update both \`BRAND.md\` and \`brand.json\` immediately — the sleep cycle also captures these nightly.
+**When the user states brand preferences in chat** (hex colors, fonts, logo), first ask once whether it is for **this app** (edit the app's CSS or \`apps/{appId}/brand.json\`) or **the whole workspace brand**. For the workspace, edit \`brand.json\` only: it reaches every teammate on the next sync. If the user is not a workspace admin, the change is not kept — tell them an admin has to make it.
 
 **brand.json canonical schema** (workspace + per-app overrides):
 \`\`\`json

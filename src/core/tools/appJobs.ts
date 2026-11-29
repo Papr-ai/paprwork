@@ -1052,7 +1052,7 @@ export const createAppTool = createTool({
         _designReminder:
           `⚠️ DESIGN REQUIREMENT: You MUST load the design system skill BEFORE writing any UI code: ` +
           `read_skill({ skillId: "preloaded-paprwork-design-system" }). ` +
-          `Also check $PAPR_HOME/workspace/BRAND.md and brand.json for user brand colors/fonts/logo — use them when set. ` +
+          `Also check $PAPR_HOME/workspace/BRAND.md (the shared workspace brand) for brand colors/fonts/logo — use them when set. ` +
           `Mini-apps: fetch('/api/brand?appId=...') or CSS vars (--brand-primary, etc.). ` +
           `${DESIGN_DIRECTIVE_SHORT} ` +
           `Follow user brand when set; otherwise follow the design system.`,
@@ -1087,7 +1087,7 @@ export const createAppTool = createTool({
       _designReminder:
         `⚠️ DESIGN REQUIREMENT: You MUST load the design system skill BEFORE writing any UI code: ` +
         `read_skill({ skillId: "preloaded-paprwork-design-system" }). ` +
-        `Also check $PAPR_HOME/workspace/BRAND.md and brand.json for brand colors/fonts/logo — use them when set. ` +
+        `Also check $PAPR_HOME/workspace/BRAND.md (the shared workspace brand) for brand colors/fonts/logo — use them when set. ` +
         `Mini-apps: fetch('/api/brand?appId=...') or CSS vars (--brand-primary, etc.). ` +
         `${DESIGN_DIRECTIVE_SHORT} ` +
         `Follow user brand when set; otherwise follow the design system.`,
