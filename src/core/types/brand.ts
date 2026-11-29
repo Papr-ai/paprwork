@@ -9,6 +9,8 @@ export interface BrandSource {
 export interface BrandColors {
   primary?: string;
   accent?: string;
+  /** Optional third color (gradients, highlights, focus rings). */
+  highlight?: string;
   background?: string;
   text?: string;
 }
@@ -37,6 +39,7 @@ export const EMPTY_BRAND_TOKENS: BrandTokens = {
   colors: {
     primary: "",
     accent: "",
+    highlight: "",
     background: "",
     text: "",
   },

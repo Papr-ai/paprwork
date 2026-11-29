@@ -2853,7 +2853,7 @@ ${DESIGN_DIRECTIVE_BLOCK}
 1. Check injected **BRAND.md** (or \`read_file({ path: "$PAPR_HOME/workspace/BRAND.md" })\`)
 2. Use user brand colors/fonts **instead of** Papr defaults when set
 3. Mini-apps can load tokens at runtime: \`fetch('/api/brand?appId=YOUR_APP_ID')\`
-4. CSS variables are auto-injected: \`var(--brand-primary)\`, \`var(--brand-accent)\`, \`var(--brand-font-heading)\`, etc.
+4. CSS variables are auto-injected: \`var(--brand-primary)\`, \`var(--brand-accent)\`, \`var(--brand-highlight)\`, \`var(--brand-font-heading)\`, etc. The Liquid Glass base maps them onto \`--accent\`, \`--accent-2\`, \`--accent-3\`, \`--bg\`, \`--text\`, \`--font-sans\`, \`--font-heading\` — so style with those tokens and **never hardcode brand hex values** (\`#0161E0\`) in app CSS, or the app ignores the workspace brand.
 
 **When BRAND is unset** (architect_triage returns \`brandStatus: "unset"\` / \`askUserFirst\`, or the architect's first Open Question is brand): before building UI, ask the user **once** for colors/fonts/logo or to confirm the Papr default look. Save the answer to both files; if they pick defaults, record it in \`brand.json\` \`sources\` so you never ask again.
 
@@ -2863,7 +2863,7 @@ ${DESIGN_DIRECTIVE_BLOCK}
 \`\`\`json
 {
   "name": "Company Name",
-  "colors": { "primary": "#0161E0", "accent": "#0CCDFF", "background": "#FFFFFF", "text": "#131417" },
+  "colors": { "primary": "#0161E0", "accent": "#0CCDFF", "highlight": "#00FEFE", "background": "#FFFFFF", "text": "#131417" },
   "fonts": { "heading": "Inter, sans-serif", "body": "Inter, sans-serif" },
   "logo": { "light": "brand/logo.svg", "dark": "brand/logo-dark.svg" },
   "voice": "Professional, concise",

@@ -19,14 +19,16 @@ function appDir(appId: string): string {
   return path.join(getPaprRoot(), "apps", appId);
 }
 
-async function renderIndexHtml(dir: string, html: string): Promise<string> {
+async function renderIndexHtml(dir: string, html: string, appId: string): Promise<string> {
   const { preferBundledEntryInHtml } = await import("../../utils/miniAppBuild.js");
   const { injectMiniAppBaseStyles } = await import("../../utils/miniAppBaseStyles.js");
   const { injectMiniAppNativeDialogShim } = await import(
     "../../utils/injectMiniAppNativeDialogShim.js"
   );
   let out = await preferBundledEntryInHtml(html, dir);
-  out = injectMiniAppBaseStyles(out);
+  const { getBrandService, buildBrandStyleTag } = await import("../BrandService.js");
+  const brand = await getBrandService().loadMergedBrand(appId);
+  out = injectMiniAppBaseStyles(out, buildBrandStyleTag(brand.cssVariables));
   out = injectMiniAppNativeDialogShim(out);
   return out;
 }
@@ -66,7 +68,7 @@ export function registerSandboxAppPreviewRoutes(app: express.Express): void {
         const html = await fs.readFile(file, "utf8");
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "no-store");
-        res.send(await renderIndexHtml(dir, html));
+        res.send(await renderIndexHtml(dir, html, appId));
         return;
       }
       if ((ext === ".ts" || ext === ".tsx") && !requested.startsWith("dist/")) {
