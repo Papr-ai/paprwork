@@ -65,3 +65,12 @@ describe("Settings › Brand form", () => {
     expect(v["--brand-highlight"]).toBe("#4f46e5");
   });
 });
+
+describe("Settings › Brand gateway URL", () => {
+  it("uses the shared gateway base, not a hardcoded port", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("ui/components/Settings/BrandTab.tsx", "utf8");
+    expect(src).not.toContain("localhost:18789");
+    expect(src).toContain("getGatewayHttpBase()");
+  });
+});
