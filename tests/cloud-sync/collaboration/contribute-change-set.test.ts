@@ -91,6 +91,14 @@ describe("buildProposalChangeSet", () => {
     expect([...real.writes.keys()]).toEqual([rel]);
   });
 
+  it("same in a migrations tree, where the file is just snapshot.json (seen on dev, PR #50)", () => {
+    const snap = (at: string) => JSON.stringify({ formatVersion: 1, schema: ["CREATE TABLE t (id INTEGER)"], generatedAt: at });
+    const cs = buildProposalChangeSet([{ repoDir: "databases/w/migrations", kind: "migrations",
+      base: new Map([["snapshot.json", snap("2026-11-26T05:14:02Z")]]), local: new Map([["snapshot.json", snap("2026-11-26T05:12:41Z")]]) }]);
+    expect([...cs.writes.keys()]).toEqual([]);
+    expect(cs.ignored).toContain("databases/w/migrations/snapshot.json");
+  });
+
   it("proposes deletions but never deletes migrations or platform files", () => {
     const cs = buildProposalChangeSet([
       {
