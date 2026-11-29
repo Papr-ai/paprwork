@@ -19,7 +19,7 @@ Read the **Workspace file health** section in preloaded context. Before finishin
 1. **`IDENTITY.md`** — Ensure `## About` has name, email, and organization from profile when available. Add role/industry only from repeated chat evidence (≥2) or **one cited web search** if name+email exist but role is still unknown.
 2. **Workspace brand — steward, never editor.** The brand is shared by the whole team and stored in the cloud. **Never write `brand.json` or `BRAND.md`**, and never call `update_brand` from the sleep cycle. Your only brand write is `suggest_brand_change`, which an admin reviews in Settings › Brand.
    Run the **Brand steward** pass (step 1E) and suggest a change only when:
-   - the same override shows up in **2 or more apps** edited this week (same `--accent`/`--brand-*` value, same hardcoded hex, same new font), or
+   - the same override shows up in **2 or more apps** edited this week (same `--accent`/`--brand-*` value or the same new font), or
    - the user said in chat "that's our brand" / "use these everywhere" but no admin applied it.
    Do **not** suggest: Papr default blues (`#0161E0`, `#0CCDFF`), one-off chart colors, or anything the user did in a single app on purpose. Give evidence (app name + value) for every suggestion. A dismissed suggestion is ignored if you send it again, so don't re-word it to get around that.
 
@@ -52,7 +52,7 @@ find "$PAPR_HOME/Chats" -name '*.txt' -mtime -7 -print | head -15
 find "$PAPR_HOME/apps" -maxdepth 2 \( -name '*.css' -o -name 'brand.json' \) -mtime -7 -not -path '*/dist/*' -print 2>/dev/null | head -60
 grep -rhoE -- '--(accent|accent-2|brand-[a-z]+)\s*:\s*#[0-9A-Fa-f]{3,8}|font-family\s*:[^;]{1,80}' $(find "$PAPR_HOME/apps" -maxdepth 2 -name '*.css' -mtime -7 -not -path '*/dist/*' 2>/dev/null | head -60) 2>/dev/null | sort | uniq -c | sort -rn | head -20
 ```
-Compare against `brand.json`. Same value in 2+ apps → one `suggest_brand_change` with the apps as evidence. Apps that hardcode hex instead of `var(--accent)` / `var(--brand-*)`: list them in the daily log under **Off-brand apps** (they are cleaned up by the brand codemod; don't edit them).
+Compare against `brand.json`. Same value in 2+ apps → one `suggest_brand_change` with the apps as evidence. Don't edit apps, and don't report apps that hardcode colors: older apps are left as they are.
 
 **D. Brand signals (chats + mini-apps)** — explicit statements, approvals, and per-app overrides
 ```bash

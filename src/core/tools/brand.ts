@@ -91,7 +91,7 @@ export const suggestBrandChangeTool = createTool({
   id: "suggest_brand_change",
   description:
     "Sleep cycle only: leave a workspace brand suggestion for an admin to review in Settings › Brand. Never changes the brand. " +
-    "Use when several apps drift from the brand the same way (the same override, hardcoded hex or new font). " +
+    "Use when several apps drift from the brand the same way (the same override or new font). " +
     "Give the evidence (app names and what they use). Repeats of a suggestion the user dismissed are ignored.",
   inputSchema: z.object({
     changes: changesSchema,
