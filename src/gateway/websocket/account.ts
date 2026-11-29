@@ -1,0 +1,47 @@
+/**
+ * account:* — identity on the signed-in Papr account.
+ *   account:phone-get    → { phone, verified }
+ *   account:phone-start  → { phone } texts a 6-digit code
+ *   account:phone-verify → { phone, code } saves the verified number
+ *   account:phone-remove → removes it
+ * Errors keep the server's message and add `code` (phone_in_use, wrong_code, code_expired, …).
+ */
+import type { WebSocket } from "ws";
+import type { WSMessage } from "./index.js";
+import { sendError, sendResponse } from "./index.js";
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+export async function setupAccountHandlers(ws: WebSocket, message: WSMessage): Promise<void> {
+  const p = (message.payload ?? {}) as Record<string, unknown>;
+  const svc = await import("../services/accountPhone.js");
+  try {
+    let data;
+    switch (message.type) {
+      case "account:phone-get":
+        data = await svc.getPhone();
+        break;
+      case "account:phone-start":
+        if (!str(p.phone)) throw new svc.AccountPhoneError("Enter a phone number.", "invalid_phone");
+        data = await svc.startPhone(str(p.phone));
+        break;
+      case "account:phone-verify":
+        if (!str(p.phone) || !/^\d{6}$/.test(str(p.code))) throw new svc.AccountPhoneError("Enter the 6-digit code.", "wrong_code");
+        data = await svc.verifyPhone(str(p.phone), str(p.code));
+        break;
+      case "account:phone-remove":
+        data = await svc.removePhone();
+        break;
+      default:
+        sendError(ws, message.id, `Unknown account message: ${message.type}`);
+        return;
+    }
+    sendResponse(ws, { id: message.id, success: true, data });
+  } catch (error) {
+    if (error instanceof svc.AccountPhoneError) {
+      sendResponse(ws, { id: message.id, success: false, error: error.message, data: { code: error.code, maskedEmail: error.maskedEmail ?? null } });
+      return;
+    }
+    sendError(ws, message.id, error instanceof Error ? error : String(error));
+  }
+}
