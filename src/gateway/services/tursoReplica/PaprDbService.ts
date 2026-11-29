@@ -923,6 +923,24 @@ export async function paprDbApplyMigration(options: {
   };
 }
 
+
+/**
+ * Manual recovery applies (replica / cloud) skip Preview. While Preview holds the
+ * database's schema changes (owner of a live app, or a teammate on the team's data),
+ * they would put the change on Live before publish/accept. Pen did exactly that (#1125).
+ */
+async function assertNotHeldInPreview(dbId: string): Promise<void> {
+  const { isCollaboratorOnSharedDatabase } = await import("../sharedPrimaryTursoResolve.js");
+  const { isOwnerPreviewDatabase } = await import("../previewData/ownerPreviewData.js");
+  if (isCollaboratorOnSharedDatabase(dbId) || (await isOwnerPreviewDatabase(dbId))) {
+    throw new Error(
+      "This database's schema changes stay in Preview until the app is published (or the proposal accepted), " +
+        "so they can't be applied to Live directly. Use papr_db_apply_migration (tries it in Preview) and tell " +
+        "the user to publish when ready. Don't work around this.",
+    );
+  }
+}
+
 export async function paprDbApplyMigrationReplica(options: {
   dbId: string;
   migrationId: string;
@@ -944,6 +962,7 @@ export async function paprDbApplyMigrationReplica(options: {
     : `${options.migrationId}.sql`;
 
   assertPaprDbMigrationApplyAllowed();
+  await assertNotHeldInPreview(options.dbId);
   await ensureReplicaSchemaMigrationsLedger(source);
 
   return applyRegistryMigrationOnReplicaOnly(
@@ -974,6 +993,7 @@ export async function paprDbApplyMigrationCloud(options: {
     : `${options.migrationId}.sql`;
 
   assertPaprDbMigrationApplyAllowed();
+  await assertNotHeldInPreview(options.dbId);
 
   const result = await applyRegistryMigrationOnCloudPrimary(
     source,
