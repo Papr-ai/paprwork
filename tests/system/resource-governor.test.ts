@@ -130,11 +130,19 @@ describe("command cost", () => {
     expect(estimateCommandCost("cd ~/y && npx tsx scripts/rank.mts a b", { [sig]: 2 * GB }).cls).toBe("heavy");
   });
 
+  test("scheduled jobs learn under their own key: one job's main.py peak does not gate another's", () => {
+    const table = { "job:A python3 main.py": 1.7 * GB };
+    expect(estimateCommandCost("python3 code/main.py", table, "job:A").cls).toBe("heavy");
+    expect(estimateCommandCost("python3 code/main.py", table, "job:B").cls).not.toBe("heavy");
+    expect(estimateCommandCost("python3 code/main.py", table, "chat-1").cls).not.toBe("heavy");
+    expect(commandSignature("python3 code/main.py")).toBe("python3 main.py");
+  });
+
   test("old junk entries are dropped when the learned table loads", () => {
     const f = path.join(os.tmpdir(), `peaks-${process.pid}.json`);
-    fs.writeFileSync(f, JSON.stringify({ cd: 2 * GB, "sleep index.ts": GB, "tsx rank.mts": 2 * GB, "python3 track.py": GB }));
+    fs.writeFileSync(f, JSON.stringify({ cd: 2 * GB, "sleep index.ts": GB, "tsx rank.mts": 2 * GB, "python3 track.py": GB, "job:x python3 main.py": GB, "job:x cd": GB }));
     const t = new LearnedPeaks(f);
-    expect(Object.keys(t.all).sort()).toEqual(["python3 track.py", "tsx rank.mts"]);
+    expect(Object.keys(t.all).sort()).toEqual(["job:x python3 main.py", "python3 track.py", "tsx rank.mts"]);
     fs.rmSync(f, { force: true });
   });
 

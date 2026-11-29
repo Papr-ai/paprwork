@@ -136,8 +136,16 @@ export function commandSignature(command: string): string {
   return "";
 }
 
-export function estimateCommandCost(command: string, learned: Record<string, number> = {}): CommandCost {
-  const signature = commandSignature(command);
+/**
+ * Learned-table key. Scheduled jobs get their own key ("job:<id> python3 main.py"): many jobs run a script called
+ * main.py, and one job's 1.7 GB peak was blocking the Release Desk sync (Nov 29). Agent commands share keys by shape.
+ */
+export function learnedKey(signature: string, owner?: string): string {
+  return signature && owner?.startsWith("job:") ? `${owner} ${signature}` : signature;
+}
+
+export function estimateCommandCost(command: string, learned: Record<string, number> = {}, owner?: string): CommandCost {
+  const signature = learnedKey(commandSignature(command), owner);
   if (isLightLine(command)) return { cls: "light", estimateBytes: 0, signature, why: "light command" };
   const peak = signature ? learned[signature] : undefined;
   if (peak !== undefined && peak >= HEAVY_LEARNED_BYTES)
@@ -159,7 +167,10 @@ export class LearnedPeaks {
     if (file) try { this.table = JSON.parse(fs.readFileSync(file, "utf8")); } catch { this.table = {}; }
     // Entries written by the old first-word fallback ("cd", "sleep index.ts", "W=…; bash.ts") can never be a
     // launcher shape now; drop them so they stop showing up as heavy.
-    for (const k of Object.keys(this.table)) if (!LAUNCHERS.has(k.split(" ")[0]!.replace(/^python[\d.]+$/, "python"))) delete this.table[k];
+    for (const k of Object.keys(this.table)) {
+      const head = k.replace(/^job:\S+ /, "").split(" ")[0]!.replace(/^python[\d.]+$/, "python");
+      if (!LAUNCHERS.has(head)) delete this.table[k];
+    }
   }
   get all(): Record<string, number> { return this.table; }
   record(signature: string, peakBytes: number): void {

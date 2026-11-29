@@ -167,7 +167,7 @@ export class ResourceGovernor {
     return null;
   }
 
-  classify(command: string): CommandCost { return estimateCommandCost(command, this.learned.all); }
+  classify(command: string, owner?: string): CommandCost { return estimateCommandCost(command, this.learned.all, owner); }
 
   /** Can a heavy command start now? Pure check on the latest sample. */
   private admits(cost: CommandCost): { ok: boolean; why: string } {
@@ -193,7 +193,7 @@ export class ResourceGovernor {
    * for room, then get a refusal the agent can act on.
    */
   async acquire(command: string, owner: string, opts: { waitMs?: number; signal?: AbortSignal } = {}): Promise<AcquireResult> {
-    const cost = this.classify(command);
+    const cost = this.classify(command, owner);
     if (!this.d.enabled || cost.cls !== "heavy") return { ok: true, lease: null, cost };
     const deadline = this.d.now() + (opts.waitMs ?? 20_000);
     for (;;) {
@@ -224,7 +224,7 @@ export class ResourceGovernor {
   track(pid: number | undefined, owner: string, command: string, lease: Lease | null, cost?: CommandCost): void {
     if (!pid) return;
     if (lease) lease.pid = pid;
-    this.tracked.set(pid, { pid, owner, command, cost: cost ?? lease?.cost ?? this.classify(command), startedAt: this.d.now(), peakBytes: 0, lastBytes: 0, paused: false, leaseId: lease?.id ?? null });
+    this.tracked.set(pid, { pid, owner, command, cost: cost ?? lease?.cost ?? this.classify(command, owner), startedAt: this.d.now(), peakBytes: 0, lastBytes: 0, paused: false, leaseId: lease?.id ?? null });
     this.ensureLoop();
   }
 
