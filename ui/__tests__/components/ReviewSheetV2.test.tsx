@@ -4,7 +4,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-vi.mock("../../utils/cloudSyncAgentChat", () => ({ openCloudSyncAgentChat: vi.fn() }));
+const openChatSpy = vi.fn();
+vi.mock("../../utils/openCloudSyncAgentChat", async (orig) => ({
+  ...(await orig<typeof import("../../utils/openCloudSyncAgentChat")>()),
+  openCloudSyncAgentChat: (...a: unknown[]) => openChatSpy(...a),
+}));
 const resolveSpy = vi.fn(async () => undefined);
 vi.mock("../../utils/cloudChangeRequestsApi", async (orig) => ({
   ...(await orig<typeof import("../../utils/cloudChangeRequestsApi")>()),
@@ -55,5 +59,21 @@ describe("Review sheet v2", () => {
     expect(screen.getByRole("button", { name: "Ask Pen" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try it" }));
     expect(onTry).toHaveBeenCalledWith("r1");
+  });
+
+  it("Ask Pen sends the request id and the checks, and closes the sheet", async () => {
+    mockChecks({ checks: [{ tone: "warn", text: "Removes the notes column: 3 rows lose a value." }], confirm: "Delete 3 notes", dataChange: true });
+    const onOpenChat = vi.fn();
+    render(<CloudChangeRequestsPanel variant="modal" requests={[req]} pending={[req]} loading={false} error={null}
+      onReload={async () => undefined} checksAppId="app" onTry={vi.fn()} onOpenChat={onOpenChat} />);
+    await screen.findByText(/Removes the notes column/);
+    fireEvent.click(screen.getByRole("button", { name: "Ask Pen" }));
+    const [msg, opts] = openChatSpy.mock.calls.at(-1) as [string, { send?: boolean }];
+    expect(opts.send).toBe(true);
+    expect(msg).toContain('get_cloud_app_pr_review({ requestId: "r1" })');
+    expect(msg).toContain("Removes the notes column");
+    expect(msg).toContain("Delete 3 notes");
+    expect(msg).toMatch(/Don't accept or decline until I say so/);
+    expect(onOpenChat).toHaveBeenCalled();
   });
 });

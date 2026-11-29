@@ -95,7 +95,7 @@ export const focusApi = {
   saveThree: (picks: FocusPick[]) => call<FocusState>("/api/workspace/focus", { method: "PUT", json: { picks, confirm: true } }),
   repick: () => call<FocusState>("/api/workspace/focus/repick", { method: "POST" }),
   startTracker: (goalId: string) => call("/api/workspace/focus/tracker", { method: "POST", json: { goalId } }),
-  review: (key: string, body: { briefDate: string; section: string; itemType: string; title: string; status: string; note?: string; taskId?: string; why?: string }) =>
+  review: (key: string, body: { briefDate: string; section: string; itemType: string; title: string; status: string; note?: string; taskId?: string; why?: string; goalId?: string }) =>
     call(`/api/focus/reviews/${encodeURIComponent(key)}`, { method: "PUT", json: body }),
   unreview: (key: string, briefDate?: string) =>
     call(`/api/focus/reviews/${encodeURIComponent(key)}${briefDate ? `?date=${encodeURIComponent(briefDate)}` : ""}`, { method: "DELETE" }),

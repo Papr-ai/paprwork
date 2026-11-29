@@ -75,6 +75,7 @@ export async function buildProposalChecks(input: {
   const checks: ProposalCheck[] = [];
   let confirm: string | null = null;
   let dataChange = false;
+  const alreadyApplied: string[] = [];
   if (input.needsUpdate) {
     checks.push({ tone: "warn", text: "Needs update: it changes the same lines as something you accepted since. Merge it with Pen, or wait for the contributor." });
   }
@@ -88,7 +89,12 @@ export async function buildProposalChecks(input: {
     const team = await db.read("SELECT max(id) m FROM _papr_schema_migrations").catch(() => null);
     const teamMax = String(team?.rows[0]?.m ?? "");
     const mine = names.filter((n) => n.replace(/\.sql$/, "") > teamMax);
-    if (mine.length === 0) continue;
+    if (mine.length === 0) {
+      // Its migration files are ones the team's data already has: say so, or
+      // "only the app's code" reads as "there are no migrations" (Pen got that wrong).
+      if (names.length > 0) alreadyApplied.push(db.label);
+      continue;
+    }
     dataChange = true;
     const lost: string[] = [];
     for (const n of mine) {
@@ -110,6 +116,13 @@ export async function buildProposalChecks(input: {
       confirm = `I understand ${lost.join(" and ")} will be deleted for everyone`;
     }
   }
-  if (!dataChange) checks.push({ tone: "ok", text: "No data change: only the app's code." });
+  if (!dataChange) {
+    checks.push({
+      tone: "ok",
+      text: alreadyApplied.length > 0
+        ? `No data change: its ${alreadyApplied.join(" and ")} migrations are already on the team's data.`
+        : "No data change: only the app's code.",
+    });
+  }
   return { checks, confirm, dataChange };
 }

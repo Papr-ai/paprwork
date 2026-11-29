@@ -598,8 +598,10 @@ export function App() {
 
         const chatId = await createChat();
         if (!chatId) return;
-        const tabId = createTab("chat", chatId, detail.title?.trim() || "New Chat");
+        // An explicit "open a chat with this prompt" click: never fold into an
+        // existing blank tab, or the prompt lands on a chat nobody is looking at.
         const msg = detail.message?.trim();
+        const tabId = createTab("chat", chatId, detail.title?.trim() || "New Chat", {}, { forceNew: Boolean(msg) });
         const modelId = detail.model?.trim();
         if (modelId) {
           useChatStore.getState().setLastSelectedModel(chatId, modelId);

@@ -298,7 +298,7 @@ export class CloudAppTrackSyncService {
     return { detached: true };
   }
 
-  async recordProposed(appId: string): Promise<void> {
+  async recordProposed(appId: string, requestId?: string): Promise<void> {
     const lineage = await readLineageFile(appId, this.appsDir);
     if (!lineage || lineage.mode !== "track") return;
     const local = await collectLocalFiles(path.join(this.appsDir, appId));
@@ -317,7 +317,11 @@ export class CloudAppTrackSyncService {
     if (hasMetadataChanges(metaChanges)) {
       proposedSnapshot[METADATA_PROPOSAL_KEY] = proposableMetadataHash(metaChanges);
     }
-    await writeLineageFile(appId, this.appsDir, { ...lineage, proposedSnapshot });
+    await writeLineageFile(appId, this.appsDir, {
+      ...lineage,
+      proposedSnapshot,
+      ...(requestId ? { proposedRequestId: requestId } : {}),
+    });
   }
 
   /**
@@ -333,6 +337,12 @@ export class CloudAppTrackSyncService {
       fileResolutions?: Record<string, "mine" | "theirs">;
       /** Classify only — report what Get updates would do, write nothing. */
       dryRun?: boolean;
+      /**
+       * This copy's proposal was accepted (maybe merged by hand). Files still
+       * exactly as sent in it are settled: take the accepted version. Only
+       * when it is the last proposal this copy sent; newer edits are kept.
+       */
+      settleProposedRequestId?: string;
     } = {},
   ): Promise<TrackSyncResult> {
     const lineage = await readLineageFile(appId, this.appsDir);
@@ -474,6 +484,11 @@ export class CloudAppTrackSyncService {
       const updatedFiles: string[] = [];
       const conflictFiles: string[] = [];
       const skippedFiles: string[] = [];
+      const settleSent =
+        options.settleProposedRequestId &&
+        lineage.proposedRequestId === options.settleProposedRequestId
+          ? (lineage.proposedSnapshot ?? {})
+          : null;
 
       let nextMetadataBaseline: MetadataBaseline | undefined = lineage.metadataBaseline;
       let nextMetadataUpstream: MetadataBaseline | undefined =
@@ -540,6 +555,13 @@ export class CloudAppTrackSyncService {
             continue;
           }
         } else if (!localUnchanged && localHash !== upstreamHash && !options.discardLocal) {
+          if (settleSent && localHash !== null && settleSent[filename] === localHash) {
+            // Sent in the accepted proposal and not edited since: the owner's
+            // accepted version (possibly a hand merge) replaces it.
+            const written = await write(filename, upstreamContent);
+            (written ? takenTheirsFiles : failedFiles).push(filename);
+            continue;
+          }
           const baseContent = baseFiles.get(filename);
           if (localContent !== undefined && baseContent !== undefined) {
             const merged = await mergeFileContents(localContent, baseContent, upstreamContent);
@@ -642,6 +664,10 @@ export class CloudAppTrackSyncService {
           : {}),
         ...(nextMetadataBaseline ? { metadataBaseline: nextMetadataBaseline } : {}),
         ...(nextMetadataUpstream ? { metadataUpstreamBaseline: nextMetadataUpstream } : {}),
+        // Settled: nothing sent is waiting any more.
+        ...(settleSent && conflictFiles.length === 0 && failedFiles.length === 0
+          ? { proposedSnapshot: undefined, proposedRequestId: undefined }
+          : {}),
       });
 
       // Live = the publisher's version (ids already translated for this copy).

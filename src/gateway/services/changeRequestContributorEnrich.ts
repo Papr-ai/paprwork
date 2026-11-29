@@ -18,6 +18,16 @@ import { getPaprWorkspaceId } from "../utils/paprGatewayProfile.js";
 let cachedMembers: Map<string, ContributorMemberLookup> | null = null;
 let cachedMembersAt = 0;
 const MEMBER_CACHE_TTL_MS = 60_000;
+/** After a failed load, skip names for this long instead of waiting on the team platform again. */
+const MEMBER_FAILURE_TTL_MS = 60_000;
+let membersFailedAt = 0;
+
+/** Test hook. */
+export function resetContributorMemberCache(): void {
+  cachedMembers = null;
+  cachedMembersAt = 0;
+  membersFailedAt = 0;
+}
 
 export async function getWorkspaceContributorMemberLookup(): Promise<
   Map<string, ContributorMemberLookup>
@@ -25,6 +35,9 @@ export async function getWorkspaceContributorMemberLookup(): Promise<
   const now = Date.now();
   if (cachedMembers && now - cachedMembersAt < MEMBER_CACHE_TTL_MS) {
     return cachedMembers;
+  }
+  if (membersFailedAt && now - membersFailedAt < MEMBER_FAILURE_TTL_MS) {
+    return cachedMembers ?? new Map();
   }
 
   const sessionToken = await getApiKey("PAPR_SESSION_TOKEN");
@@ -60,13 +73,16 @@ export async function getWorkspaceContributorMemberLookup(): Promise<
     );
     cachedMembers = map;
     cachedMembersAt = now;
+    membersFailedAt = 0;
     return map;
   } catch (err) {
+    membersFailedAt = Date.now();
     console.warn(
       "[ChangeRequestEnrich] Failed to load workspace members:",
       (err as Error).message,
     );
-    return new Map();
+    // Names are cosmetic: the list still shows, just without them.
+    return cachedMembers ?? new Map();
   }
 }
 

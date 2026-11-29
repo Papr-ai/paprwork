@@ -231,7 +231,7 @@ export interface PollDeps {
   /** Your proposal was accepted or declined: settle schema holds now, not on the next 5-min pull. */
   onDecided?: () => Promise<unknown>;
   /** Your proposal was merged: catch those copies up so their base is the merged version (audit D). */
-  onOwnAccepted?: (installedAppIds: string[]) => Promise<unknown>;
+  onOwnAccepted?: (installedAppIds: string[], requestIds?: Map<string, string>) => Promise<unknown>;
 }
 
 /** Your copies whose proposal was just accepted (merged into the publisher's app). */
@@ -243,6 +243,17 @@ export function ownAcceptedCopies(events: ProposalEvent[]): string[] {
   return [...ids];
 }
 
+/** Copy → the accepted request id (latest in the batch). */
+export function ownAcceptedRequestIds(events: ProposalEvent[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of events) {
+    if (e.role === "contributor" && e.type === "proposal.accepted" && e.installedAppId && e.requestId) {
+      out.set(e.installedAppId, e.requestId);
+    }
+  }
+  return out;
+}
+
 /**
  * Pull the merged version into each copy (three-way: newer local edits are
  * kept). The pull advances the copy's base commit, so the next proposal diffs
@@ -250,7 +261,10 @@ export function ownAcceptedCopies(events: ProposalEvent[]): string[] {
  * pre-propose check can't catch this: it compares the built app, and a
  * migration-only merge doesn't change it.
  */
-async function defaultOwnAccepted(installedAppIds: string[]): Promise<void> {
+async function defaultOwnAccepted(
+  installedAppIds: string[],
+  requestIds: Map<string, string> = new Map(),
+): Promise<void> {
   const { getPaprAppsRoot } = await import("../../../core/utils/paprRoot.js");
   const { getCloudAppTrackSyncService } = await import("../CloudAppTrackSyncService.js");
   for (const id of installedAppIds) {
@@ -260,7 +274,13 @@ async function defaultOwnAccepted(installedAppIds: string[]): Promise<void> {
       continue; // copy isn't on this machine
     }
     try {
-      const r = await getCloudAppTrackSyncService().syncTrackApp(id);
+      // Files still as sent take the accepted version, so a hand merge
+      // (Merge with Pen) replaces the contributor's side instead of conflicting.
+      const requestId = requestIds.get(id);
+      const r = await getCloudAppTrackSyncService().syncTrackApp(
+        id,
+        requestId ? { settleProposedRequestId: requestId } : {},
+      );
       console.info(
         `[ProposalAccepted] ${id}: caught up to the merged version` +
           (r.conflictFiles.length ? ` (base kept: ${r.conflictFiles.length} conflict(s))` : ""),
@@ -447,7 +467,9 @@ export async function pollProposalEvents(
       // After the settle: the copy's schema now matches the team's, so the pull's DB step is clean.
       const accepted = ownAcceptedCopies(page.events);
       if (accepted.length > 0) {
-        await (deps.onOwnAccepted ?? defaultOwnAccepted)(accepted).catch(() => undefined);
+        await (deps.onOwnAccepted ?? defaultOwnAccepted)(accepted, ownAcceptedRequestIds(page.events)).catch(
+          () => undefined,
+        );
       }
       const merged = mergedSourceAppIds(page.events);
       if (merged.length > 0) {

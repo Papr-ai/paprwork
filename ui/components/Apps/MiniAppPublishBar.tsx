@@ -2612,6 +2612,7 @@ export function MiniAppPublishBar({
               error={incomingChanges.error}
               onReload={incomingChanges.reload}
               checksAppId={barV2 ? appId : undefined}
+              onOpenChat={() => setContributionsOpen(false)}
               onTry={barV2 ? (id) => { setContributionsOpen(false); void pickPreview(id); } : undefined}
               onAccepted={
                 reviewsAsCopy

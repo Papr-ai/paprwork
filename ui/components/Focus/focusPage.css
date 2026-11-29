@@ -1017,3 +1017,6 @@
 .fpage-shell .wrcal { display: inline-flex; align-items: center; gap: 2px; }
 @media (max-width: 520px) { .fpage-shell .wrask { grid-template-columns: 1fr; } .fpage-shell .wrask nav { grid-row: auto; grid-column: 1; margin-top: 6px; } }
 @media (prefers-color-scheme: dark) { .fpage-shell .wrchip.on { background: rgba(76,157,255,.14); color: #8ab8ff; } .fpage-shell .wrresults .wrpill { background: rgba(255,255,255,.08); } }
+/* The goal a brief item moves, by name (never "G2") */
+.fpage-shell .pri-goal { margin-top: 4px; font: normal 600 11.5px var(--font); color: var(--blue); }
+.fpage-shell .hfocus header { display: flex; align-items: center; gap: 8px; }

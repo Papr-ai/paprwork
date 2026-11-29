@@ -3377,7 +3377,7 @@ async function startGateway(): Promise<void> {
         }
         // Those edits are now "proposed", not "unproposed", in the share bar.
         await getCloudAppTrackSyncService()
-          .recordProposed(body.installedAppId.trim())
+          .recordProposed(body.installedAppId.trim(), result.id)
           .catch(() => undefined);
         res.json(result);
       } catch (err) {
@@ -3451,10 +3451,22 @@ async function startGateway(): Promise<void> {
         );
         // Consent rule: a copy with its own edits is never changed behind the
         // user's back — the chip shows Update and they choose when.
+        // Edits already sent in the accepted proposal are settled, not "own edits".
+        const requestId =
+          typeof req.body?.requestId === "string" ? req.body.requestId.trim() : "";
         const edits = await getCloudAppTrackSyncService().localEdits(req.params.appId);
-        if (!edits.known || edits.files.length > 0) {
+        const blocking = requestId ? edits.unproposed : edits.files;
+        if (!edits.known || blocking.length > 0) {
           notifyCloudSyncItemsStale(req.params.appId);
           res.json({ pulled: false, waiting: true, conflictFiles: [] });
+          return;
+        }
+        if (requestId) {
+          const r = await getCloudAppTrackSyncService().syncTrackApp(req.params.appId, {
+            settleProposedRequestId: requestId,
+          });
+          notifyCloudSyncItemsStale(req.params.appId);
+          res.json({ pulled: r.conflictFiles.length === 0, conflictFiles: r.conflictFiles });
           return;
         }
         const conflict = await pullPublisherBeforePropose(req.params.appId);
