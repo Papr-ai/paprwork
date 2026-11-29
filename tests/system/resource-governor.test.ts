@@ -3,11 +3,14 @@
  * four agent-started model processes, 18 GB, on a 16 GB Mac already holding 54 GB of browser tabs; the compressor hit
  * its limit and the watchdog panicked). Simulated pressure, so it runs the same on macOS, Linux and Windows CI.
  */
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import { describe, expect, test } from "vitest";
 import {
   classifyPressure, parseMeminfo, parsePsi, parseSwapUsage, parseVmStat, psiToLevel, type MemorySnapshot,
 } from "../../src/core/system/memoryPressure.js";
-import { commandSignature, estimateCommandCost, HEAVY_LEARNED_BYTES } from "../../src/core/system/commandCost.js";
+import { commandSignature, estimateCommandCost, HEAVY_LEARNED_BYTES, LearnedPeaks } from "../../src/core/system/commandCost.js";
 import { parsePs, treeOf, treeRss, type ProcRow } from "../../src/core/system/processTree.js";
 import { agentCapFor, maxHeavyFor, reserveFor, ResourceGovernor } from "../../src/core/system/resourceGovernor.js";
 
@@ -93,6 +96,56 @@ describe("command cost", () => {
     expect(estimateCommandCost("python3 scripts/report.py").cls).toBe("medium");
   });
 
+  // Nov 29 refusals: the old first-word signature learned peaks for "cd" / "sleep index.ts", and text inside a heredoc
+  // ("llama-server" in a patch) made `python3 - <<EOF` look like a local LLM.
+  test("light-only lines stay light even with a junk learned peak", () => {
+    const junk = { cd: 2 * GB, "cd paprMemory.ts": 1.6 * GB, "sleep index.ts": 1.4 * GB };
+    for (const cmd of [
+      "cd ~/Developer/paprwork && grep -rn foo src | head",
+      "cd ~/Developer/paprwork && git log --oneline -3 && sed -n 1,40p src/core/tools/paprMemory.ts",
+      "sleep 30; tail -5 /tmp/x.log; ps aux | grep live-e2e | grep -v grep | wc -l",
+      'W=~/x; cd $W && git status --short | head',
+    ]) {
+      expect(estimateCommandCost(cmd, junk).cls).toBe("light");
+      expect(commandSignature(cmd)).toBe("");
+    }
+  });
+
+  test("text inside heredocs and quotes never makes a line heavy", () => {
+    const patch = "cd repo && python3 - <<'EOF'\ns = s.replace('ollama run x', 'llama-server')\nimport torch\nEOF";
+    expect(estimateCommandCost(patch).cls).not.toBe("heavy");
+    expect(estimateCommandCost(`echo "docker run --rm x" > notes.txt`).cls).toBe("light");
+    expect(estimateCommandCost(`grep -rn "torchrun" src`).cls).toBe("light");
+    // A heredoc interpreter has no stable shape to learn.
+    expect(commandSignature("cd x && python3 - <<'EOF'\nprint(1)\nEOF")).toBe("");
+    expect(commandSignature("node -e 'console.log(1)'")).toBe("");
+    expect(commandSignature("npx vitest run")).toBe("npx vitest");
+  });
+
+  test("real heavy shapes are still caught behind cd / env / nohup", () => {
+    expect(estimateCommandCost("cd x && nohup ollama serve > o.log 2>&1 &").cls).toBe("heavy");
+    expect(estimateCommandCost("cd x && PAPR_API_KEY=k python3 train_model.py").cls).toBe("heavy");
+    const sig = commandSignature("cd ~/x && PAPR_API_KEY=k npx tsx scripts/curation-bench/rank.mts data vecs out.json");
+    expect(sig).toBe("npx tsx rank.mts");
+    expect(estimateCommandCost("cd ~/y && npx tsx scripts/rank.mts a b", { [sig]: 2 * GB }).cls).toBe("heavy");
+  });
+
+  test("scheduled jobs learn under their own key: one job's main.py peak does not gate another's", () => {
+    const table = { "job:A python3 main.py": 1.7 * GB };
+    expect(estimateCommandCost("python3 code/main.py", table, "job:A").cls).toBe("heavy");
+    expect(estimateCommandCost("python3 code/main.py", table, "job:B").cls).not.toBe("heavy");
+    expect(estimateCommandCost("python3 code/main.py", table, "chat-1").cls).not.toBe("heavy");
+    expect(commandSignature("python3 code/main.py")).toBe("python3 main.py");
+  });
+
+  test("old junk entries are dropped when the learned table loads", () => {
+    const f = path.join(os.tmpdir(), `peaks-${process.pid}.json`);
+    fs.writeFileSync(f, JSON.stringify({ cd: 2 * GB, "sleep index.ts": GB, "tsx rank.mts": 2 * GB, "python3 track.py": GB, "job:x python3 main.py": GB, "job:x cd": GB }));
+    const t = new LearnedPeaks(f);
+    expect(Object.keys(t.all).sort()).toEqual(["job:x python3 main.py", "python3 track.py", "tsx rank.mts"]);
+    fs.rmSync(f, { force: true });
+  });
+
   test("a command shape that once peaked high is heavy next time", () => {
     const cmd = "python3 scripts/report.py";
     const sig = commandSignature(cmd);
@@ -175,6 +228,23 @@ describe("leases: the Nov 19 run on a 16 GB Mac", () => {
     const r = await m.g.acquire(MODEL, "chat-1", { waitMs: 0 });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.message).toMatch(/memory is tight \(compressor at 65% of its limit/);
+  });
+
+  test("Nov 29 shape: `cd repo && grep` with a junk learned 'cd' peak and 3.6 GB free runs at once (issue #1160)", async () => {
+    const f = path.join(os.tmpdir(), `peaks-e2e-${process.pid}.json`);
+    fs.writeFileSync(f, JSON.stringify({ cd: 1.86 * GB, "npx tsx rank.mts": 2 * GB }));
+    let t = 0;
+    const g = new ResourceGovernor({
+      sample: async () => snap({ at: t, availableBytes: 3.6 * GB, osPressureLevel: 2 }),
+      processes: async () => [], signal: () => 0, alive: () => false, now: () => t,
+      totalBytes: 16 * GB, learnedFile: f, enabled: true,
+    });
+    const grep = await g.acquire(`cd ~/Developer/paprwork && grep -rn -E "process\\.abort\\(" src | head -20`, "chat-1", { waitMs: 0 });
+    expect(grep.ok && grep.lease === null).toBe(true);
+    // The real heavy shape on the same table is still gated.
+    const bench = await g.acquire("cd ~/x && npx tsx scripts/curation-bench/rank.mts a b out.json", "chat-1", { waitMs: 0 });
+    expect(bench.ok).toBe(false);
+    fs.rmSync(f, { force: true });
   });
 
   test("light commands always run, even in red", async () => {
