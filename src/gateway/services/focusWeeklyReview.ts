@@ -52,7 +52,13 @@ export interface PreparedReview {
 }
 
 const file = () => path.join(getPaprWorkspaceDir(), "goals", "review.json");
-const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** Your local calendar date (YYYY-MM-DD). Review days are local: a Friday review is due on your Friday. */
+const day = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+/** Calendar arithmetic on a YYYY-MM-DD string (time zone free). */
+const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T12:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
 export async function readReview(): Promise<ReviewFile> {
   try {
@@ -75,10 +81,10 @@ export function schedule(f: ReviewFile, now: number): { due: boolean; lastOn: st
   if (f.cadence === "off") return { due: false, lastOn, nextOn: null };
   const every = CADENCE_DAYS[f.cadence];
   // The most recent review day, today included.
-  const slot = day(now - ((new Date(now).getDay() - f.day + 7) % 7) * DAY);
+  const slot = addDays(day(now), -((new Date(now).getDay() - f.day + 7) % 7));
   const gap = lastOn ? (Date.parse(`${slot}T12:00:00Z`) - Date.parse(`${lastOn}T12:00:00Z`)) / DAY : Infinity;
   const due = gap >= every - 1;
-  return { due, lastOn, nextOn: due ? slot : day(Date.parse(`${lastOn}T12:00:00Z`) + every * DAY) };
+  return { due, lastOn, nextOn: due ? slot : addDays(lastOn!, every) };
 }
 
 /** A goal is measured only when a tracker has reported a real number for it. */
@@ -89,7 +95,7 @@ export function prepare(
   f: ReviewFile, state: Pick<FocusState, "three" | "candidates">, closed: Readout[], doneByGoal: Map<string, number>, now: number,
 ): PreparedReview {
   const s = schedule(f, now);
-  const since = s.lastOn ?? day(now - 7 * DAY);
+  const since = s.lastOn ?? addDays(day(now), -7);
   const row = (g: FocusGoal) => ({ goalId: g.id, title: g.title, hours7: Math.round((g.signals?.hours7 ?? 0) * 10) / 10, done: doneByGoal.get(g.id) ?? 0 });
   const moved = state.three.filter((g) => (g.signals?.hours7 ?? 0) >= 0.5 || (doneByGoal.get(g.id) ?? 0) > 0).map(row);
   const results = closed.filter((r) => r.verdict && r.verdict !== "no_data" && (r.closedOn ?? r.dueOn) >= since);
@@ -111,7 +117,7 @@ export async function getReview(now = Date.now()): Promise<PreparedReview> {
     readReview(), import("./focusGoals.js"), import("./focusReadouts.js"), import("./focusDb.js"),
   ]);
   const state = await getFocus(now);
-  const since = f.history.at(-1)?.on ?? day(now - 7 * DAY);
+  const since = f.history.at(-1)?.on ?? addDays(day(now), -7);
   const all = (await Promise.all(state.three.map((g) => readouts.goalReadouts(g.id)))).flat();
   // Items you checked off since the last review, per goal (the brief tags each with its goal).
   const rows = await focusQuery(
