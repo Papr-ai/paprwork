@@ -117,6 +117,10 @@ describe("chip priority (one list for every copy)", () => {
   it("team data with edits: not proposed", () => {
     expect(label(teamData({ hasLocalEdits: true, hasUnproposedEdits: true }))).toBe("Edits not proposed");
   });
+  it("new edits after an accepted proposal: not proposed (not 'accepted')", () => {
+    expect(label(teamData({ proposal: "approved", hasLocalEdits: true, hasUnproposedEdits: true }))).toBe("Edits not proposed");
+    expect(label(teamData({ proposal: "approved", hasLocalEdits: false, hasUnproposedEdits: false }))).toBe("Proposal accepted");
+  });
   it("declined / accepted / sent", () => {
     expect(label(community({ proposal: "rejected" }))).toBe("Proposal declined");
     expect(label(community({ proposal: "approved" }))).toBe("Proposal accepted");

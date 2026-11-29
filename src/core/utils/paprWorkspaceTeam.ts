@@ -125,6 +125,8 @@ function normalizeMember(
   };
 }
 
+export const WORKSPACE_MEMBERS_TIMEOUT_MS = 8_000;
+
 export async function fetchWorkspaceMembers(
   sessionToken: string,
   workspaceId: string,
@@ -137,6 +139,9 @@ export async function fetchWorkspaceMembers(
     headers: {
       "X-Parse-Session-Token": sessionToken,
     },
+    // A hung team platform must not hang everything that lists members
+    // (incoming proposals waited ~5 min on a dead dev tunnel).
+    signal: AbortSignal.timeout(WORKSPACE_MEMBERS_TIMEOUT_MS),
   });
 
   if (!response.ok) {
