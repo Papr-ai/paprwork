@@ -4,7 +4,7 @@
  * desktop notifications behave.
  */
 import type { NoticeSourceDef, NoticeCategory } from "../../../src/core/notifications/sources";
-import { FOCUS_MODES, SURFACES, sourcePref, typeOn, typeKey, type FocusMode, type NoticePrefs, type Surface } from "../../../src/core/notifications/prefs";
+import { FOCUS_MODES, SURFACES, appPreset, appPresetPatch, sourcePref, typeOn, typeKey, type AppPreset, type FocusMode, type NoticePrefs, type Surface } from "../../../src/core/notifications/prefs";
 import { hasFocusMode } from "../../../src/core/notifications/needsYou";
 import { SettingRow } from "./SettingRow";
 import { Toggle } from "./Toggle";
@@ -18,6 +18,11 @@ const FOCUS: Record<FocusMode, [string, string]> = {
   always: ["Always", "Everything waiting on you here also shows in Focus and counts on Pen."],
   never: ["Never", "Only the dot here. Never in Focus, unless it's urgent."],
 };
+const PRESETS: [AppPreset, string, string][] = [
+  ["all", "All", "Every kind this app sends"],
+  ["forMe", "For me", "Only what waits on you. Updates stay inside the app."],
+  ["off", "Off", "You'll only see these inside the app"],
+];
 const ROW: Record<NoticeCategory, [string, string]> = { needs: ["Waiting on you", "blue"], done: ["Done and updates", "green"] };
 
 export type Patch = { sources?: Record<string, object>; types?: Record<string, boolean> };
@@ -26,6 +31,9 @@ export function NotificationSourcePage({ src, prefs, onSet, onBack }: {
   src: NoticeSourceDef; prefs: NoticePrefs; onSet: (patch: Patch) => void; onBack: () => void;
 }) {
   const p = sourcePref(prefs, src.id), off = !p.allow;
+  // An app that declares its own kinds gets All / For me / Off over its chips (one chip per kind).
+  const kinds = src.id.startsWith("app:") && src.types.some((t) => t.id !== "app.notification");
+  const preset = kinds ? appPreset(prefs, src) : null;
   const cats = (["needs", "done"] as const).filter((c) => src.types.some((t) => t.cat === c));
   const setSurf = (c: NoticeCategory, k: Surface) => onSet({ sources: { [src.id]: { [c]: { [k]: !p[c][k] } } } });
   const desk = cats.some((c) => p[c].desktop), loud = cats.includes("needs") && p.needs.desktop;
@@ -34,9 +42,21 @@ export function NotificationSourcePage({ src, prefs, onSet, onBack }: {
       <button type="button" className="notif-src__back" onClick={onBack}>&larr; Notifications</button>
       <h2 className="settings-section__title">{src.name}</h2>
       <p className="settings-section__description">{src.desc}</p>
-      <SettingRow label="Allow notifications" hint={off ? "Off: you'll only see these inside the thing they're about" : "They can reach you outside the thing they're about"}>
-        <Toggle checked={p.allow} onChange={(v) => onSet({ sources: { [src.id]: { allow: v } } })} ariaLabel={`Allow notifications from ${src.name}`} />
-      </SettingRow>
+      {kinds ? (
+        <SettingRow label="Notifications" hint={preset ? PRESETS.find((x) => x[0] === preset)![2] : "Your own mix: pick the kinds below"}>
+          <span className="notif-seg" role="radiogroup" aria-label={`Notifications from ${src.name}`}>
+            {/* For me only means something when the app sends both kinds of thing. */}
+            {PRESETS.filter(([v]) => v !== "forMe" || cats.length === 2).map(([v, l]) => (
+              <button key={v} type="button" role="radio" aria-checked={preset === v} className={preset === v ? "is-on" : ""}
+                onClick={() => onSet(appPresetPatch(src, v))}>{l}</button>
+            ))}
+          </span>
+        </SettingRow>
+      ) : (
+        <SettingRow label="Allow notifications" hint={off ? "Off: you'll only see these inside the thing they're about" : "They can reach you outside the thing they're about"}>
+          <Toggle checked={p.allow} onChange={(v) => onSet({ sources: { [src.id]: { allow: v } } })} ariaLabel={`Allow notifications from ${src.name}`} />
+        </SettingRow>
+      )}
       <h3 className="notif-settings__h">Where it appears</h3>
       <table className={`notif-grid${off ? " is-dim" : ""}`}>
         <thead><tr><th />{SURFACES.map((k) => <th key={k} title={SURFACE_LABEL[k][1]}><span className={`notif-art notif-art--${k}`} />{SURFACE_LABEL[k][0]}</th>)}</tr></thead>

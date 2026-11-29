@@ -7,20 +7,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gateway } from "../../src/lib/gateway";
 import { NOTICES_CHANGED_EVENT, type Notice } from "../../../src/core/types/notices";
-import { appSourceId, type NoticeSourceDef } from "../../../src/core/notifications/sources";
-import { SURFACES, sourcePref, type NoticePrefs, type SourcePref } from "../../../src/core/notifications/prefs";
+import { appSourceId, appTypes, type AppKindDef, type NoticeSourceDef } from "../../../src/core/notifications/sources";
+import { SURFACES, appPreset, sourcePref, type NoticePrefs, type SourcePref } from "../../../src/core/notifications/prefs";
 import { NotificationSourcePage, SURFACE_LABEL, type Patch } from "./NotificationSourcePage";
 import { NotificationsTop } from "./NotificationsTop";
 import "./NotificationsTab.css";
 
-interface Center { prefs: NoticePrefs; sources: NoticeSourceDef[]; apps: { id: string; name: string }[] }
+interface Center { prefs: NoticePrefs; sources: NoticeSourceDef[]; apps: { id: string; name: string; kinds?: AppKindDef[] }[] }
 
-const APP_TYPES = [{ id: "app.notification", label: "Notifications from this app", chip: "Notifications", cat: "needs" as const }];
+const PRESET_LABEL = { all: "All", forMe: "For me", off: "Off" } as const;
 const changed = (p: NoticePrefs) => Object.keys(p.sources).length > 0 || Object.keys(p.types).length > 0 || !!p.previews;
 
 /** "Desktop, Badges · Done: Badges": what this source does, from the rows it has. */
-function summary(src: NoticeSourceDef, p: SourcePref): string {
+function summary(src: NoticeSourceDef, p: SourcePref, prefs: NoticePrefs): string {
   if (!p.allow) return "Off";
+  // An app with its own kinds: say which ones are on, not the surfaces.
+  if (src.id.startsWith("app:") && src.types.some((t) => t.id !== "app.notification")) {
+    const preset = appPreset(prefs, src);
+    if (preset) return PRESET_LABEL[preset];
+    const on = src.types.filter((t) => prefs.types[`${src.id}/${t.id}`] !== false).length;
+    return `${on} of ${src.types.length} kinds`;
+  }
   const part = (c: "needs" | "done") => SURFACES.filter((k) => p[c][k]).map((k) => SURFACE_LABEL[k][0]).join(", ") || "Off";
   const has = (c: string) => src.types.some((t) => t.cat === c);
   if (has("needs") && has("done")) return `Waiting: ${part("needs")} · Done: ${part("done")}`;
@@ -56,12 +63,12 @@ export function NotificationsTab() {
   const set = (prefs: Patch & { previews?: string }) => void call("notifications:set-prefs", { prefs });
 
   if (!c) return <div className="settings-content"><div className="settings-section">{error || "Loading…"}</div></div>;
-  const apps: NoticeSourceDef[] = c.apps.map((a) => ({ id: a.id, name: a.name, desc: "Mini-app", types: APP_TYPES }));
+  const apps: NoticeSourceDef[] = c.apps.map((a) => ({ id: a.id, name: a.name, desc: "Mini-app", types: appTypes(a.kinds) }));
   const current = [...c.sources, ...apps].find((s) => s.id === open);
   const rows = (xs: NoticeSourceDef[]) => xs.map((s) => (
     <button key={s.id} type="button" className="notif-row" onClick={() => setOpen(s.id)}>
       <span className="notif-row__tile">{s.name.slice(0, 1)}</span>
-      <span className="notif-row__text"><b>{s.name}</b><small>{summary(s, sourcePref(c.prefs, s.id))}</small></span>
+      <span className="notif-row__text"><b>{s.name}</b><small>{summary(s, sourcePref(c.prefs, s.id), c.prefs)}</small></span>
       <span className="notif-row__chev" aria-hidden="true">&rsaquo;</span>
     </button>
   ));
