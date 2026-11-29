@@ -23,7 +23,7 @@ describe("proposal checks (review sheet v2)", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "chk-"));
     teamDb = path.join(root, "team.db");
     const db = new Database(teamDb);
-    db.exec("CREATE TABLE _papr_schema_migrations(id TEXT); INSERT INTO _papr_schema_migrations VALUES('0002_x');");
+    db.exec("CREATE TABLE _papr_schema_migrations(id TEXT); INSERT INTO _papr_schema_migrations VALUES('0001_old'),('0002_x');");
     db.exec("CREATE TABLE tasks(id INTEGER PRIMARY KEY, notes TEXT)");
     for (let i = 0; i < 50; i++) db.prepare("INSERT INTO tasks(notes) VALUES (?)").run(i < 42 ? `n${i}` : null);
     db.close();
@@ -60,6 +60,16 @@ describe("proposal checks (review sheet v2)", () => {
     expect(r.dataChange).toBe(true);
     expect(r.confirm).toBeNull();
     expect(r.checks.some((c) => c.text.includes("Adds the priority field"))).toBe(true);
+  });
+
+  it("a new file reusing a number the team has, or a field the team has, is red (#1123)", async () => {
+    writeMig("0002_add_priority.sql", "ALTER TABLE tasks ADD COLUMN notes TEXT;");
+    const r = await buildProposalChecks({ appId: "app", requestId: "r1", paprRoot: root,
+      databases: [{ label: "team", slug: "team", read, tryOnCopy: async () => {} }] });
+    expect(r.dataChange).toBe(true);
+    const bad = r.checks.filter((c) => c.tone === "bad").map((c) => c.text);
+    expect(bad.some((t) => t.includes("reuses number 0002") && t.includes("0002_x"))).toBe(true);
+    expect(bad.some((t) => t.includes("already has it"))).toBe(true);
   });
 
   it("removing data asks, with the count; a failure on the copy is red", async () => {

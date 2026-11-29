@@ -79,6 +79,18 @@ describe("buildProposalChangeSet", () => {
     expect(cs.ignored).toContain("README.md");
   });
 
+  it("a schema snapshot that only got a new generatedAt is not proposed (#1123)", () => {
+    const snap = (at: string, extra = "") => JSON.stringify({ formatVersion: 1, schema: [`CREATE TABLE t (id INTEGER${extra})`], generatedAt: at });
+    const rel = "databases/w/migrations/snapshot.json";
+    const same = buildProposalChangeSet([{ repoDir: ".", kind: "app",
+      base: new Map([[rel, snap("2026-11-26T05:14:02Z")]]), local: new Map([[rel, snap("2026-11-26T05:12:41Z")]]) }]);
+    expect([...same.writes.keys()]).toEqual([]);
+    expect(same.ignored).toContain(rel);
+    const real = buildProposalChangeSet([{ repoDir: ".", kind: "app",
+      base: new Map([[rel, snap("a")]]), local: new Map([[rel, snap("b", ", x TEXT")]]) }]);
+    expect([...real.writes.keys()]).toEqual([rel]);
+  });
+
   it("proposes deletions but never deletes migrations or platform files", () => {
     const cs = buildProposalChangeSet([
       {
