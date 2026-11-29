@@ -43,7 +43,10 @@ export async function semanticHitsForSearch(
       backend: string;
       hits: DeviceHit[];
     } | null;
-    if (!r || !r.hits.length) return null;
+    // Only hits that can add something (score floor, no build output): #1161.
+    const { shownHits } = await import("./hitFilter.js");
+    const hits = r ? shownHits(r.hits) : [];
+    if (!r || !hits.length) return null;
     const where =
       r.tier === "cloud"
         ? "Papr Cloud"
@@ -52,7 +55,7 @@ export async function semanticHitsForSearch(
           : "on device";
     return {
       source: `papr-embed-code (${where}): files this text search may have missed`,
-      hits: r.hits
+      hits: hits
         .slice(0, 5)
         .map((h) => ({
           path: h.path,
