@@ -30,8 +30,8 @@ export interface PillStatus {
   empty?: boolean;
   /** Longer explanation for the tooltip, when the label alone could mislead. */
   hint?: string;
-  /** What the verb runs. Owner chip actions are passed through as-is. go_preview = open Preview (its button). */
-  action?: CopyChipAction | "owner_chip" | "go_preview" | null;
+  /** What the verb runs. Owner chip actions are passed through as-is. go_preview = open Preview (its button). see_publish = open the review sheet. */
+  action?: CopyChipAction | "owner_chip" | "go_preview" | "see_publish" | null;
 }
 
 export interface ViewPillModel {
@@ -119,6 +119,38 @@ export interface ViewPillInput {
   ownerLive: boolean;
   publisherSlug?: string;
   failingJobName?: string | null;
+  /**
+   * An Accept you clicked, publishing on the server (background Accept):
+   * running → "Publishing…", failed → "Publish failed" with the reason,
+   * live → "<title> is live" for a few seconds.
+   */
+  publishing?: { title: string; state: "running" | "failed" | "live"; error?: string | null } | null;
+}
+
+function short(title: string): string {
+  const t = title.trim() || "The change";
+  return t.length > 28 ? `${t.slice(0, 27)}…` : t;
+}
+
+/** Live's status while an accepted proposal publishes. It wins over sync states: it's what you just did. */
+export function publishingStatus(p: NonNullable<ViewPillInput["publishing"]>): PillStatus {
+  if (p.state === "running") {
+    return {
+      label: "Publishing…",
+      tone: "idle",
+      hint: `Publishing ${short(p.title)} for everyone: updating the team's data, then the app. You can keep working; closing Paprwork doesn't stop it.`,
+    };
+  }
+  if (p.state === "failed") {
+    return {
+      label: "Publish failed",
+      tone: "warn",
+      verb: "See why",
+      action: "see_publish",
+      hint: `${short(p.title)} wasn't published${p.error ? `: ${p.error}` : "."} Nothing changed for the team; it's still waiting for review.`,
+    };
+  }
+  return { label: `${short(p.title)} is live`, tone: "ok", hint: "Everyone has it now." };
 }
 
 export function resolveViewPill(input: ViewPillInput): ViewPillModel {
@@ -163,6 +195,8 @@ export function resolveViewPill(input: ViewPillInput): ViewPillModel {
           hint: `Live matches the team's version. Your edits are only in Preview until ${until}.`,
         };
   }
+
+  if (input.publishing) live = publishingStatus(input.publishing);
 
   const settingsDot = input.failingJobName
     ? { tone: "bad" as const, target: "jobs" as const, label: `${input.failingJobName} failed` }

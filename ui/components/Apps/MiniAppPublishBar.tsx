@@ -1845,6 +1845,28 @@ export function MiniAppPublishBar({
 
   // ── Share bar v2 (plan step 7, behind papr.shareBarV2) ───────────────────
   const barV2 = shareBarV2Enabled();
+  // Background Accept you clicked: Live shows Publishing… until the server says
+  // live (then "<title> is live" for a few seconds) or failed (with why).
+  const [clickedPublish, setPublishingReq] = useState<{ id: string; title: string } | null>(null);
+  // Reopened the app mid-publish: the server's list still says it's running.
+  const runningRow = incomingChanges.requests.find((r) => r.publishState === "running" && r.status === "pending");
+  const publishingReq = clickedPublish ?? (runningRow ? { id: runningRow.id, title: runningRow.title } : null);
+  const publishingRow = publishingReq ? incomingChanges.requests.find((r) => r.id === publishingReq.id) : undefined;
+  const publishing = publishingReq && publishingRow?.status !== "rejected"
+    ? publishingRow?.status === "approved" || publishingRow?.publishState === "live"
+      ? { title: publishingReq.title, state: "live" as const }
+      : publishingRow?.publishState === "failed"
+        ? { title: publishingReq.title, state: "failed" as const, error: publishingRow.publishError ?? null }
+        : { title: publishingReq.title, state: "running" as const }
+    : null;
+  const publishingState = publishing?.state;
+  useEffect(() => {
+    if (publishingState !== "live") return;
+    if (reviewsAsCopy) void pullAfterAccept(appId).then(() => webSyncCheckStatus());
+    const t = setTimeout(() => setPublishingReq(null), 6000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publishingState]);
   const pill = resolveViewPill({
     copyBar,
     ownerChip: publishBarChip,
@@ -1852,6 +1874,7 @@ export function MiniAppPublishBar({
     ownerLive: cloud.live,
     publisherSlug: cloudLineage?.sourceSlug,
     failingJobName: failingJob?.name ?? null,
+    publishing,
   });
   // 8d: try one proposal at a time in Preview (Live + only its files, test data).
   const [trying, setTrying] = useState<{ id: string; title: string } | null>(null);
@@ -1915,6 +1938,7 @@ export function MiniAppPublishBar({
       return runPillVerb("preview", pill.preview);
     }
     if (st.action === "owner_chip") return handlePublishStatusChipClick();
+    if (st.action === "see_publish") return setContributionsOpen(true);
     if (st.action === "propose") return void handleCollaboratorPropose();
     if (st.action === "publish" && !copyBar) return handlePublishStatusChipClick();
     runCopyChipAction(st.action ?? null);
@@ -2614,6 +2638,7 @@ export function MiniAppPublishBar({
               checksAppId={barV2 ? appId : undefined}
               onOpenChat={() => setContributionsOpen(false)}
               onTry={barV2 ? (id) => { setContributionsOpen(false); void pickPreview(id); } : undefined}
+              onPublishing={barV2 ? (r) => { setPublishingReq({ id: r.id, title: r.title }); setContributionsOpen(false); setPillView("live"); } : undefined}
               onAccepted={
                 reviewsAsCopy
                   ? () => void pullAfterAccept(appId).then(() => webSyncCheckStatus())

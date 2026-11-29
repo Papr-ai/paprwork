@@ -48,6 +48,10 @@ export interface CloudChangeRequest {
   mergeState?: "clean" | "conflict" | "unknown" | string | null;
   /** Set when a newer proposal from the same copy replaced this one. */
   supersededBy?: string | null;
+  /** Background Accept: running while the server publishes, then live or failed. */
+  publishState?: "running" | "live" | "failed" | string | null;
+  /** Why a background Accept stopped (nothing was published). */
+  publishError?: string | null;
   [key: string]: unknown;
 }
 
@@ -313,9 +317,13 @@ function destructiveChangesFrom(body: unknown): string[] | null {
 export async function resolveCloudChangeRequest(
   requestId: string,
   action: "approve" | "reject",
-  opts: { confirmDestructive?: boolean } = {},
-): Promise<void> {
-  const qs = action === "approve" && opts.confirmDestructive ? "?confirmDestructive=true" : "";
+  opts: { confirmDestructive?: boolean; background?: boolean } = {},
+): Promise<CloudChangeRequest | null> {
+  const params = new URLSearchParams();
+  if (action === "approve" && opts.confirmDestructive) params.set("confirmDestructive", "true");
+  // Accept returns at once; the server publishes and reports back (Live shows Publishing…).
+  if (action === "approve" && opts.background) params.set("background", "true");
+  const qs = params.size ? `?${params.toString()}` : "";
   const res = await fetch(
     `${GATEWAY}/api/cloud/apps/changes/${encodeURIComponent(requestId)}/${action}${qs}`,
     { method: "POST" },
@@ -354,4 +362,5 @@ export async function resolveCloudChangeRequest(
       );
     }
   }
+  return body && typeof body === "object" ? (body as CloudChangeRequest) : null;
 }
