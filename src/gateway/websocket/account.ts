@@ -1,7 +1,7 @@
 /**
  * account:* — identity on the signed-in Papr account.
  *   account:phone-get    → { phone, verified }
- *   account:phone-start  → { phone } texts a 6-digit code
+ *   account:phone-start  → { phone, move? } texts a 6-digit code (move: number is on another account)
  *   account:phone-verify → { phone, code } saves the verified number
  *   account:phone-remove → removes it
  *   account:phone-hello  → Pen texts the verified number first (connect Texting)
@@ -24,11 +24,11 @@ export async function setupAccountHandlers(ws: WebSocket, message: WSMessage): P
         break;
       case "account:phone-start":
         if (!str(p.phone)) throw new svc.AccountPhoneError("Enter a phone number.", "invalid_phone");
-        data = await svc.startPhone(str(p.phone));
+        data = await svc.startPhone(str(p.phone), p.move === true);
         break;
       case "account:phone-verify":
         if (!str(p.phone) || !/^\d{6}$/.test(str(p.code))) throw new svc.AccountPhoneError("Enter the 6-digit code.", "wrong_code");
-        data = await svc.verifyPhone(str(p.phone), str(p.code));
+        data = await svc.verifyPhone(str(p.phone), str(p.code), p.move === true);
         break;
       case "account:phone-remove":
         data = await svc.removePhone();
@@ -43,7 +43,7 @@ export async function setupAccountHandlers(ws: WebSocket, message: WSMessage): P
     sendResponse(ws, { id: message.id, success: true, data });
   } catch (error) {
     if (error instanceof svc.AccountPhoneError) {
-      sendResponse(ws, { id: message.id, success: false, error: error.message, data: { code: error.code, maskedEmail: error.maskedEmail ?? null } });
+      sendResponse(ws, { id: message.id, success: false, error: error.message, data: { code: error.code, maskedEmail: error.maskedEmail ?? null, textOnly: error.textOnly } });
       return;
     }
     sendError(ws, message.id, error instanceof Error ? error : String(error));
