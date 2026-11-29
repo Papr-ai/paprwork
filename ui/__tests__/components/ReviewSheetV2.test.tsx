@@ -47,7 +47,7 @@ describe("Review sheet v2", () => {
     fireEvent.click(screen.getByLabelText(/42 tasks rows will be deleted/));
     expect(accept.disabled).toBe(false);
     fireEvent.click(accept);
-    await waitFor(() => expect(resolveSpy).toHaveBeenCalledWith("r1", "approve", { confirmDestructive: true }));
+    await waitFor(() => expect(resolveSpy).toHaveBeenCalledWith("r1", "approve", expect.objectContaining({ confirmDestructive: true })));
   });
 
   it("a safe change accepts in one click; Try it and Ask Pen are there", async () => {

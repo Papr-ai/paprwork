@@ -140,3 +140,27 @@ describe("ViewPill preview switcher (8d)", () => {
     expect(screen.queryByTitle("Switch preview")).toBeNull();
   });
 });
+
+describe("background Accept on Live", () => {
+  it("Publishing… while running, wins over sync states, no dot", () => {
+    const m = resolveViewPill({ ...base, copyBar: null, ownerChip: { label: "Publisher has updates", tone: "warn" }, publishing: { title: "Priority", state: "running" } });
+    expect(m.live).toMatchObject({ label: "Publishing…", tone: "idle" });
+    expect(m.live.hint).toContain("Priority");
+    expect(viewDot("live", m.live)).toBeNull();
+  });
+
+  it("failed: blue with See why and the reason; live: '<title> is live'", () => {
+    const failed = resolveViewPill({ ...base, copyBar: null, publishing: { title: "Priority", state: "failed", error: "UNIQUE constraint failed" } });
+    expect(failed.live).toMatchObject({ label: "Publish failed", tone: "warn", verb: "See why", action: "see_publish" });
+    expect(failed.live.hint).toContain("UNIQUE constraint failed");
+    expect(failed.live.hint).toContain("Nothing changed for the team");
+    const live = resolveViewPill({ ...base, copyBar: null, publishing: { title: "Priority", state: "live" } });
+    expect(live.live).toMatchObject({ label: "Priority is live", tone: "ok" });
+  });
+
+  it("long titles are shortened", () => {
+    const m = resolveViewPill({ ...base, copyBar: null, publishing: { title: "Add a priority column to every task and sort by it", state: "live" } });
+    expect(m.live.label.length).toBeLessThanOrEqual(36);
+    expect(m.live.label.endsWith("… is live")).toBe(true);
+  });
+});
