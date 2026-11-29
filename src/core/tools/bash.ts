@@ -1112,9 +1112,16 @@ async function executeBashCommandInner(
     if ((grepInfo || contextGrep || repoGrep) && devicePromise) {
       const dev = await devicePromise.catch(() => null);
       if (dev && dev.hits.length) {
+        // Ranking (pointers, Jev) sees every hit; the visible block only shows hits that add something (#1161).
         memoryHits = mergeDeviceHits(dev.hits, memoryHits);
-        const block = deviceHitsBlock(dev);
-        memoryResults = memoryResults ? `${block}\n${memoryResults}` : block;
+        const { isSingleFileGrep, shownHits } = await import("./codeEmbed/hitFilter.js");
+        const target = (grepInfo ?? contextGrep ?? repoGrep)!.path;
+        const workDir = cwd ? cwd.replace(/^~(?=\/|$)/, os.homedir()) : undefined;
+        const shown = isSingleFileGrep(target, workDir) ? [] : shownHits(dev.hits, { grepStdout: stdout || "" });
+        if (shown.length) {
+          const block = deviceHitsBlock({ ...dev, hits: shown });
+          memoryResults = memoryResults ? `${block}\n${memoryResults}` : block;
+        }
       } else if (repoAsk) {
         const line = repoConsentLine(repoAsk);
         memoryResults = memoryResults ? `${line}\n${memoryResults}` : line;
