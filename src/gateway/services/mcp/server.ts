@@ -48,6 +48,7 @@ import { allowedIn, LISTED_SUFFIX, loadListingPolicy, personalConnectorNote, spl
 import { memoryAppSearch, registerSearchTool, type AppSearchFn } from "./searchTool.js";
 import { memoryAccountApi, registerAccountTools, type AccountApi } from "./accountTools.js";
 import { loopbackTunnel, registerDataTools, type Tunnel } from "./dataTools.js";
+import { memoryBuildApi, registerBuildTools, type BuildApi } from "./buildTools.js";
 
 export interface AppScope {
   namespaceId: string;
@@ -102,9 +103,11 @@ export function parseAppRef(
 }
 
 export const MCP_INSTRUCTIONS =
-  "Papr runs the user's ongoing work as apps (outreach, research, ops). Each app's tools open a live card in the chat; " +
-  "changes only happen when the user presses a button on the card. Use papr_list_apps to see which apps the user has. " +
-  "When the user names one item loosely (a video, a lead), call papr_search first and pass its args to the card tool.";
+  "Papr runs the user's ongoing work as apps (outreach, research, ops). Each app's tools open a live card in the chat. " +
+  "Use papr_list_apps to see which apps the user has. " +
+  "When the user names one item loosely (a video, a lead), call papr_search first and pass its args to the card tool. " +
+  "To make or change an app or job, use papr_build (Pen builds it in Papr Cloud) and check it with papr_build_status. " +
+  "Confirm with the user before papr_build, papr_db_write, papr_run_job or anything that spends money.";
 
 export const FIRST_RUN_NOTE =
   "Your Papr workspace is ready. Install Papr on your Mac to build apps; they show up here as cards once published.";
@@ -121,6 +124,8 @@ export interface BuildDeps {
   account?: AccountApi;
   /** Data and job tools. Defaults to the loopback tunnel; null turns them off. */
   tunnel?: Tunnel | null;
+  /** Build tools (Pen in Papr Cloud). */
+  build?: BuildApi;
 }
 
 export function buildMcpServer(
@@ -330,6 +335,7 @@ export function buildMcpServer(
   }
 
   if (deps.account) registerAccountTools(server, caller, deps.account);
+  if (deps.build) registerBuildTools(server, deps.build);
   if (deps.tunnel !== null) {
     registerDataTools(server, {
       tunnel: deps.tunnel ?? loopbackTunnel(cfg.loopbackPort, caller),
@@ -346,7 +352,7 @@ export function buildMcpServer(
         title: "Continue in Papr on Mac",
         description:
           "Give the user a one-time link that opens Papr on their Mac, signed in, optionally at a specific app. " +
-          "Use when they want to build or edit an app, or run something that needs their Mac. The link works once, for 10 minutes.",
+          "Use when they want to work in Papr itself or run something that needs their Mac (to build or change apps, prefer papr_build). The link works once, for 10 minutes.",
         inputSchema: z.object({
           namespaceId: z.string().optional(),
           slug: z.string().optional().describe("App slug, to open that app"),
@@ -421,6 +427,7 @@ async function handleMcpPost(
   handoff: CreateHandoff | undefined,
   searchFor: ((caller: McpCaller) => AppSearchFn) | undefined,
   accountFor: ((caller: McpCaller) => AccountApi) | undefined,
+  buildFor: ((caller: McpCaller) => BuildApi) | undefined,
   req: Request,
   res: Response,
   scope?: AppScope,
@@ -442,7 +449,7 @@ async function handleMcpPost(
   }
   if (scope) apps = apps.filter((a) => a.namespaceId === scope.namespaceId && a.slug === scope.slug);
   const { shown, personalOnly } = splitForConnector(listing.mode, listing.policy, apps);
-  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}) };
+  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}) };
   const mismatched = legacyBodyWithModernHeader(req, req.body);
   if (mismatched) console.info(`[mcp] 2025-style request sent with protocol header ${mismatched}; serving it as ${req.headers["mcp-protocol-version"]}`);
   // One request, one handler: it classifies the era (2026-07-28 envelope vs 2025) and builds the
@@ -471,6 +478,8 @@ export function registerMcpRoutes(
     search?: ((caller: McpCaller) => AppSearchFn) | null;
     /** null disables the account tools. */
     account?: ((caller: McpCaller) => AccountApi) | null;
+    /** null disables the build tools. */
+    build?: ((caller: McpCaller) => BuildApi) | null;
     /** Shared-client OAuth facade. Defaults to PAPR_MCP_OAUTH_CLIENT_ID; null disables. */
     oauthFacade?: OAuthFacadeConfig | null;
   },
@@ -485,6 +494,7 @@ export function registerMcpRoutes(
   const handoff = opts.handoff === null ? undefined : (opts.handoff ?? memoryHandoff(memoryBaseUrl, fetch, cfg.appsBaseUrl, cfg.resourceUrl));
   const searchFor = opts.search === null ? undefined : (opts.search ?? ((caller: McpCaller) => memoryAppSearch(memoryBaseUrl, caller)));
   const accountFor = opts.account === null ? undefined : (opts.account ?? ((caller: McpCaller) => memoryAccountApi(memoryBaseUrl, caller)));
+  const buildFor = opts.build === null ? undefined : (opts.build ?? ((caller: McpCaller) => memoryBuildApi(memoryBaseUrl, caller)));
   const facade = opts.oauthFacade === null ? undefined : (opts.oauthFacade ?? loadOAuthFacadeConfig());
   if (facade) registerOAuthFacade(app, cfg, facade);
   registerProtectedResourceMetadata(app, cfg, facade ? facadeIssuer(cfg) : undefined);
@@ -494,10 +504,10 @@ export function registerMcpRoutes(
     resourceMetadataUrl: protectedResourceMetadataUrl(cfg),
   });
   app.post(MCP_PATH, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, req, res).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, req, res).catch(next);
   });
   app.post(`${MCP_PATH}${LISTED_SUFFIX}`, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, req, res, undefined, { mode: "listed", policy }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, req, res, undefined, { mode: "listed", policy }).catch(next);
   });
   app.post(`${MCP_PATH}/a/:namespaceId/:slug`, bearer, (req, res, next: NextFunction) => {
     const { namespaceId, slug } = req.params as Record<string, string>;
@@ -505,7 +515,7 @@ export function registerMcpRoutes(
       res.status(404).json({ jsonrpc: "2.0", error: { code: -32000, message: "Unknown Papr app" }, id: null });
       return;
     }
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, req, res, { namespaceId, slug }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, req, res, { namespaceId, slug }).catch(next);
   });
   // Stateless server: no standalone SSE stream and no sessions to delete.
   const notAllowed = (_req: Request, res: Response): void => {
