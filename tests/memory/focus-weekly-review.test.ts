@@ -75,7 +75,23 @@ describe("review dates are local", () => {
     const fri = { ...base, day: 5 };
     expect(w.schedule(fri, satEvening).nextOn).toBe("2026-11-27");
     const done = { ...fri, history: [{ on: "2026-11-28", kept: [], closed: [], selfReports: {} }] };
-    expect(w.schedule(done, satEvening)).toMatchObject({ due: false, nextOn: "2026-12-05" });
+    // The next review is a Friday (the day it actually comes up), not "7 days later" (a Saturday).
+    expect(w.schedule(done, satEvening)).toMatchObject({ due: false, nextOn: "2026-12-04" });
+    expect(w.schedule(done, Date.parse("2026-12-04T20:00:00Z")).due).toBe(true); // Fri Dec 4, noon PST
+  });
+  it("changing the review day moves the next date to that weekday", () => {
+    process.env.TZ = "America/Los_Angeles";
+    const satEvening = Date.parse("2026-11-29T02:30:00Z"); // Sat Nov 28
+    const skipped = { ...base, day: 1, history: [{ on: "2026-11-28", kept: [], closed: [], selfReports: {}, skipped: true }] };
+    const s = w.schedule(skipped, satEvening);
+    expect(s).toMatchObject({ due: false, nextOn: "2026-12-07" }); // Monday, not Sat Dec 5
+    expect(new Date(`${s.nextOn}T12:00:00Z`).getUTCDay()).toBe(1);
+    expect(w.schedule(skipped, Date.parse("2026-12-07T18:00:00Z")).due).toBe(true); // Mon Dec 7
+    expect(w.schedule(skipped, Date.parse("2026-11-30T18:00:00Z")).due).toBe(false); // Mon Nov 30: too soon
+    for (let d = 0; d < 7; d++) {
+      const next = w.schedule({ ...skipped, day: d }, satEvening).nextOn!;
+      expect(new Date(`${next}T12:00:00Z`).getUTCDay()).toBe(d);
+    }
   });
   it("far-east morning: a Monday review is due on local Monday", () => {
     process.env.TZ = "Pacific/Auckland";
