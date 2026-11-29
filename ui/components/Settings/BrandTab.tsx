@@ -9,6 +9,8 @@ import {
   EMPTY_BRAND_FORM,
   FONT_CHOICES,
   PAPR_DEFAULTS,
+  STYLE_CHOICES,
+  applyImportedBrand,
   brandToForm,
   formIsDirty,
   formToBrand,
@@ -28,6 +30,8 @@ export function BrandTab() {
   const [form, setForm] = useState<BrandFormValue>(EMPTY_BRAND_FORM);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const [importUrl, setImportUrl] = useState("");
+  const [importing, setImporting] = useState(false);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -71,6 +75,26 @@ export function BrandTab() {
       setStatus({ kind: "saved", message: "Saved. Your team gets it within a few minutes." });
     } catch (err) {
       setStatus({ kind: "error", message: (err as Error).message });
+    }
+  };
+
+  const importFromSite = async () => {
+    setImporting(true);
+    setStatus({ kind: "idle" });
+    try {
+      const res = await fetch(`${GATEWAY}/api/brand/import`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: importUrl }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; brand?: Record<string, unknown> };
+      if (!res.ok || !body.brand) throw new Error(body.error || `HTTP ${res.status}`);
+      setForm((f) => applyImportedBrand(f, body.brand as Record<string, unknown>));
+      setStatus({ kind: "saved", message: "Filled from the website. Check it, then save." });
+    } catch (err) {
+      setStatus({ kind: "error", message: (err as Error).message });
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -123,6 +147,15 @@ export function BrandTab() {
 
       <div className="brand-tab__layout">
         <section className="brand-tab__form" aria-label="Brand settings">
+          {canEdit ? (
+            <div className="brand-tab__import">
+              <input className="brand-tab__input" placeholder="Import from your website, e.g. acme.com"
+                value={importUrl} onChange={(e) => setImportUrl(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && importUrl.trim()) void importFromSite(); }} />
+              <button type="button" className="brand-tab__button" disabled={!importUrl.trim() || importing}
+                onClick={() => void importFromSite()}>{importing ? "Reading…" : "Import"}</button>
+            </div>
+          ) : null}
           {field("name", "Name", <input className="brand-tab__input" disabled={!canEdit} placeholder="Your company"
             value={form.name} onChange={(e) => set("name")(e.target.value)} />)}
           <div className="brand-tab__group">
@@ -133,6 +166,18 @@ export function BrandTab() {
           <div className="brand-tab__group">
             {font("heading", "Headings")}
             {font("body", "Body text")}
+          </div>
+          <div className="brand-tab__field" role="radiogroup" aria-label="Style">
+            <span className="brand-tab__label">Style</span>
+            <div className="brand-tab__styles">
+              {STYLE_CHOICES.map((c) => (
+                <button key={c.label} type="button" role="radio" aria-checked={form.style === c.value} disabled={!canEdit}
+                  className={`brand-tab__style${form.style === c.value ? " brand-tab__style--on" : ""}`}
+                  onClick={() => set("style")(c.value)}>
+                  <strong>{c.label}</strong><span>{c.hint}</span>
+                </button>
+              ))}
+            </div>
           </div>
           {field("logoLight", "Logo (light background)", <input className="brand-tab__input" disabled={!canEdit}
             placeholder="https://… or brand/logo.svg" value={form.logoLight} onChange={(e) => set("logoLight")(e.target.value)} />)}

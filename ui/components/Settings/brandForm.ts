@@ -14,6 +14,7 @@ export interface BrandFormValue {
   logoLight: string;
   logoDark: string;
   voice: string;
+  style: string;
 }
 
 export interface WorkspaceBrandResponse {
@@ -25,7 +26,19 @@ export interface WorkspaceBrandResponse {
 
 export const EMPTY_BRAND_FORM: BrandFormValue = {
   name: "", primary: "", accent: "", highlight: "",
-  heading: "", body: "", logoLight: "", logoDark: "", voice: "",
+  heading: "", body: "", logoLight: "", logoDark: "", voice: "", style: "",
+};
+
+export const STYLE_CHOICES = [
+  { value: "", label: "Glass", hint: "Translucent, soft blur, rounded (default)" },
+  { value: "flat", label: "Flat", hint: "Solid surfaces, no blur or shadows" },
+  { value: "editorial", label: "Editorial", hint: "Solid, sharp corners, tight headings" },
+] as const;
+
+/** Mirrors BRAND_STYLE_VARS in the gateway's BrandService. */
+const STYLE_VARS: Record<string, Record<string, string>> = {
+  flat: { "--brand-radius": "8px", "--brand-shadow": "none", "--brand-blur": "0px" },
+  editorial: { "--brand-radius": "4px", "--brand-shadow": "none", "--brand-blur": "0px", "--brand-heading-tracking": "-0.02em" },
 };
 
 /** Papr look used when a field is empty (matches liquid-glass-base.css fallbacks). */
@@ -69,6 +82,7 @@ export function brandToForm(brand: Record<string, unknown> | null): BrandFormVal
     logoLight: str(logo.light),
     logoDark: str(logo.dark),
     voice: str(brand?.voice),
+    style: str(brand?.style) === "glass" ? "" : str(brand?.style),
   };
 }
 
@@ -95,6 +109,7 @@ export function formToBrand(
     fonts: pick({ heading: t(form.heading), body: t(form.body) }),
     logo: pick({ light: t(form.logoLight), dark: t(form.logoDark) }),
     voice: t(form.voice),
+    style: form.style || undefined,
   };
 }
 
@@ -137,5 +152,16 @@ export function previewVars(form: BrandFormValue): Record<string, string> {
     "--brand-highlight": ok(form.highlight) || accent,
     "--brand-font-heading": font(form.heading) || "inherit",
     "--brand-font-body": font(form.body) || "inherit",
+    ...(STYLE_VARS[form.style] ?? {}),
   };
+}
+
+/** Fill the form from an import suggestion. Only overwrites fields the site gave us. */
+export function applyImportedBrand(form: BrandFormValue, imported: Record<string, unknown>): BrandFormValue {
+  const next = brandToForm(imported);
+  const out = { ...form };
+  for (const key of Object.keys(next) as Array<keyof BrandFormValue>) {
+    if (next[key]) out[key] = next[key];
+  }
+  return out;
 }

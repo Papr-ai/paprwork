@@ -101,6 +101,7 @@ export function mergeBrandTokens(
     fonts: mergeFonts(globalBrand.fonts, appBrand.fonts),
     logo: mergeLogo(globalBrand.logo, appBrand.logo),
     voice: mergeStringField(globalBrand.voice, appBrand.voice) ?? globalBrand.voice,
+    style: appBrand.style ?? globalBrand.style,
     sources: [
       ...(globalBrand.sources ?? []),
       ...(appBrand.sources ?? []),
@@ -150,6 +151,10 @@ function stripEmptyBrandFields(tokens: BrandTokens): BrandTokens {
 
   if (isNonEmpty(tokens.voice)) {
     result.voice = tokens.voice.trim();
+  }
+
+  if (tokens.style) {
+    result.style = tokens.style;
   }
 
   if (tokens.sources && tokens.sources.length > 0) {
@@ -203,6 +208,32 @@ export function buildBrandCssVariables(brand: BrandTokens): Record<string, strin
   return vars;
 }
 
+/**
+ * Surface variables per style preset. base.css reads these with the glass
+ * look as fallback, so "glass" adds nothing.
+ */
+export const BRAND_STYLE_VARS: Record<string, Record<string, string>> = {
+  glass: {},
+  flat: {
+    "--brand-blur": "0px",
+    "--brand-radius-sm": "6px",
+    "--brand-radius-md": "8px",
+    "--brand-radius-lg": "10px",
+    "--brand-surface-alpha": "1",
+    "--brand-shadow": "none",
+  },
+  editorial: {
+    "--brand-blur": "0px",
+    "--brand-radius-sm": "2px",
+    "--brand-radius-md": "4px",
+    "--brand-radius-lg": "4px",
+    "--brand-surface-alpha": "1",
+    "--brand-shadow": "none",
+    "--brand-heading-weight": "600",
+    "--brand-heading-tracking": "-0.02em",
+  },
+};
+
 function buildRawBrandCssVariables(brand: BrandTokens): Record<string, string> {
   const vars: Record<string, string> = {};
   const colors = brand.colors;
@@ -216,6 +247,9 @@ function buildRawBrandCssVariables(brand: BrandTokens): Record<string, string> {
   const fonts = brand.fonts;
   if (fonts?.heading) vars["--brand-font-heading"] = fonts.heading;
   if (fonts?.body) vars["--brand-font-body"] = fonts.body;
+
+  // Style preset: only non-default looks emit variables; glass keeps base.css defaults.
+  Object.assign(vars, BRAND_STYLE_VARS[brand.style ?? "glass"] ?? {});
 
   return vars;
 }

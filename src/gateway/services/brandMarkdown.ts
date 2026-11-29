@@ -8,6 +8,12 @@ import type { BrandTokens } from "../../core/types/brand.js";
 
 export const BRAND_MD_GENERATED_MARKER = "<!-- generated from the workspace brand; edits here are overwritten -->";
 
+const STYLE_LABELS: Record<string, string> = {
+  glass: "Glass: translucent surfaces, soft blur, rounded corners (default).",
+  flat: "Flat: solid surfaces, no blur or shadows, small corners.",
+  editorial: "Editorial: solid surfaces, sharp corners, tighter headings, no shadows.",
+};
+
 function line(label: string, value: string | undefined): string | null {
   const v = value?.trim();
   return v ? `- **${label}:** ${v}` : null;
@@ -39,6 +45,7 @@ export function renderBrandMarkdown(brand: BrandTokens): string {
   if (logoLines.length) sections.push("## Logo", logoLines.join("\n"));
 
   if (brand.voice?.trim()) sections.push("## Voice", brand.voice.trim());
+  if (brand.style) sections.push("## Style", STYLE_LABELS[brand.style] ?? brand.style);
 
   sections.push(
     "## Using it in apps",

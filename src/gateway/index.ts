@@ -2816,6 +2816,21 @@ async function startGateway(): Promise<void> {
       }
     });
 
+    // Suggest a brand from a public website. Returns a suggestion only; nothing is saved.
+    app.post("/api/brand/import", async (req, res) => {
+      const url = (req.body as { url?: unknown })?.url;
+      if (typeof url !== "string" || !url.trim() || url.length > 2048) {
+        res.status(400).json({ error: "url required" });
+        return;
+      }
+      try {
+        const { importBrandFromUrl } = await import("./services/brandImport.js");
+        res.json(await importBrandFromUrl(url));
+      } catch (err) {
+        res.status(422).json({ error: (err as Error).message });
+      }
+    });
+
     app.get("/api/brand/assets/:filename", async (req, res) => {
       try {
         const filename = req.params.filename;
