@@ -17,6 +17,7 @@ vi.mock("../src/lib/gateway", () => ({
   },
 }));
 vi.mock("../stores/noticeOs", () => ({ openNoticeOwner: vi.fn() }));
+vi.mock("../utils/deliverAppNoticeAction", async (orig) => ({ ...(await orig<typeof import("../utils/deliverAppNoticeAction")>()), deliverAppNoticeAction: vi.fn() }));
 vi.mock("../lib/ensureSettingsTab", () => ({ ensureSettingsTab: vi.fn() }));
 
 import { useNoticeStore } from "../stores/noticeStore";
@@ -105,6 +106,18 @@ describe("Needs you", () => {
     expect(container.querySelector(".rail-btn__count")?.textContent).toBe("2");
   });
 
+  it("an app action item shows every button the app sent, and each one reaches the app", async () => {
+    const { deliverAppNoticeAction } = await import("../utils/deliverAppNoticeAction");
+    set([n({ key: "app:a1:approval.needed:r1", kind: "approval.needed", title: "Approve: Q1 budget", source: { type: "app", id: "a1", name: "Approvals" },
+      owner: { kind: "app", id: "a1", name: "Approvals" }, resolveGroup: "app:a1:item:r1", createdAt: new Date().toISOString(),
+      actions: [{ label: "Approve", intent: "app:approve" }, { label: "Reject", intent: "app:reject" }, { label: "Open", intent: "open" }] })]);
+    const { container } = render(<NeedsYou />);
+    const card = container.querySelector(".hcard") as HTMLElement;
+    expect(card.textContent).toContain("Approve");
+    expect(card.textContent).toContain("Reject");
+    await act(async () => { fireEvent.click(screen.getByText("Reject")); });
+    expect(deliverAppNoticeAction).toHaveBeenCalledWith("a1", expect.objectContaining({ key: "r1", action: "reject" }));
+  });
   it("the button opens the thing", () => {
     render(<NeedsYou />);
     set([n()]);

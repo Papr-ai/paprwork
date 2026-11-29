@@ -84,6 +84,10 @@ export function MiniAppView({
   const { reloadKey, triggerReload } = useApp(appId);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [appTitle, setAppTitle] = useState("Mini-app");
+  // The invoke handler below only re-binds on appId, so read the title through a ref:
+  // otherwise notices from the app carry the "Mini-app" placeholder instead of its name.
+  const appTitleRef = useRef(appTitle);
+  appTitleRef.current = appTitle;
   const [cloudLineage, setCloudLineage] = useState<ArtifactCloudLineage | null>(null);
   const [viewMode, setViewMode] = useState<AppPreviewMode>("local");
   // The app is always on screen now; Data & code opens beside it (sideTab).
@@ -864,9 +868,9 @@ export function MiniAppView({
         // OS notifications go through notify(): this app is the source, capped at Priority, deduped.
         const result =
           method === "notification.show"
-            ? await noticeFromApp(appId, appTitle, (Array.isArray(args) ? args[0] : args) ?? {})
+            ? await noticeFromApp(appId, appTitleRef.current, (Array.isArray(args) ? args[0] : args) ?? {})
             : method === "papr.notify"
-              ? await appNotify(appId, appTitle, (Array.isArray(args) ? args[0] : args) ?? {})
+              ? await appNotify(appId, appTitleRef.current, (Array.isArray(args) ? args[0] : args) ?? {})
               : method === "papr.people"
                 ? await appPeople()
               : method === "papr.notify.resolve"

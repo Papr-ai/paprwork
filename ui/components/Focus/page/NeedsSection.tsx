@@ -142,7 +142,8 @@ export function AlsoNeeds({ items, feed, ui, goalOf, menu }: { items: FeedItem[]
                   {openKeys.has(i.key) && draft && i.body ? <p className="hcard-body">{m ? <Pills text={i.body} feed={feed} /> : i.body}</p> : null}
                 </div>
                 <div className="hcard-a">
-                  {i.app?.buttons[0] ? <button type="button" className="hgo" onClick={() => void ui.run(i.key, "app-action", { key: i.key, action: i.app!.buttons[0].id })}>{i.app.buttons[0].label}</button>
+                  {/* Every button the app sent: the first is primary, the rest quiet (same as the hero row). */}
+                  {i.app?.buttons.length ? i.app.buttons.map((b, k) => <button key={b.id} type="button" className={k === 0 ? "hgo" : "hquiet"} onClick={() => void ui.run(i.key, "app-action", { key: i.key, action: b.id })}>{b.label}</button>)
                     : <button type="button" className="hgo" onClick={() => void ui.run(i.key, "open", { key: i.key })}>{m ? "Reply" : i.action}</button>}
                   {i.app ? <button type="button" className="hquiet" onClick={() => void ui.run(i.key, "app-action", { key: i.key, action: "done" })}>Done</button> : null}
                   {i.urgent || focusEnv.web ? null : <button type="button" className="hquiet" onClick={() => void ui.run(i.key, "later", { key: i.key })}>Later</button>}
