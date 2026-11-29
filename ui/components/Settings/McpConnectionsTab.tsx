@@ -3,6 +3,7 @@
  *
  *   Connected     what you signed in to; anything that needs you sorts first
  *   Team          sign-ins a teammate shared with you
+ *   From your phone  Texting: verify your number, then Pen texts first (TextingRow)
  *   Add a service search + Popular / All / category chips; Connect, Set up or Request
  *
  * First visit (nothing connected) shows one sentence of value and four
@@ -20,6 +21,7 @@ import { useCustomKeys } from "../../hooks/useCustomKeys";
 import { PLATFORM_META, usePlatformConnections, type PlatformInfo } from "../../hooks/usePlatformConnections";
 import { AddSiteSheet, SiteSheet, siteLogoServer } from "./SiteSheet";
 import { getGatewayHttpBase } from "../../utils/gatewayHttpBase";
+import { TextingRow } from "./TextingRow";
 
 const GATEWAY = getGatewayHttpBase();
 const POLL_MS = 2_000;
@@ -361,6 +363,11 @@ export function McpConnectionsTab({
           )}
         </>
       )}
+
+      <section className="svc-sec">
+        <div className="svc-sec__h"><h3>From your phone</h3></div>
+        <div className="svc-list"><TextingRow /></div>
+      </section>
 
       <section className="svc-sec">
         <div className="svc-sec__h">

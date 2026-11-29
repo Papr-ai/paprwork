@@ -10,6 +10,7 @@ import { gateway } from "../../src/lib/gateway";
 export interface AccountPhone {
   phone: string | null;
   verified: boolean;
+  penLine?: string | null;
 }
 
 const EMPTY: AccountPhone = { phone: null, verified: false };

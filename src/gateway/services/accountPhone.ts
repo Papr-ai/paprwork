@@ -8,6 +8,8 @@ export interface PhoneState {
   phone: string | null;
   verified: boolean;
   expiresInSeconds?: number | null;
+  /** The number people text Pen at (null if the server has no line configured). */
+  penLine?: string | null;
 }
 
 /** Error the Profile form can show as-is. `code` lets the UI react (e.g. phone_in_use). */
@@ -44,3 +46,5 @@ export const getPhone = () => call("");
 export const startPhone = (phone: string) => call("/start", "POST", { phone });
 export const verifyPhone = (phone: string, code: string) => call("/verify", "POST", { phone, code });
 export const removePhone = () => call("", "DELETE");
+/** Pen texts the verified number first, so the thread is already on the phone. */
+export const helloPhone = () => call("/hello", "POST", {});

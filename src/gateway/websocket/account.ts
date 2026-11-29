@@ -4,6 +4,7 @@
  *   account:phone-start  → { phone } texts a 6-digit code
  *   account:phone-verify → { phone, code } saves the verified number
  *   account:phone-remove → removes it
+ *   account:phone-hello  → Pen texts the verified number first (connect Texting)
  * Errors keep the server's message and add `code` (phone_in_use, wrong_code, code_expired, …).
  */
 import type { WebSocket } from "ws";
@@ -31,6 +32,9 @@ export async function setupAccountHandlers(ws: WebSocket, message: WSMessage): P
         break;
       case "account:phone-remove":
         data = await svc.removePhone();
+        break;
+      case "account:phone-hello":
+        data = await svc.helloPhone();
         break;
       default:
         sendError(ws, message.id, `Unknown account message: ${message.type}`);
