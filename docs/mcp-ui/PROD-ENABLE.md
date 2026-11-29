@@ -37,6 +37,8 @@ New agent: add its callback to the Auth0 client and to `PAPR_MCP_OAUTH_REDIRECT_
 | `PAPR_MCP_OAUTH_CLIENT_SECRET` | secret `papr-mcp-oauth-client-secret-dev` |
 | `PAPR_MCP_SERVICE_KEY` | secret `papr-mcp-service-key-dev` |
 
+Dev Auth0 tenant setting: **Resource Parameter Compatibility Profile = compatibility** (prod already had it). Without it Auth0 ignores the agent's `resource=` and issues tokens without the MCP audience, so every `/mcp` call is 401 and the agent shows "no tools".
+
 `memoryserver-development` (revision `00690-v56`): `PAPR_MCP_AUDIENCE` (same dev URL) and `PAPR_MCP_SERVICE_KEY` (same dev secret).
 
 Dev tenant cleanup: deleted unused "Google calendar (Test Application)"; backups of it and of the Papr Web Application
