@@ -394,27 +394,58 @@ export function detectPaprContextGrepCommand(command: string): { pattern: string
 /** grep/rg flags that take a value as the next token (so the value is not mistaken for the pattern). */
 const GREP_VALUE_FLAGS = new Set(["-e", "-f", "-m", "-A", "-B", "-C", "-g", "-t", "-T", "--type", "--type-not", "--glob", "--include", "--exclude", "--exclude-dir", "--max-count", "--regexp", "--file", "--context", "--after-context", "--before-context"]);
 
-/** Any other grep / rg (the user's own git repos): pattern + target path. Repo consent is checked later. */
+/**
+ * Any other grep / rg / git grep (the user's own git repos): pattern + target path. Handles a leading `cd <dir> &&`
+ * and `git -C <dir> grep`, so the path is resolved against the folder the search really runs in. Repo consent is
+ * checked later.
+ */
 export function detectRepoGrepCommand(command: string): { pattern: string; path: string } | null {
   const cmd = command.trim();
-  if (/[|]\s*(?:grep|rg)\b/.test(cmd)) return null; // grep as a filter on another command's output
-  const seg = cmd.split(/\s*(?:&&|;)\s*/).find((x) => /^(?:grep|rg)\s/.test(x));
-  if (!seg) return null;
-  const toks = seg.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
-  const args: string[] = [];
-  for (let i = 1; i < toks.length; i++) {
-    const t = toks[i]!;
-    if (t === "--") { args.push(...toks.slice(i + 1)); break; }
-    if (t.startsWith("-")) {
-      if (t === "-e" || t === "--regexp") { if (toks[i + 1]) args.unshift(toks[++i]!); continue; }
-      if (GREP_VALUE_FLAGS.has(t)) i++;
+  // Split on && ; | outside quotes ("a|b" is a regex, not a pipe).
+  const quoted: string[] = [];
+  const masked = cmd.replace(/"[^"]*"|'[^']*'/g, (q) => `\u0000${quoted.push(q) - 1}\u0000`);
+  const unmask = (x: string) => x.replace(/\u0000(\d+)\u0000/g, (_, i) => quoted[Number(i)]!);
+  const segs = masked.split(/\s*(?:&&|;)\s*/).map(unmask);
+  let dir: string | undefined;
+  for (const raw of segs) {
+    const seg = raw.trim();
+    const cd = seg.match(/^cd\s+("[^"]+"|'[^']+'|\S+)\s*$/);
+    if (cd) {
+      const d = cd[1]!.replace(/^(["'])(.*)\1$/, "$2");
+      dir = dir && !/^[~/]/.test(d) ? `${dir.replace(/\/$/, "")}/${d}` : d;
       continue;
     }
-    args.push(t);
+    // Only the search itself: `cmd | grep x` (grep as a filter on another command's output) is not a code search.
+    const head = unmask(seg.replace(/"[^"]*"|'[^']*'/g, (q) => `\u0000${quoted.push(q) - 1}\u0000`).split(/\s*\|\s*/)[0]!);
+    const git = head.match(/^git\s+(?:-C\s+("[^"]+"|'[^']+'|\S+)\s+)?grep\s+(.*)$/);
+    const plain = git ? null : head.match(/^(?:grep|rg)\s+(.*)$/);
+    if (!git && !plain) continue;
+    if (git?.[1]) {
+      const d = git[1].replace(/^(["'])(.*)\1$/, "$2");
+      dir = dir && !/^[~/]/.test(d) ? `${dir.replace(/\/$/, "")}/${d}` : d;
+    }
+    const toks = (git ? git[2]! : plain![1]!).match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+    const args: string[] = [];
+    let afterDashDash: string[] | null = null;
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i]!;
+      if (t === "--") { afterDashDash = toks.slice(i + 1); break; }
+      if (t.startsWith("-")) {
+        if (t === "-e" || t === "--regexp") { if (toks[i + 1]) args.unshift(toks[++i]!); continue; }
+        if (GREP_VALUE_FLAGS.has(t)) i++;
+        continue;
+      }
+      args.push(t);
+    }
+    if (!args.length) continue;
+    const unq = (x: string) => x.replace(/^(["'])(.*)\1$/, "$2");
+    // git grep: words after the pattern are revisions unless after `--`; grep/rg: they are paths.
+    const rest = git ? (afterDashDash ?? []) : [...args.slice(1), ...(afterDashDash ?? [])];
+    let target = rest.length ? unq(rest[0]!) : ".";
+    if (dir && !/^[~/]/.test(target)) target = target === "." ? dir : `${dir.replace(/\/$/, "")}/${target}`;
+    return { pattern: unq(args[0]!), path: target };
   }
-  if (!args.length) return null;
-  const unq = (x: string) => x.replace(/^(["'])(.*)\1$/, "$2");
-  return { pattern: unq(args[0]!), path: args.length > 1 ? args.slice(1).map(unq).join(" ") : "." };
+  return null;
 }
 
 /** One line asking the agent to confirm, once per repo, before the user's own code is indexed on this Mac. */
