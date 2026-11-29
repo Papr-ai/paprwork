@@ -109,10 +109,12 @@ describe("Needs you", () => {
   it("an app action item shows every button the app sent, and each one reaches the app", async () => {
     const { deliverAppNoticeAction } = await import("../utils/deliverAppNoticeAction");
     set([n({ key: "app:a1:approval.needed:r1", kind: "approval.needed", title: "Approve: Q1 budget", source: { type: "app", id: "a1", name: "Approvals" },
-      owner: { kind: "app", id: "a1", name: "Approvals" }, createdAt: new Date().toISOString(),
+      owner: { kind: "app", id: "a1", name: "Approvals" }, resolveGroup: "app:a1:item:r1", createdAt: new Date().toISOString(),
       actions: [{ label: "Approve", intent: "app:approve" }, { label: "Reject", intent: "app:reject" }, { label: "Open", intent: "open" }] })]);
-    render(<NeedsYou />);
-    expect(screen.getByText("Approve")).toBeTruthy();
+    const { container } = render(<NeedsYou />);
+    const card = container.querySelector(".hcard") as HTMLElement;
+    expect(card.textContent).toContain("Approve");
+    expect(card.textContent).toContain("Reject");
     await act(async () => { fireEvent.click(screen.getByText("Reject")); });
     expect(deliverAppNoticeAction).toHaveBeenCalledWith("a1", expect.objectContaining({ key: "r1", action: "reject" }));
   });
