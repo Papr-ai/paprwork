@@ -96,6 +96,18 @@ export async function appNotify(appId: string, appName: string, opts: Record<str
   return res.data;
 }
 
+/** papr.notify.resolve(key): the app handled an action item (here and for every teammate it reached). */
+export async function appResolve(appId: string, key: unknown): Promise<unknown> {
+  const res = await gateway.send("notifications:app-resolve", { appId, key });
+  return res.data;
+}
+
+/** papr.people() from a mini-app: teammates it can notify. */
+export async function appPeople(): Promise<unknown> {
+  const res = await gateway.send("notifications:app-people", {});
+  return res.data;
+}
+
 /** Call once at app root. */
 export function initNoticeOs(): void {
   window.addEventListener("gateway-broadcast", (event: Event) => {

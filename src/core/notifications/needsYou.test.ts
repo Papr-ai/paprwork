@@ -93,4 +93,14 @@ describe("needsYou", () => {
     const list = needsYou([app, n({ key: "b", level: "urgent", source: billing })], DEFAULT_NOTICE_PREFS, now);
     expect(list[0].key).toBe("b");
   });
+
+  it("an app action item is in now, soonest due first; an app FYI is not", () => {
+    const app = (key: string, extra: Record<string, unknown>) => ({ ...n({ key, source: { type: "app", id: "crm", name: "CRM" }, owner: { kind: "app", id: "crm", name: "CRM" } }), ...extra }) as never;
+    const late = app("a", { type: "condition", resolveGroup: "app:crm:item:a", due: "2026-12-09" });
+    const soon = app("b", { type: "condition", resolveGroup: "app:crm:item:b", due: "2026-12-05" });
+    const fyi = app("c", { type: "event" });
+    const out = needsYou([late, fyi, soon], DEFAULT_NOTICE_PREFS);
+    expect(out.map((n) => n.key)).toEqual(["b", "a"]);
+    expect(focusReason(soon, DEFAULT_NOTICE_PREFS)).toBe("Needs your action");
+  });
 });

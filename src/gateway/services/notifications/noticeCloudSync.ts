@@ -66,6 +66,12 @@ async function defaultApply(n: RemoteNotice, silent: boolean): Promise<void> {
   const svc = getNoticeService();
   // Another org's notice: drop any copy here, locally only (applyRemote "done" never marks the server).
   if (!inThisOrg(n)) { svc.applyRemote({ ...n, state: "done" }); return; }
+  // A teammate's app names the publisher's app id; open your install of it.
+  if (n.owner.kind === "app" && n.source.type === "app") {
+    const { localAppFor } = await import("../collab/mentions.js");
+    const mine = await localAppFor(n.owner.id).catch(() => null);
+    if (mine && mine !== n.owner.id) n = { ...n, owner: { ...n.owner, id: mine } };
+  }
   svc.applyRemote(n, { silent });
   const local = REPLACES[n.kind];
   if (local && n.state !== "done") svc.resolve(local);
