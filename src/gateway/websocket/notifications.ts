@@ -8,7 +8,9 @@
  *   notifications:seen     → you looked at a thing
  *   notifications:resolve  → clear one notice by key (e.g. "Not now" on a request)
  *   notifications:app      → a mini-app's notification.show (source = that app, capped at Priority)
- *   notifications:app-notify → papr.notify({ kind }): kind must be declared in the app's metadata.json
+ *   notifications:app-notify → papr.notify({ kind, to? }): kind must be declared in the app's metadata.json;
+ *                              with `to`, teammates get it through memory /v1/cloud/notices/send
+ *   notifications:app-people → papr.people(): teammates an app can notify (org members, you included)
  *   notifications:update   → update downloaded (ready) or gone (anything else); a platform condition
  *   notifications:clicked  → you clicked its OS notification (events done, conditions seen)
  *   notifications:center / set-prefs / reset-prefs → Settings → Notifications
@@ -90,6 +92,20 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         const name = typeof p.appName === "string" && p.appName ? p.appName : "Mini-app";
         const body = typeof p.body === "string" ? p.body.slice(0, 500) : undefined;
         const key = typeof p.key === "string" && p.key ? p.key.slice(0, 200) : p.title;
+        if (Array.isArray(p.to) && p.to.length) {
+          const { sendToTeammates } = await import("../services/notifications/appNotify.js");
+          const { canonicalAppId } = await import("../services/collab/mentions.js");
+          // The publisher's id, so every teammate's install files it under the same app.
+          const appKey = await canonicalAppId(p.appId);
+          const out = await sendToTeammates(p.to, {
+            key: `app:${appKey}:${check.kind.id}:${key}`, kind: check.kind.id, type: "event", level: check.level,
+            title: p.title.slice(0, 200), ...(body ? { body } : {}),
+            source: { type: "app", id: appKey, name }, owner: { kind: "app", id: appKey, name },
+            actions: [{ label: "Open", intent: "open" }],
+          });
+          sendResponse(ws, { id: message.id, success: true, data: { sent: out.sent.length > 0, to: out.sent, kind: check.kind.id, level: check.level } });
+          return;
+        }
         const n = service.notify({
           key: `app:${p.appId}:${check.kind.id}:${key}`, kind: check.kind.id, type: "event", level: check.level,
           // Sent to you unless the app says it's not about you (then it stays inside the app).
@@ -98,6 +114,14 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
           actions: [{ label: "Open", intent: "open" }],
         });
         sendResponse(ws, { id: message.id, success: true, data: { sent: !!n, kind: check.kind.id, level: check.level } });
+        return;
+      }
+      case "notifications:app-people": {
+        const { team } = await import("../../core/tools/collab.js");
+        const { getPaprUserId } = await import("../utils/paprUserId.js");
+        const me = getPaprUserId();
+        const people = (await team()).map((m) => ({ userId: m.userId, name: m.displayName, email: m.email, me: m.userId === me }));
+        sendResponse(ws, { id: message.id, success: true, data: { people } });
         return;
       }
       case "notifications:update": {

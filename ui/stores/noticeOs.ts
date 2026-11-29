@@ -96,6 +96,12 @@ export async function appNotify(appId: string, appName: string, opts: Record<str
   return res.data;
 }
 
+/** papr.people() from a mini-app: teammates it can notify. */
+export async function appPeople(): Promise<unknown> {
+  const res = await gateway.send("notifications:app-people", {});
+  return res.data;
+}
+
 /** Call once at app root. */
 export function initNoticeOs(): void {
   window.addEventListener("gateway-broadcast", (event: Event) => {
