@@ -79,6 +79,14 @@ export async function isOwnerPreviewDatabase(dbId: string, deps?: OwnerPreviewDe
  * real database. Throws on the first failure so the code isn't published.
  */
 const pendingMemo = new Map<string, { at: number; v: boolean }>();
+
+/** A pending data change was added or published: drop the memo and tell the UI. */
+export function ownerPreviewChanged(dbId: string, paprRoot = getPaprRoot()): void {
+  for (const appId of liveAppsLinking(dbId, paprRoot)) {
+    pendingMemo.delete(appId);
+    void import("../cloudSync/cloudSyncBroadcast.js").then((m) => m.notifyCloudSyncItemsStale(appId)).catch(() => undefined);
+  }
+}
 /**
  * Owner of a live app: is a data change (migration) waiting to publish? The app
  * folder's dirty flag doesn't see database migration files, so the pill said
@@ -141,6 +149,7 @@ export async function applyOwnerPendingForPublish(
         applied.push(m.id);
       }
     });
+    ownerPreviewChanged(dbId);
   }
   return applied;
 }

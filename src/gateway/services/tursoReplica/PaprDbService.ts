@@ -833,6 +833,11 @@ export async function paprDbApplyMigration(options: {
         `${migrationId} didn't pass on a test copy of the team's data (${why}). Your real data wasn't changed.`,
       );
     }
+    if (ownerPreview) {
+      // The pill reads "Not published yet" from sync status; tell the UI to refetch (#1125).
+      const { ownerPreviewChanged } = await import("../previewData/ownerPreviewData.js");
+      ownerPreviewChanged(options.dbId);
+    }
     return {
       applied: false,
       testedOnly: true,
