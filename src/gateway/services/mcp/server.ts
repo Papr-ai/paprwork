@@ -47,6 +47,7 @@ import { facadeIssuer, loadOAuthFacadeConfig, registerOAuthFacade, type OAuthFac
 import { allowedIn, LISTED_SUFFIX, loadListingPolicy, personalConnectorNote, splitForConnector, type ConnectorMode, type ListingPolicy } from "./listing.js";
 import { memoryAppSearch, registerSearchTool, type AppSearchFn } from "./searchTool.js";
 import { memoryAccountApi, registerAccountTools, type AccountApi } from "./accountTools.js";
+import { loopbackTunnel, registerDataTools, type Tunnel } from "./dataTools.js";
 
 export interface AppScope {
   namespaceId: string;
@@ -118,6 +119,8 @@ export interface BuildDeps {
   search?: AppSearchFn;
   /** Account and billing tools (whoami, usage, credits, plan). */
   account?: AccountApi;
+  /** Data and job tools. Defaults to the loopback tunnel; null turns them off. */
+  tunnel?: Tunnel | null;
 }
 
 export function buildMcpServer(
@@ -327,6 +330,13 @@ export function buildMcpServer(
   }
 
   if (deps.account) registerAccountTools(server, caller, deps.account);
+  if (deps.tunnel !== null) {
+    registerDataTools(server, {
+      tunnel: deps.tunnel ?? loopbackTunnel(cfg.loopbackPort, caller),
+      resolve: (input) => parseAppRef(input, [...apps, ...(deps.personalOnly ?? [])]),
+      allowed,
+    });
+  }
 
   const handoff = deps.handoff;
   if (handoff) {
