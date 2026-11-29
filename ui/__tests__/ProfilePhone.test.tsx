@@ -43,7 +43,7 @@ describe("ProfilePhone", () => {
 
     fireEvent.change(screen.getByLabelText(/Phone/), { target: { value: "415 555 0142" } });
     await act(async () => fireEvent.click(screen.getByText("Send code")));
-    expect(send).toHaveBeenCalledWith("account:phone-start", { phone: "415 555 0142" });
+    expect(send).toHaveBeenCalledWith("account:phone-start", { phone: "415 555 0142", move: false });
     expect(screen.getByText(/sent to \+1 \(415\) 555-0142/)).toBeTruthy();
     expect(onChange).not.toHaveBeenCalled();
 
@@ -51,7 +51,7 @@ describe("ProfilePhone", () => {
     expect(verify.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Code"), { target: { value: "48-2193" } });
     await act(async () => fireEvent.click(verify));
-    expect(send).toHaveBeenLastCalledWith("account:phone-verify", { phone: "+14155550142", code: "482193" });
+    expect(send).toHaveBeenLastCalledWith("account:phone-verify", { phone: "+14155550142", code: "482193", move: false });
     expect(onChange).toHaveBeenCalledWith({ phone: "+14155550142", verified: true });
   });
 
@@ -62,6 +62,31 @@ describe("ProfilePhone", () => {
     await act(async () => fireEvent.click(screen.getByText("Send code")));
     expect(screen.getByRole("alert").textContent).toContain("a•••@gmail.com");
     expect(screen.queryByLabelText("Code")).toBeNull();
+  });
+
+  it("number on a text-only account: Move it here sends a code with move, verify moves it", async () => {
+    const onChange = vi.fn();
+    const taken = Object.assign(new Error("This number is on a text-only Papr account, made when you texted Pen."),
+      { data: { code: "phone_in_use", textOnly: true } });
+    fail.with = taken;
+    render(<ProfilePhoneField phone={EMPTY} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText(/Phone/), { target: { value: "+12068772667" } });
+    await act(async () => fireEvent.click(screen.getByText("Send code")));
+    expect(screen.getByRole("alert").textContent).toContain("text-only");
+
+    fail.with = null;
+    send.mockImplementation(async (type: string) =>
+      type === "account:phone-start"
+        ? { success: true, data: { phone: "+12068772667", verified: false } }
+        : { success: true, data: { phone: "+12068772667", verified: true, moved: true } });
+    await act(async () => fireEvent.click(screen.getByText("Move it here")));
+    expect(send).toHaveBeenCalledWith("account:phone-start", { phone: "+12068772667", move: true });
+    expect(screen.getByText(/to move it here/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "482193" } });
+    await act(async () => fireEvent.click(screen.getByText("Verify")));
+    expect(send).toHaveBeenLastCalledWith("account:phone-verify", { phone: "+12068772667", code: "482193", move: true });
+    expect(onChange).toHaveBeenCalled();
+    expect(screen.getByText(/Moved here/)).toBeTruthy();
   });
 
   it("a verified number shows Verified and can be removed", async () => {

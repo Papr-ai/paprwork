@@ -44,6 +44,7 @@ export function ProfilePhoneLine({ phone, onAdd }: { phone: AccountPhone; onAdd:
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const errorCode = (e: unknown) => ((e as { data?: { code?: string } })?.data?.code) ?? null;
 
 export function ProfilePhoneField({ phone, onChange }: { phone: AccountPhone; onChange: (p: AccountPhone) => void }) {
   const [number, setNumber] = useState(phone.phone ?? "");
@@ -51,31 +52,42 @@ export function ProfilePhoneField({ phone, onChange }: { phone: AccountPhone; on
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The number is on another account (usually a text-only one from texting Pen): offer to move it. */
+  const [takenElsewhere, setTakenElsewhere] = useState(false);
+  const [move, setMove] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const saved = Boolean(phone.verified && phone.phone);
   const unchanged = saved && number.replace(/[^\d+]/g, "") === phone.phone;
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
+    setNote(null);
     try {
       await fn();
     } catch (e) {
       setError(message(e));
+      setTakenElsewhere(errorCode(e) === "phone_in_use");
     } finally {
       setBusy(false);
     }
   };
 
-  const send = () => run(async () => {
-    const r = await gateway.send("account:phone-start", { phone: number });
+  const send = (moveIt = false) => run(async () => {
+    setTakenElsewhere(false);
+    const r = await gateway.send("account:phone-start", { phone: number, move: moveIt });
+    setMove(moveIt);
     setSentTo((r.data as { phone: string }).phone);
     setCode("");
   });
   const verify = () => run(async () => {
-    const r = await gateway.send("account:phone-verify", { phone: sentTo, code });
-    onChange(r.data as AccountPhone);
-    setNumber((r.data as AccountPhone).phone ?? "");
+    const r = await gateway.send("account:phone-verify", { phone: sentTo, code, move });
+    const p = r.data as AccountPhone & { moved?: boolean };
+    onChange(p);
+    setNumber(p.phone ?? "");
     setSentTo(null);
+    setMove(false);
+    if (p.moved) setNote("Moved here. Texts to Pen from this number now land in this account. The old account is kept.");
   });
   const remove = () => run(async () => {
     await gateway.send("account:phone-remove", {});
@@ -91,7 +103,7 @@ export function ProfilePhoneField({ phone, onChange }: { phone: AccountPhone; on
       <div className="profile-phone__row">
         <input id="profile-phone" type="tel" autoComplete="tel" className="form-input form-input--compact"
           placeholder="+1 415 555 0142" value={number} disabled={busy || Boolean(sentTo)}
-          onChange={(e) => { setNumber(e.target.value); setError(null); }} />
+          onChange={(e) => { setNumber(e.target.value); setError(null); setTakenElsewhere(false); }} />
         {saved && unchanged && !sentTo ? (
           <>
             <span className="profile-phone__ok">Verified</span>
@@ -106,7 +118,7 @@ export function ProfilePhoneField({ phone, onChange }: { phone: AccountPhone; on
       </div>
       {sentTo && (
         <div className="profile-phone__verify">
-          <div className="profile-phone__hint">Enter the 6-digit code sent to {formatPhone(sentTo)}</div>
+          <div className="profile-phone__hint">Enter the 6-digit code sent to {formatPhone(sentTo)}{move ? " to move it here" : ""}</div>
           <div className="profile-phone__row">
             <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} aria-label="Code"
               className="form-input form-input--compact profile-phone__code" value={code}
@@ -124,6 +136,14 @@ export function ProfilePhoneField({ phone, onChange }: { phone: AccountPhone; on
         <div className="profile-phone__hint">Used to sign in and so Pen knows texts are from you.</div>
       )}
       {error && <div className="profile-phone__error" role="alert">{error}</div>}
+      {takenElsewhere && !sentTo && (
+        <div className="profile-phone__move">
+          <span>It's your number? Move it to this account. We'll text a code to prove it.</span>
+          <button type="button" className="settings-btn settings-btn--secondary settings-btn--small"
+            onClick={() => void send(true)} disabled={busy}>Move it here</button>
+        </div>
+      )}
+      {note && <div className="profile-phone__hint profile-phone__note">{note}</div>}
     </div>
   );
 }
