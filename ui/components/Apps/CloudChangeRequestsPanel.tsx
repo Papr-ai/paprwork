@@ -55,6 +55,11 @@ interface CloudChangeRequestsPanelProps {
   checksAppId?: string;
   /** Ask Pen / Merge with Pen opened a chat: close the sheet so it's visible. */
   onOpenChat?: () => void;
+  /**
+   * Accept in the background: returns at once and the server publishes
+   * (Live shows Publishing…). Called after the server took it.
+   */
+  onPublishing?: (req: CloudChangeRequest) => void;
 }
 
 export function CloudChangeRequestsPanel({
@@ -72,6 +77,7 @@ export function CloudChangeRequestsPanel({
   onTry,
   checksAppId,
   onOpenChat,
+  onPublishing,
 }: CloudChangeRequestsPanelProps) {
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -119,7 +125,13 @@ export function CloudChangeRequestsPanel({
     setSuccessNotice(null);
     setDestructive(null);
     try {
-      await resolveCloudChangeRequest(req.id, action, { confirmDestructive });
+      const background = action === "approve" && !!onPublishing;
+      const out = await resolveCloudChangeRequest(req.id, action, { confirmDestructive, background });
+      if (background && out?.publishState === "running") {
+        onPublishing?.({ ...req, ...out });
+        await onReload();
+        return;
+      }
       if (action === "approve") onAccepted?.();
       setOptimisticResolved((prev) => {
         const next = new Map(prev);
@@ -193,7 +205,7 @@ export function CloudChangeRequestsPanel({
                 const proposedBy = changeRequestProposedByLine(req, audienceKind);
                 const when = formatChangeRequestWhen(req.createdAt);
                 const summary = buildChangeRequestSummaryParts(req);
-                const working = resolvingId === req.id;
+                const working = resolvingId === req.id || req.publishState === "running";
                 return (
                   <li key={req.id} className="share-sheet__changes-item">
                     <div className="share-sheet__changes-head">
@@ -204,6 +216,17 @@ export function CloudChangeRequestsPanel({
                     </div>
                     {proposedBy ? (
                       <p className="share-sheet__changes-contributor">{proposedBy}</p>
+                    ) : null}
+                    {req.publishState === "running" ? (
+                      <p className="share-sheet__footnote" role="status">
+                        <span className="share-sheet__changes-upload-spinner" aria-hidden="true" />
+                        Publishing… updating the team’s data, then the app.
+                      </p>
+                    ) : req.publishState === "failed" ? (
+                      <p className="share-sheet__error" role="status">
+                        Couldn’t publish{req.publishError ? `: ${req.publishError}` : "."} Nothing
+                        changed for the team. Accept again to retry, or decline.
+                      </p>
                     ) : null}
                     {changeRequestNeedsUpdate(req) ? (
                       <p className="share-sheet__error" role="status">

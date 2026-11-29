@@ -3592,9 +3592,12 @@ async function startGateway(): Promise<void> {
         const { appendCloudActingUserQuery } =
           await import("./utils/cloudActingUser.js");
         const targetUrl = `${memoryServerBase}${appendCloudActingUserQuery(
-          `/v1/cloud/apps/changes/${encodeURIComponent(req.params.requestId)}/approve${
-            String(req.query.confirmDestructive) === "true" ? "?confirmDestructive=true" : ""
-          }`,
+          `/v1/cloud/apps/changes/${encodeURIComponent(req.params.requestId)}/approve${(() => {
+            const q = new URLSearchParams();
+            if (String(req.query.confirmDestructive) === "true") q.set("confirmDestructive", "true");
+            if (String(req.query.background) === "true") q.set("background", "true");
+            return q.size ? `?${q.toString()}` : "";
+          })()}`,
         )}`;
         const upstream = await fetch(targetUrl, {
           method: "POST",
@@ -3622,6 +3625,21 @@ async function startGateway(): Promise<void> {
           followUpContributeApprove,
         } = await import("./services/contributeApproveFollowUp.js");
         const sourceAppId = readSourceAppIdFromApproveBody(parsed);
+        // Background Accept: nothing is merged yet. proposal.published pulls it.
+        if (parsed.publishState === "running") {
+          try {
+            const { getCloudSyncService } = await import("./services/cloudSync/cloudSyncSingleton.js");
+            const { getPaprUserId } = await import("./utils/paprUserId.js");
+            const { pollUntilPublished } = await import("./services/cloudSync/proposalEvents.js");
+            const paprDir = getCloudSyncService()?.getPaprDir();
+            const userId = getPaprUserId();
+            if (paprDir && userId) pollUntilPublished(paprDir, userId, req.params.requestId);
+          } catch {
+            /* the minute heartbeat still picks it up */
+          }
+          res.json({ ...parsed, sourceAppId });
+          return;
+        }
         const pullResult = await followUpContributeApprove(
           sourceAppId,
           readInstalledAppIdFromResolveBody(parsed),
