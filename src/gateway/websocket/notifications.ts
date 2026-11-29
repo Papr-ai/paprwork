@@ -8,6 +8,7 @@
  *   notifications:seen     → you looked at a thing
  *   notifications:resolve  → clear one notice by key (e.g. "Not now" on a request)
  *   notifications:app      → a mini-app's notification.show (source = that app, capped at Priority)
+ *   notifications:app-notify → papr.notify({ kind }): kind must be declared in the app's metadata.json
  *   notifications:update   → update downloaded (ready) or gone (anything else); a platform condition
  *   notifications:clicked  → you clicked its OS notification (events done, conditions seen)
  *   notifications:center / set-prefs / reset-prefs → Settings → Notifications
@@ -78,6 +79,25 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
           actions: [{ label: "Open", intent: "open" }],
         });
         sendResponse(ws, { id: message.id, success: true, data: { stored: !!n } });
+        return;
+      }
+      case "notifications:app-notify": {
+        if (typeof p.appId !== "string" || !p.appId || typeof p.title !== "string" || !p.title.trim()) throw new Error("appId and title required");
+        const { readAppKinds } = await import("../services/notifications/appNotify.js");
+        const { checkAppNotify } = await import("../../core/notifications/appKinds.js");
+        const check = checkAppNotify(await readAppKinds(p.appId), { kind: p.kind, level: p.level });
+        if (!check.ok) throw new Error(check.error);
+        const name = typeof p.appName === "string" && p.appName ? p.appName : "Mini-app";
+        const body = typeof p.body === "string" ? p.body.slice(0, 500) : undefined;
+        const key = typeof p.key === "string" && p.key ? p.key.slice(0, 200) : p.title;
+        const n = service.notify({
+          key: `app:${p.appId}:${check.kind.id}:${key}`, kind: check.kind.id, type: "event", level: check.level,
+          // Sent to you unless the app says it's not about you (then it stays inside the app).
+          forYou: p.forYou !== false, title: p.title.slice(0, 200), ...(body ? { body } : {}),
+          source: { type: "app", id: p.appId, name }, owner: { kind: "app", id: p.appId, name },
+          actions: [{ label: "Open", intent: "open" }],
+        });
+        sendResponse(ws, { id: message.id, success: true, data: { sent: !!n, kind: check.kind.id, level: check.level } });
         return;
       }
       case "notifications:update": {
