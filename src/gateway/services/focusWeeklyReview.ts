@@ -84,7 +84,13 @@ export function schedule(f: ReviewFile, now: number): { due: boolean; lastOn: st
   const slot = addDays(day(now), -((new Date(now).getDay() - f.day + 7) % 7));
   const gap = lastOn ? (Date.parse(`${slot}T12:00:00Z`) - Date.parse(`${lastOn}T12:00:00Z`)) / DAY : Infinity;
   const due = gap >= every - 1;
-  return { due, lastOn, nextOn: due ? slot : addDays(lastOn!, every) };
+  return { due, lastOn, nextOn: due ? slot : nextSlot(addDays(lastOn!, every - 1), f.day) };
+}
+
+/** The first review day on or after `ymd` (same rule as `due`, so the date shown is the day it comes up). */
+function nextSlot(ymd: string, weekday: number): string {
+  const wd = new Date(`${ymd}T12:00:00Z`).getUTCDay();
+  return addDays(ymd, (weekday - wd + 7) % 7);
 }
 
 /** A goal is measured only when a tracker has reported a real number for it. */
