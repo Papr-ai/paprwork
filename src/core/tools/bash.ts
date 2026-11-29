@@ -526,14 +526,15 @@ export function deviceHitsBlock(dev: DeviceGrepHits): string {
 async function searchPaprMemoryForCode(
   query: string,
   grepPath: string,
-): Promise<string | null> {
+): Promise<MemoryCodeSearch> {
+  const none: MemoryCodeSearch = { block: null, hits: [] };
   try {
     // Check if PAPR_API_KEY is available
     const { getApiKey } = await import("../../gateway/utils/keyResolver.js");
     const paprKey = await getApiKey('PAPR_API_KEY');
     
     if (!paprKey) {
-      return null; // No PAPR key, skip memory search
+      return none; // No PAPR key, skip memory search
     }
     
     // Import Papr client
@@ -596,9 +597,14 @@ async function searchPaprMemoryForCode(
     
     // Format results - response.data.memories
     if (!response?.data?.memories || response.data.memories.length === 0) {
-      return null;
+      return none;
     }
     
+    const hits = response.data.memories.map((m) => {
+      const md = m.customMetadata as Record<string, string> | undefined;
+      return { path: md?.file_path ?? "", score: typeof m.score === "number" ? m.score : 0 };
+    });
+
     let output = '=== Memory Search Results (Semantic) ===\n';
     output += `Found ${response.data.memories.length} relevant code files:\n\n`;
     
@@ -614,16 +620,16 @@ async function searchPaprMemoryForCode(
       output += `   Match: ${memory.content.substring(0, 200)}...\n\n`;
     }
     
-    return output;
+    return { block: output, hits };
     
   } catch (error) {
     // Papr returns HTTP 404 "No relevant items found" for zero hits — that's an empty result, not a failure.
     const err = error as { status?: number; message?: string };
     if (err?.status === 404 && /no relevant items/i.test(err.message ?? "")) {
-      return null;
+      return none;
     }
     console.warn('[Bash Tool] Memory search failed:', err?.message ?? error);
-    return null; // Fail gracefully
+    return none; // Fail gracefully
   }
 }
 
@@ -904,6 +910,8 @@ async function executeBashCommandInner(
     
     // Check if this is a grep command in PAPR folders
     const grepInfo = detectPaprGrepCommand(command);
+    // grep in documents/, workspace/ or repos/<name>/: on-device semantic hits only (no app/job pointers or memory).
+    const contextGrep = grepInfo ? null : detectPaprContextGrepCommand(command);
     let memoryPromise: Promise<MemoryCodeSearch> | null = null;
     let devicePromise: Promise<DeviceGrepHits> | null = null;
     
@@ -1087,9 +1095,10 @@ async function executeBashCommandInner(
     
     // If we started a memory search, wait for it now
     let memoryResults: string | null = null;
+    let memoryHits: Array<MemoryCodeSearch["hits"][number] & { lineStart?: number; lineEnd?: number }> = [];
     if (grepInfo && memoryPromise) {
       try {
-        memoryResults = await memoryPromise;
+        ({ block: memoryResults, hits: memoryHits } = await memoryPromise);
         if (memoryResults) {
           console.log(`[Bash Tool] Memory search returned ${memoryResults.split('\n').length} lines`);
         }
@@ -1204,7 +1213,7 @@ async function executeBashCommandInner(
       data: {
         stdout: sanitizedStdout,
         stderr: sanitizedStderr,
-        exitCode: 0,
+        exitCode: grepNoMatch ? 1 : 0,
         command: sanitizeError(command, apiKeys), // Sanitize command too
         duration,
         ...(sqliteWarnings.length > 0

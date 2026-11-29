@@ -1779,13 +1779,11 @@ export class AgentService {
       // turn end. Reset here so a previous turn's searches can never be
       // attributed to this turn's answer.
       resetSearchOutcomes(chatId);
-      const registryTools = runtime.tools
-        ? wrapToolsWithMemorySearchFirstGate(
-            await wrapToolsForCodeIndex(
-              this.toolRegistry.getToolsForMastra(options?.allowedToolIds),
-            ),
-          )
-        : {};
+      const registryTools = wrapToolsWithMemorySearchFirstGate(
+        await wrapToolsForCodeIndex(
+          this.toolRegistry.getToolsForMastra(options?.allowedToolIds),
+        ),
+      );
 
       // Which schemas ride in the request. Decided once, here, and never
       // revised mid-turn: the tool block sits in the cached prefix, so one

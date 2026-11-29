@@ -46,6 +46,8 @@ export interface RuntimeDeps {
   loadUpgrade?: ((root: string, base: Embedder) => Promise<Embedder>) | null;
   download?: (root: string) => Promise<void>;
   installed?: (root: string) => boolean;
+  /** Cloud tier: tokenizer for exact chunk boundaries (default: the model's tokenizer.json, downloaded alone). */
+  loadTokenCounter?: (root: string) => Promise<(s: string) => number>;
   tierOverride?: EmbedTier;
   canRun?: () => boolean;
   /** Papr Work folder: documents/, workspace/ and repos/<name>/ under it are indexed too. Omit to skip them. */
@@ -127,6 +129,14 @@ export class CodeEmbedRuntime {
     const dir = path.join(d.dataDir, "code-embed");
     fs.mkdirSync(dir, { recursive: true });
     this.store = CodeVectorStore.open(path.join(dir, "index.db"), CODE_EMBED_MODEL, CODE_EMBED_DIM);
+    if (d.scope) {
+      try {
+        this.store.bindScope(d.scope);
+      } catch (e) {
+        this.store.close();
+        throw e;
+      }
+    }
     let freeDisk: number | null = null;
     try {
       const s = fs.statfsSync(d.dataDir);
@@ -687,7 +697,8 @@ export async function deviceHitsForGrep(grepPath: string, query: string, budgetM
     if (!root) return none;
     const rt = await getCodeEmbedRuntime();
     if (!rt) return none;
-    const r = await rt.search(root, query, { limit: 10, budgetMs });
+    // 20: the formula ranks the first 10, Jev reranks up to 20 (codeJevRerank.ts).
+    const r = await rt.search(root, query, { limit: 20, budgetMs });
     return { tier: r.tier, backend: rt.backend, hits: r.hits };
   } catch {
     return none;
@@ -721,14 +732,24 @@ function defaultUpgrade(): ((root: string, base: Embedder) => Promise<Embedder>)
 }
 
 let shared: Promise<CodeEmbedRuntime | null> | null = null;
+/** Bumped on reset (workspace switch): a runtime still being created for the old workspace is discarded. */
+let generation = 0;
+
+/** "org:<id>|ns:<id>" of the active workspace, or null (signed out / legacy flat ~/Papr). */
+export async function activeCodeScope(): Promise<string | null> {
+  const { readActiveWorkspacePointer } = await import("../../utils/paprWorkspace.js");
+  const p = readActiveWorkspacePointer();
+  return p ? `org:${p.organizationId}|ns:${p.namespaceId}` : null;
+}
 
 /** Process-wide runtime, or null when disabled or the store cannot open. */
 export function getCodeEmbedRuntime(): Promise<CodeEmbedRuntime | null> {
   if (process.env.PAPR_CODE_EMBED === "0") return Promise.resolve(null);
   if (!shared) {
+    const gen = generation;
     shared = (async () => {
       try {
-        const [{ getPaprDataDir }, { getApiKey }] = await Promise.all([
+        const [{ getPaprDataDir, getPaprRoot }, { getApiKey }] = await Promise.all([
           import("../../utils/paprRoot.js"),
           import("../../../gateway/utils/keyResolver.js"),
         ]);
@@ -743,7 +764,26 @@ export function getCodeEmbedRuntime(): Promise<CodeEmbedRuntime | null> {
           const c = new Papr({ xAPIKey: k, ...(baseURL ? { baseURL } : {}) });
           return { post: (p, o) => c.post(p, { body: o.body, timeout: o.timeout }) };
         };
-        const rt = new CodeEmbedRuntime({ dataDir: process.env.PAPR_CODE_EMBED_DATA_DIR || getPaprDataDir(), cloud, cloudAvailable: !!key });
+        const scope = await activeCodeScope();
+        const { readActiveWorkspacePointer } = await import("../../utils/paprWorkspace.js");
+        const activeScopeSync = () => {
+          const p = readActiveWorkspacePointer();
+          return p ? `org:${p.organizationId}|ns:${p.namespaceId}` : null;
+        };
+        const { isCloudAgentGatewayMode } = await import("../../utils/paprRoot.js");
+        // Cloud agent (laptop off): no model in the container. Index the clone by sending text to memory, which embeds
+        // with the same model; search goes to memory too. PAPR_CODE_EMBED_TIER=cloud forces it on a desktop (tests).
+        const forceCloud = isCloudAgentGatewayMode() || process.env.PAPR_CODE_EMBED_TIER === "cloud";
+        const rt = new CodeEmbedRuntime({
+          dataDir: process.env.PAPR_CODE_EMBED_DATA_DIR || getPaprDataDir(), cloud, cloudAvailable: !!key, paprRoot: getPaprRoot(),
+          scope: scope ?? undefined, activeScope: activeScopeSync,
+          ...(forceCloud && key ? { tierOverride: "cloud" as const } : {}),
+        });
+        if (gen !== generation || activeScopeSync() !== scope) {
+          // Workspace switched while this was starting: never hand out the old workspace's index.
+          await rt.close();
+          return null;
+        }
         console.log(`[codeEmbed] tier=${rt.tier} (${rt.tierReasons.join("; ")})`);
         return rt;
       } catch (e) {
@@ -755,9 +795,55 @@ export function getCodeEmbedRuntime(): Promise<CodeEmbedRuntime | null> {
   return shared;
 }
 
-/** For tests. */
+/** Gateway startup: download the model (first run, existing users included) and warm it, off the critical path.
+ *  Skipped in tests and cloud-agent mode, when disabled, or when downloads are off and the model is missing. */
+export function startCodeEmbedInBackground(delayMs = 20_000): void {
+  if (process.env.PAPR_CODE_EMBED === "0" || process.env.VITEST) return;
+  const t = setTimeout(() => {
+    void getCodeEmbedRuntime()
+      .then(async (rt) => {
+        if (!rt) return;
+        rt.warm();
+        const { getPaprRoot } = await import("../../utils/paprRoot.js");
+        await watchContextDirs(rt, getPaprRoot());
+      })
+      .catch(() => undefined);
+  }, delayMs);
+  t.unref?.();
+}
+
+let contextWatcher: { close(): Promise<void> | void } | null = null;
+
+/** One recursive OS watch each on documents/ and repos/ (workspace/ already has the cloud-sync watcher, which calls
+ *  noteCodeEmbedFileChange). Feeds edits into the index; skipped dirs and dotfiles are ignored before any stat. */
+async function watchContextDirs(rt: CodeEmbedRuntime, paprRoot: string): Promise<void> {
+  if (contextWatcher || !contextEnabled()) return;
+  const dirs = ["documents", "repos"].map((d) => path.join(paprRoot, d)).filter((d) => fs.existsSync(d));
+  if (!dirs.length) return;
+  const { TreeWatcher } = await import("../../../gateway/services/TreeWatcher.js");
+  const w = new TreeWatcher({
+    roots: dirs,
+    recursive: true,
+    settleMs: 1000,
+    ignore: (abs) => abs.split(path.sep).some((seg) => SKIP_DIRS.has(seg) || seg === "versions" || (seg.startsWith(".") && seg.length > 1)),
+    onEvent: (e) => void rt.noteChange(e.path),
+    onError: () => undefined,
+  });
+  contextWatcher = w.rootCount > 0 ? w : null;
+}
+
+/** File watcher hook: cheap no-op unless the runtime is already up and the file is under an indexed root. */
+export function noteCodeEmbedFileChange(absPath: string): void {
+  if (!shared) return;
+  void shared.then((rt) => rt?.noteChange(absPath)).catch(() => undefined);
+}
+
+/** Close the runtime (shutdown, workspace switch: the next use opens the new workspace's index). Also used by tests. */
 export async function resetCodeEmbedRuntime(): Promise<void> {
+  generation++;
   const rt = await shared?.catch(() => null);
   shared = null;
+  await contextWatcher?.close();
+  contextWatcher = null;
   await rt?.close().catch(() => undefined);
 }
