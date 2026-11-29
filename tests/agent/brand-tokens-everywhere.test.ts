@@ -26,8 +26,9 @@ describe("brand tokens reach the Liquid Glass base", () => {
   });
 
   it("does not brand the dark-mode background/text (keeps dark mode readable)", () => {
-    const dark = baseCss.slice(baseCss.indexOf("prefers-color-scheme: dark"));
-    expect(dark.slice(0, 400)).not.toContain("--brand-");
+    const dark = baseCss.slice(baseCss.indexOf("prefers-color-scheme: dark")).slice(0, 600);
+    // Style presets may change surfaces in dark mode; colors must stay readable.
+    expect(dark).not.toMatch(/--(bg|text|muted):[^;]*--brand-/);
   });
 });
 

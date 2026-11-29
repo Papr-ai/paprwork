@@ -79,6 +79,7 @@ export function brandHasContent(brand: BrandTokens | null | undefined): boolean 
   const values = [
     brand.name,
     brand.voice,
+    brand.style,
     ...Object.values(brand.colors ?? {}),
     ...Object.values(brand.fonts ?? {}),
     ...Object.values(brand.logo ?? {}),

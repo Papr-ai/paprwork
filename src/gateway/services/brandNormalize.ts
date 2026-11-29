@@ -2,6 +2,7 @@
  * Normalize brand.json shapes (legacy agent output → canonical BrandTokens).
  */
 
+import { BRAND_STYLES, type BrandStyle } from "../../core/types/brand.js";
 import type {
   BrandColors,
   BrandFonts,
@@ -105,6 +106,8 @@ export function normalizeBrandTokens(raw: unknown): BrandTokens {
   }
 
   const voice = readStringField(raw, "voice");
+  const styleRaw = readStringField(raw, "style")?.toLowerCase();
+  const style = BRAND_STYLES.includes(styleRaw as BrandStyle) ? (styleRaw as BrandStyle) : undefined;
 
   let sources: BrandSource[] | undefined;
   if (Array.isArray(raw.sources)) {
@@ -125,6 +128,7 @@ export function normalizeBrandTokens(raw: unknown): BrandTokens {
   if (Object.keys(fonts).length > 0) result.fonts = fonts;
   if (Object.keys(logo).length > 0) result.logo = logo;
   if (voice) result.voice = voice;
+  if (style) result.style = style;
   if (sources && sources.length > 0) result.sources = sources;
 
   return result;
