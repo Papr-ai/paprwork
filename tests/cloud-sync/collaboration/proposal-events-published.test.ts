@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   mergedSourceAppIds,
   noticeForEvent,
-  pollProposalEvents,
+  noteSettledPublishes,
   pollUntilPublished,
   publishSettled,
   type ProposalEvent,
@@ -52,17 +52,11 @@ describe("proposal.published / publish_failed", () => {
     vi.useFakeTimers();
     try {
       let calls = 0;
-      const poll = async (dir: string, user: string) => {
+      const poll = async () => {
         calls += 1;
-        // Second read brings the outcome (runs the real poll so the settle is recorded).
-        const events = calls === 2 ? [ev()] : [];
-        return pollProposalEvents(dir, user, {
-          fetchEvents: async () => ({ events, cursor: "" }),
-          onRefresh: () => undefined,
-          onNotify: () => undefined,
-          onMerged: () => undefined,
-          recordMerges: async () => undefined,
-        });
+        // Second read brings the outcome. No disk I/O, so fake timers stay in step.
+        if (calls === 2) noteSettledPublishes([ev()]);
+        return 0;
       };
       pollUntilPublished("/tmp/papr-test-nonexistent", "u1", "cr-1", { everyMs: 10, poll });
       for (let i = 0; i < 6; i++) await vi.advanceTimersByTimeAsync(10);
