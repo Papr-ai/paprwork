@@ -2773,6 +2773,44 @@ async function startGateway(): Promise<void> {
       }
     });
 
+    // Brand changes Pen staged (update_brand) and suggestions from the nightly steward.
+    // Local only: the admin check happens on the server when the brand is saved.
+    const brandErr = (res: import("express").Response, err: unknown) => {
+      const msg = (err as Error).message;
+      res.status(/admins/.test(msg) ? 403 : /\(400\)|not a valid/.test(msg) ? 400 : /gone|no longer|Nothing to undo|Already/.test(msg) ? 409 : 502).json({ error: msg });
+    };
+    app.get("/api/brand/changes/:id", async (req, res) => {
+      if (!isLoopbackRequest(req)) { res.status(403).json({ error: "localhost only" }); return; }
+      const { getStagedBrandChange } = await import("./services/brandChanges.js");
+      const c = await getStagedBrandChange(req.params.id);
+      if (!c) { res.status(404).json({ error: "not found" }); return; }
+      res.json({ id: c.id, status: c.status, appliedAt: c.appliedAt ?? null });
+    });
+    app.post("/api/brand/changes/:id/:action", async (req, res) => {
+      if (!isLoopbackRequest(req)) { res.status(403).json({ error: "localhost only" }); return; }
+      try {
+        const svc = await import("./services/brandChanges.js");
+        if (req.params.action === "apply") res.json(await svc.applyStagedBrandChange(req.params.id));
+        else if (req.params.action === "undo") res.json(await svc.undoStagedBrandChange(req.params.id));
+        else res.status(404).json({ error: "unknown action" });
+      } catch (err) { brandErr(res, err); }
+    });
+    app.get("/api/brand/suggestions", async (req, res) => {
+      if (!isLoopbackRequest(req)) { res.status(403).json({ error: "localhost only" }); return; }
+      const svc = await import("./services/brandChanges.js");
+      const { readLocalBrand } = await import("./services/brandCloudSync.js");
+      res.json({ suggestions: await svc.listBrandSuggestions(await readLocalBrand()) });
+    });
+    app.post("/api/brand/suggestions/:id", async (req, res) => {
+      if (!isLoopbackRequest(req)) { res.status(403).json({ error: "localhost only" }); return; }
+      const action = (req.body as { action?: unknown })?.action;
+      if (action !== "apply" && action !== "dismiss") { res.status(400).json({ error: "action must be apply or dismiss" }); return; }
+      try {
+        const svc = await import("./services/brandChanges.js");
+        res.json(await svc.resolveBrandSuggestion(req.params.id, action));
+      } catch (err) { brandErr(res, err); }
+    });
+
     // Suggest a brand from a public website. Returns a suggestion only; nothing is saved.
     app.post("/api/brand/import", async (req, res) => {
       const url = (req.body as { url?: unknown })?.url;
