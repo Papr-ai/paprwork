@@ -3626,6 +3626,17 @@ async function startGateway(): Promise<void> {
       }
     });
 
+    // On-device earlier-context search (chats + documents): index size, embedded windows, last sync. Read-only.
+    app.get("/api/context-search/status", async (_req, res) => {
+      try {
+        const { getContextSearchRuntime } = await import("../core/tools/contextSearch/runtime.js");
+        const rt = await getContextSearchRuntime();
+        res.json(rt ? { enabled: true, ...rt.info() } : { enabled: false });
+      } catch (e) {
+        res.status(500).json({ enabled: false, error: (e as Error).message });
+      }
+    });
+
     // Resource governor: memory state, caps, leases and the agent-started processes being measured. Read-only.
     app.get("/api/system/resources", async (_req, res) => {
       try {
@@ -5269,6 +5280,12 @@ async function startGateway(): Promise<void> {
       } catch (error) {
         console.error("[Gateway] Failed to stop background worker:", error);
       }
+
+      try {
+        const { resetCodeEmbedRuntime } = await import("../core/tools/codeEmbed/runtime.js");
+        await (await import("../core/tools/contextSearch/runtime.js")).resetContextSearchRuntime();
+        await resetCodeEmbedRuntime();
+      } catch {}
 
       // Stop code indexing
       try {

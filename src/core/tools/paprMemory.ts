@@ -371,6 +371,28 @@ export interface SearchAgentMemoryToolResult {
    * grep rather than reading ranks that carry no new information.
    */
   _retrievalQuality?: string;
+  /**
+   * Earlier context found on this device (chats + Papr documents): keyword + papr-embed + Jev, whole messages.
+   * Context Bench: 83 of 94 at 5 results vs 39 for cloud memory search alone. Absent when it found nothing.
+   */
+  onDeviceContext?: import("./contextSearch/format.js").OnDeviceContext;
+}
+
+/** On-device earlier-context hits for search_agent_memory, run alongside the cloud search. null on any miss. */
+async function onDeviceContextFor(query: string, chatId?: string): Promise<import("./contextSearch/format.js").OnDeviceContext | null> {
+  try {
+    const [{ getContextSearchRuntime }, { toOnDeviceContext }] = await Promise.all([
+      import("./contextSearch/runtime.js"),
+      import("./contextSearch/format.js"),
+    ]);
+    const rt = await getContextSearchRuntime();
+    if (!rt) return null;
+    const work = rt.search(query, { k: 5, ...(chatId ? { chatId } : {}) }).then((r) => toOnDeviceContext(r));
+    const budget = new Promise<null>((r) => setTimeout(() => r(null), 4_000).unref?.());
+    return await Promise.race([work, budget]);
+  } catch {
+    return null;
+  }
 }
 
 function buildMemoryFeedbackReminder(
@@ -916,6 +938,7 @@ export const searchAgentMemoryTool = createTool({
     `For THIS chat: chatId "${CURRENT_CHAT_SCOPE}". For code: category='code' + projectId/projectType/language/fileName.`,
   inputSchema: searchMemorySchema,
   execute: async (args, executeCtx?: unknown) => {
+    let onDevicePromise: ReturnType<typeof onDeviceContextFor> | null = null;
     try {
       const client = await getPaprClient();
       const { toolCallIdFromExecuteContext, getAssistantMessageIdForTools } = await import("./context.js");
@@ -956,6 +979,11 @@ export const searchAgentMemoryTool = createTool({
       }
 
       const isCodeSearch = args.category === "code";
+      // Chats + documents on this device, alongside the cloud search (not for code: that has its own index).
+      onDevicePromise =
+        !isCodeSearch && !hasMetadataFilters && process.env.PAPR_CONTEXT_SEARCH_IN_MEMORY !== "0"
+          ? onDeviceContextFor(args.query!, conversationId)
+          : null;
 
       // Build metadata filters matching SDK's MemoryMetadata shape
       const searchMetadata: {
@@ -1047,6 +1075,8 @@ export const searchAgentMemoryTool = createTool({
         response,
         httpResponse.headers,
       );
+      const onDevice = onDevicePromise ? await onDevicePromise : null;
+      if (onDevice) formatted.onDeviceContext = onDevice;
       // Only auto-submit low-relevance feedback when the server genuinely returned
       // nothing. memoryCount is now recovered from the TOON envelope, so a parse
       // failure must NOT be mistaken for a zero-result search — that would train
@@ -1096,8 +1126,14 @@ export const searchAgentMemoryTool = createTool({
       }
       return formatted;
     } catch (error) {
-      if (isPaprNotFoundError(error)) {
-        return { success: true, data: { memories: [], nodes: [], message: "No relevant items found for this query." } };
+      // Cloud search failed (offline, signed out, server error): the on-device chats/docs still answer.
+      const onDevice = onDevicePromise ? await onDevicePromise.catch(() => null) : null;
+      if (isPaprNotFoundError(error) || onDevice) {
+        return {
+          success: true,
+          data: { memories: [], nodes: [], message: isPaprNotFoundError(error) ? "No relevant items found for this query." : `Cloud memory search failed (${(error as Error)?.message ?? error}); showing on-device results.` },
+          ...(onDevice ? { onDeviceContext: onDevice } : {}),
+        };
       }
       handlePaprToolError(error);
     }
