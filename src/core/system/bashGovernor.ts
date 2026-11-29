@@ -23,7 +23,7 @@ export async function admitBashCommand(command: string, owner: string | null, op
     a = await gov.acquire(command, who, { waitMs: opts.waitMs });
   } catch {
     // The governor must never block a command because it failed itself.
-    const cost = gov.classify(command);
+    const cost = gov.classify(command, who);
     return { ok: true, handle: { cost, onSpawn: () => undefined, done: () => undefined } };
   }
   if (!a.ok) return { ok: false, message: a.message, cost: a.cost };
