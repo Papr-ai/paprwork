@@ -164,3 +164,17 @@ export function mergePrefs(cur: NoticePrefs, patch: unknown): NoticePrefs {
   const previews = "previews" in r ? (PREVIEWS.includes(r.previews as Previews) ? (r.previews as Previews) : cur.previews) : cur.previews;
   return compactPrefs({ version: 2, sources, types, ...(pauseUntil ? { pauseUntil } : {}), ...(previews ? { previews } : {}) });
 }
+
+/** An app's shortcut over its kind chips. For me: only what waits on you; updates stay inside the app. */
+export type AppPreset = "all" | "forMe" | "off";
+export function appPreset(p: NoticePrefs, src: { id: string; types: { id: string; cat: "needs" | "done" }[] }): AppPreset | null {
+  if (!sourcePref(p, src.id).allow) return "off";
+  const on = (t: { id: string }) => typeOn(p, src.id, t.id);
+  if (src.types.every(on)) return "all";
+  const needs = src.types.filter((t) => t.cat === "needs"), done = src.types.filter((t) => t.cat === "done");
+  return needs.length && done.length && needs.every(on) && !done.some(on) ? "forMe" : null;
+}
+export function appPresetPatch(src: { id: string; types: { id: string; cat: "needs" | "done" }[] }, v: AppPreset) {
+  if (v === "off") return { sources: { [src.id]: { allow: false } } };
+  return { sources: { [src.id]: { allow: true } }, types: Object.fromEntries(src.types.map((t) => [typeKey(src.id, t.id), v === "all" || t.cat === "needs"])) };
+}

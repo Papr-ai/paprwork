@@ -73,3 +73,19 @@ export async function resolveAppItem(appId: string, key: string): Promise<{ reso
   } catch { /* offline or older server: your own copy is still cleared */ }
   return { resolved: local || teammates > 0, teammates };
 }
+
+/** Settings → Notifications: every app row carries its declared kinds (one chip each), and an installed
+ *  app that declares kinds is listed before it has sent anything (Android channels). */
+export async function withAppKinds<C extends { apps: { id: string; name: string }[] }>(center: C): Promise<C & { apps: { id: string; name: string; kinds: AppNoticeKind[] }[] }> {
+  const { localAppFor } = await import("../collab/mentions.js");
+  const kindsOf = async (appId: string) => {
+    const local = await localAppFor(appId).catch(() => null);
+    return local ? readAppKinds(local).catch(() => []) : [];
+  };
+  const listed = await Promise.all(center.apps.map(async (a) => ({ ...a, kinds: await kindsOf(a.id.replace(/^app:/, "")) })));
+  const seen = new Set(listed.map((a) => a.id));
+  const installed = await getAppService().listApps().catch(() => []);
+  const declared = (await Promise.all(installed.filter((a) => !seen.has(`app:${a.id}`)).map(async (a) => ({ id: `app:${a.id}`, name: a.title, kinds: await readAppKinds(a.id).catch(() => []) }))))
+    .filter((a) => a.kinds.length);
+  return { ...center, apps: [...listed, ...declared] };
+}

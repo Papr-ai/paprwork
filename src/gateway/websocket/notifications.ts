@@ -30,6 +30,12 @@ function ownerKind(v: unknown): NoticeOwnerKind | undefined {
   return typeof v === "string" && OWNER_KINDS.has(v as NoticeOwnerKind) ? (v as NoticeOwnerKind) : undefined;
 }
 
+/** Settings rows for apps carry each app's declared kinds (read from metadata.json). */
+async function withKinds<C extends { apps: { id: string; name: string }[] }>(c: C) {
+  const { withAppKinds } = await import("../services/notifications/appNotify.js");
+  return withAppKinds(c).catch(() => c);
+}
+
 export async function setupNotificationHandlers(ws: WebSocket, message: WSMessage): Promise<void> {
   try {
     const service = getNoticeService();
@@ -143,7 +149,7 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         return;
       }
       case "notifications:center":
-        sendResponse(ws, { id: message.id, success: true, data: service.center() });
+        sendResponse(ws, { id: message.id, success: true, data: await withKinds(service.center()) });
         return;
       case "notifications:stats": {
         const days = typeof p.days === "number" && p.days >= 1 && p.days <= 90 ? Math.floor(p.days) : 7;
@@ -151,10 +157,10 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         return;
       }
       case "notifications:set-prefs":
-        sendResponse(ws, { id: message.id, success: true, data: service.setPrefs(p.prefs) });
+        sendResponse(ws, { id: message.id, success: true, data: await withKinds(service.setPrefs(p.prefs)) });
         return;
       case "notifications:reset-prefs":
-        sendResponse(ws, { id: message.id, success: true, data: service.resetPrefs() });
+        sendResponse(ws, { id: message.id, success: true, data: await withKinds(service.resetPrefs()) });
         return;
       case "notifications:online": {
         // The window knows (navigator.onLine): one net.offline condition, cleared on reconnect.
