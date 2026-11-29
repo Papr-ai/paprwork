@@ -5,7 +5,7 @@
 import { mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const root = mkdtempSync(path.join(tmpdir(), "focus-review-"));
 vi.mock("../../src/core/utils/paprRoot.js", () => ({ getPaprWorkspaceDir: () => path.join(root, "workspace") }));
@@ -65,3 +65,22 @@ describe("settings + finish", () => {
     expect(f.history.at(-1)).toMatchObject({ on: "2026-11-30", kept: ["G8"], closed: ["G1"], selfReports: { G8: "yes" } });
   });
 });
+
+describe("review dates are local", () => {
+  const tz = process.env.TZ;
+  afterEach(() => { process.env.TZ = tz; });
+  it("US evening: a Friday review lands on Friday; one done today isn't due again until next Friday", () => {
+    process.env.TZ = "America/Los_Angeles";
+    const satEvening = Date.parse("2026-11-29T02:30:00Z"); // Sat Nov 28, 6:30pm PST
+    const fri = { ...base, day: 5 };
+    expect(w.schedule(fri, satEvening).nextOn).toBe("2026-11-27");
+    const done = { ...fri, history: [{ on: "2026-11-28", kept: [], closed: [], selfReports: {} }] };
+    expect(w.schedule(done, satEvening)).toMatchObject({ due: false, nextOn: "2026-12-05" });
+  });
+  it("far-east morning: a Monday review is due on local Monday", () => {
+    process.env.TZ = "Pacific/Auckland";
+    const monMorning = Date.parse("2026-11-29T20:00:00Z"); // Mon Nov 30, 9am NZDT
+    expect(w.schedule(base, monMorning)).toMatchObject({ due: true, nextOn: "2026-11-30" });
+  });
+});
+
