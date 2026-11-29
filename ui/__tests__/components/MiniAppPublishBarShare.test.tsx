@@ -2,7 +2,7 @@
  * Publish bar: Share is shown on drafts too (publishes first, then opens the
  * share sheet), and the URL row is gone (Refresh lives in the overflow).
  */
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("../../hooks/useAppCloudSyncStatus", () => ({
@@ -90,6 +90,9 @@ beforeEach(() => {
 });
 
 describe("MiniAppPublishBar — Job failing chip", () => {
+  // Old bar only; share bar v2 shows a failing job as the dot on Settings (ViewPill tests).
+  beforeEach(() => localStorage.setItem("papr.shareBarV2", "0"));
+  afterEach(() => localStorage.removeItem("papr.shareBarV2"));
   it("shows when a linked job failed and opens that job", () => {
     failingJob.current = { id: "job-9", name: "Search Scraper" };
     const open = vi.fn();
