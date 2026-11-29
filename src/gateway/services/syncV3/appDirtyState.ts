@@ -74,7 +74,12 @@ async function pathDiffersFromUpload(
   repoPath: string,
   uploadedOids: Readonly<Record<string, string>>,
 ): Promise<boolean> {
-  const fullPath = path.join(paprDir, "apps", appId, repoPath);
+  // A copy of a job or schema-owned migration file isn't what publish sends:
+  // compare the real one, or a stale copy left by a pull reads as unpublished.
+  const { ownedRealPathFor } = await import("./collectAppOpFiles.js");
+  const fullPath =
+    (await ownedRealPathFor(paprDir, appId, repoPath).catch(() => null)) ??
+    path.join(paprDir, "apps", appId, repoPath);
   const stat = await fs.stat(fullPath).catch(() => null);
   if (!stat?.isFile()) return repoPath in uploadedOids; // deleted after upload
   if (isTooLargeForGitSync(stat.size)) return false; // publish never sends it
