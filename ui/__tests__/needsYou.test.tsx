@@ -17,7 +17,7 @@ vi.mock("../src/lib/gateway", () => ({
   },
 }));
 vi.mock("../stores/noticeOs", () => ({ openNoticeOwner: vi.fn() }));
-vi.mock("../utils/deliverAppNoticeAction", () => ({ deliverAppNoticeAction: vi.fn() }));
+vi.mock("../utils/deliverAppNoticeAction", async (orig) => ({ ...(await orig<typeof import("../utils/deliverAppNoticeAction")>()), deliverAppNoticeAction: vi.fn() }));
 vi.mock("../lib/ensureSettingsTab", () => ({ ensureSettingsTab: vi.fn() }));
 
 import { useNoticeStore } from "../stores/noticeStore";
