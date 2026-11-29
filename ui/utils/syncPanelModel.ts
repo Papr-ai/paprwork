@@ -306,6 +306,19 @@ function dataRow(status: AppCloudSyncStatus, input: SyncPanelInput): PanelRow | 
       })),
     },
   ];
+  // A structure change held for publish: rows wait on purpose and Retry can't
+  // send them. Publishing migrates the web copy, then sends them.
+  const held = stuck.filter((db) => db.heldForPublish && db.heldForPublish.purpose !== "proposal");
+  if (held.length > 0 && !structure) {
+    return {
+      kind: "data",
+      title: "Data",
+      value: pending ? `${rows} wait for a structure change to publish` : "Structure change waiting to publish",
+      tone: "warn",
+      groups,
+      action: { id: "publish", label: input.pushing ? "Publishing…" : "Publish", disabled: input.pushing || input.pulling },
+    };
+  }
   if (structure) {
     return {
       kind: "data",

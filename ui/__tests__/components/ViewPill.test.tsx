@@ -23,6 +23,18 @@ describe("resolveViewPill", () => {
     expect(failing.live).toMatchObject({ label: "Publish failed", tone: "warn" });
   });
 
+  it("owner: Live is never 'Up to date' while something isn't on the web", () => {
+    const m = resolveViewPill({ ...base, copyBar: null, ownerChip: { label: "Unpublished changes", tone: "warn" } });
+    expect(m.live).toMatchObject({ label: "Not on web", tone: "warn", action: "owner_chip" });
+    expect(viewDot("live", m.live)).toBe("warn");
+    // Still wins over "Without edits" when the owner also has Preview edits.
+    const both = resolveViewPill({ ...base, copyBar: null, ownerHasUnpublished: true, ownerChip: { label: "Unpublished changes", tone: "warn" } });
+    expect(both.live.label).toBe("Not on web");
+    expect(both.preview.label).toBe("Not published yet");
+    // Clean owner stays Up to date.
+    expect(resolveViewPill({ ...base, copyBar: null }).live.label).toBe("Up to date");
+  });
+
   it("clean copy: Live up to date, Preview empty, opens in Live", () => {
     const m = resolveViewPill({ ...base, copyBar: chip("Same as the team's app", "ok") });
     expect(m.live).toMatchObject({ label: "Up to date", tone: "ok" });
