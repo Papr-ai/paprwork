@@ -16,6 +16,7 @@ const VALID_TABS: ReadonlySet<SettingsTab> = new Set([
   "connections",
   "profile",
   "team",
+  "brand",
   "billing",
   "permissions",
   "privacy",

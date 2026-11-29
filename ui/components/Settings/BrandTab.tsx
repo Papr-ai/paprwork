@@ -1,0 +1,188 @@
+/**
+ * Settings › Brand — the one workspace brand every app follows.
+ * Shared by the whole team (cloud record). Admins edit; everyone else sees it read-only.
+ * API: GET/PUT /api/brand/workspace (gateway → memory server).
+ */
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  EMPTY_BRAND_FORM,
+  FONT_CHOICES,
+  PAPR_DEFAULTS,
+  brandToForm,
+  formIsDirty,
+  formToBrand,
+  previewVars,
+  validateBrandForm,
+  type BrandFormValue,
+  type WorkspaceBrandResponse,
+} from "./brandForm";
+import "./BrandTab.css";
+
+const GATEWAY = "http://localhost:18789";
+
+type Status = { kind: "idle" | "saving" | "saved" | "error"; message?: string };
+
+export function BrandTab() {
+  const [loaded, setLoaded] = useState<WorkspaceBrandResponse | null>(null);
+  const [form, setForm] = useState<BrandFormValue>(EMPTY_BRAND_FORM);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: "idle" });
+
+  const load = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const res = await fetch(`${GATEWAY}/api/brand/workspace`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as WorkspaceBrandResponse;
+      setLoaded(data);
+      setForm(brandToForm(data.brand));
+    } catch (err) {
+      setLoadError((err as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const saved = useMemo(() => brandToForm(loaded?.brand ?? null), [loaded]);
+  const errors = validateBrandForm(form);
+  const hasErrors = Object.keys(errors).length > 0;
+  const dirty = formIsDirty(form, saved);
+  const canEdit = loaded?.canEdit === true;
+  const set = (key: keyof BrandFormValue) => (value: string) => {
+    setForm((f) => ({ ...f, [key]: value }));
+    setStatus({ kind: "idle" });
+  };
+
+  const save = async () => {
+    setStatus({ kind: "saving" });
+    try {
+      const res = await fetch(`${GATEWAY}/api/brand/workspace`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brand: formToBrand(form, loaded?.brand ?? null) }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string; brand?: Record<string, unknown> };
+      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      setLoaded((prev) => ({ ...(prev as WorkspaceBrandResponse), brand: body.brand ?? null, canEdit: true }));
+      setForm(brandToForm(body.brand ?? null));
+      setStatus({ kind: "saved", message: "Saved. Your team gets it within a few minutes." });
+    } catch (err) {
+      setStatus({ kind: "error", message: (err as Error).message });
+    }
+  };
+
+  if (loadError) {
+    return (
+      <div className="brand-tab">
+        <h2 className="brand-tab__title">Brand</h2>
+        <p className="brand-tab__error">Couldn't load the brand ({loadError}).</p>
+        <button type="button" className="brand-tab__button" onClick={() => void load()}>Try again</button>
+      </div>
+    );
+  }
+  if (!loaded) return <div className="brand-tab"><p className="brand-tab__muted">Loading…</p></div>;
+
+  const field = (key: keyof BrandFormValue, label: string, input: React.ReactNode) => (
+    <label className="brand-tab__field">
+      <span className="brand-tab__label">{label}</span>
+      {input}
+      {errors[key] ? <span className="brand-tab__field-error">{errors[key]}</span> : null}
+    </label>
+  );
+  const color = (key: "primary" | "accent" | "highlight", label: string) =>
+    field(key, label, (
+      <span className="brand-tab__color">
+        <input type="color" aria-label={`${label} picker`} disabled={!canEdit}
+          value={/^#[0-9a-f]{6}$/i.test(form[key]) ? form[key] : PAPR_DEFAULTS[key]}
+          onChange={(e) => set(key)(e.target.value)} />
+        <input type="text" className="brand-tab__input" placeholder={PAPR_DEFAULTS[key]} disabled={!canEdit}
+          value={form[key]} onChange={(e) => set(key)(e.target.value)} />
+      </span>
+    ));
+  const font = (key: "heading" | "body", label: string) =>
+    field(key, label, (
+      <select className="brand-tab__input" disabled={!canEdit} value={form[key]} onChange={(e) => set(key)(e.target.value)}>
+        {FONT_CHOICES.map((f) => <option key={f.label} value={f.value}>{f.label}</option>)}
+        {form[key] && !FONT_CHOICES.some((f) => f.value === form[key]) ? <option value={form[key]}>{form[key]}</option> : null}
+      </select>
+    ));
+
+  return (
+    <div className="brand-tab">
+      <header className="brand-tab__header">
+        <h2 className="brand-tab__title">Brand</h2>
+        <p className="brand-tab__muted">
+          One brand for the whole workspace. New apps and published apps use it automatically.
+          {canEdit ? "" : " Only workspace admins can change it."}
+          {loaded.source === "local" ? " Offline: showing the copy on this device." : ""}
+        </p>
+      </header>
+
+      <div className="brand-tab__layout">
+        <section className="brand-tab__form" aria-label="Brand settings">
+          {field("name", "Name", <input className="brand-tab__input" disabled={!canEdit} placeholder="Your company"
+            value={form.name} onChange={(e) => set("name")(e.target.value)} />)}
+          <div className="brand-tab__group">
+            {color("primary", "Primary")}
+            {color("accent", "Accent")}
+            {color("highlight", "Highlight")}
+          </div>
+          <div className="brand-tab__group">
+            {font("heading", "Headings")}
+            {font("body", "Body text")}
+          </div>
+          {field("logoLight", "Logo (light background)", <input className="brand-tab__input" disabled={!canEdit}
+            placeholder="https://… or brand/logo.svg" value={form.logoLight} onChange={(e) => set("logoLight")(e.target.value)} />)}
+          {field("logoDark", "Logo (dark background)", <input className="brand-tab__input" disabled={!canEdit}
+            placeholder="Optional" value={form.logoDark} onChange={(e) => set("logoDark")(e.target.value)} />)}
+          {field("voice", "Voice", <textarea className="brand-tab__input brand-tab__textarea" disabled={!canEdit} rows={2}
+            placeholder="One sentence, e.g. Plain, direct, a little warm." value={form.voice}
+            onChange={(e) => set("voice")(e.target.value)} />)}
+
+          {canEdit ? (
+            <div className="brand-tab__actions">
+              <button type="button" className="brand-tab__button brand-tab__button--primary"
+                disabled={!dirty || hasErrors || status.kind === "saving"} onClick={() => void save()}>
+                {status.kind === "saving" ? "Saving…" : "Save for workspace"}
+              </button>
+              {dirty ? <button type="button" className="brand-tab__button" onClick={() => setForm(saved)}>Discard</button> : null}
+              {status.message ? (
+                <span className={status.kind === "error" ? "brand-tab__error" : "brand-tab__muted"} role="status">{status.message}</span>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+
+        <BrandPreview form={form} />
+      </div>
+    </div>
+  );
+}
+
+function BrandPreview({ form }: { form: BrandFormValue }) {
+  const vars = previewVars(form) as React.CSSProperties;
+  return (
+    <aside className="brand-preview" style={vars} aria-label="Preview">
+      <span className="brand-tab__label">Preview</span>
+      {(["light", "dark"] as const).map((mode) => (
+        <div key={mode} className={`brand-preview__card brand-preview__card--${mode}`}>
+          {(mode === "light" ? form.logoLight : form.logoDark || form.logoLight) && /^https:|^data:image/.test(mode === "light" ? form.logoLight : form.logoDark || form.logoLight) ? (
+            <img className="brand-preview__logo" alt="" src={mode === "light" ? form.logoLight : form.logoDark || form.logoLight} />
+          ) : null}
+          <h3 className="brand-preview__heading">{form.name.trim() || "Weekly report"}</h3>
+          <p className="brand-preview__body">Revenue is up 12% on last week.</p>
+          <div className="brand-preview__bars" aria-hidden="true">
+            <span style={{ height: "40%" }} /><span style={{ height: "65%" }} /><span style={{ height: "52%" }} /><span style={{ height: "88%" }} />
+          </div>
+          <div className="brand-preview__row">
+            <button type="button" tabIndex={-1} className="brand-preview__btn">Open</button>
+            <span className="brand-preview__chip">New</span>
+          </div>
+        </div>
+      ))}
+    </aside>
+  );
+}
