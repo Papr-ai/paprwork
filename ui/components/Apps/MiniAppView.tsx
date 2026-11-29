@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useRef, useState, useCallback } from "react";
-import { appNotify, appPeople, noticeFromApp } from "../../stores/noticeOs";
+import { appNotify, appPeople, appResolve, noticeFromApp } from "../../stores/noticeOs";
 import { useApp } from "../../hooks/useApp";
 import { useCloudPublish } from "../../hooks/useCloudPublish";
 import { useGatewaySupervisorStatus } from "../../hooks/useGatewaySupervisorStatus";
@@ -869,6 +869,8 @@ export function MiniAppView({
               ? await appNotify(appId, appTitle, (Array.isArray(args) ? args[0] : args) ?? {})
               : method === "papr.people"
                 ? await appPeople()
+              : method === "papr.notify.resolve"
+                ? await appResolve(appId, Array.isArray(args) ? args[0] : args)
                 : await window.electronAPI.system.invoke(method, args);
         iframeRef.current?.contentWindow?.postMessage(
           { type: "papr-invoke-response", id, result },

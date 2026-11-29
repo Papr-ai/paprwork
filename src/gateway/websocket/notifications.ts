@@ -11,12 +11,14 @@
  *   notifications:app-notify → papr.notify({ kind, to? }): kind must be declared in the app's metadata.json;
  *                              with `to`, teammates get it through memory /v1/cloud/notices/send
  *   notifications:app-people → papr.people(): teammates an app can notify (org members, you included)
+ *   notifications:app-resolve → papr.notify.resolve(key): the app cleared an action item, for everyone
  *   notifications:update   → update downloaded (ready) or gone (anything else); a platform condition
  *   notifications:clicked  → you clicked its OS notification (events done, conditions seen)
  *   notifications:center / set-prefs / reset-prefs → Settings → Notifications
  *   notifications:stats    → how much reached you in the last N days (counts only)
  */
 import type { WebSocket } from "ws";
+import type { NotifyArgs } from "../services/notifications/appNotify.js";
 import type { WSMessage } from "./index.js";
 import { sendError, sendResponse } from "./index.js";
 import { getNoticeService } from "../services/notifications/NoticeService.js";
@@ -92,28 +94,26 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         const name = typeof p.appName === "string" && p.appName ? p.appName : "Mini-app";
         const body = typeof p.body === "string" ? p.body.slice(0, 500) : undefined;
         const key = typeof p.key === "string" && p.key ? p.key.slice(0, 200) : p.title;
+        const { appNotice } = await import("../services/notifications/appNotify.js");
         if (Array.isArray(p.to) && p.to.length) {
           const { sendToTeammates } = await import("../services/notifications/appNotify.js");
           const { canonicalAppId } = await import("../services/collab/mentions.js");
           // The publisher's id, so every teammate's install files it under the same app.
-          const appKey = await canonicalAppId(p.appId);
-          const out = await sendToTeammates(p.to, {
-            key: `app:${appKey}:${check.kind.id}:${key}`, kind: check.kind.id, type: "event", level: check.level,
-            title: p.title.slice(0, 200), ...(body ? { body } : {}),
-            source: { type: "app", id: appKey, name }, owner: { kind: "app", id: appKey, name },
-            actions: [{ label: "Open", intent: "open" }],
-          });
-          sendResponse(ws, { id: message.id, success: true, data: { sent: out.sent.length > 0, to: out.sent, kind: check.kind.id, level: check.level } });
+          const notice = appNotice(await canonicalAppId(p.appId), name, check, key, p as unknown as NotifyArgs, body);
+          const out = await sendToTeammates(p.to, notice as unknown as Record<string, unknown>);
+          sendResponse(ws, { id: message.id, success: true, data: { sent: out.sent.length > 0, to: out.sent, kind: check.kind.id, level: notice.level, needsAction: notice.type === "condition" } });
           return;
         }
-        const n = service.notify({
-          key: `app:${p.appId}:${check.kind.id}:${key}`, kind: check.kind.id, type: "event", level: check.level,
-          // Sent to you unless the app says it's not about you (then it stays inside the app).
-          forYou: p.forYou !== false, title: p.title.slice(0, 200), ...(body ? { body } : {}),
-          source: { type: "app", id: p.appId, name }, owner: { kind: "app", id: p.appId, name },
-          actions: [{ label: "Open", intent: "open" }],
-        });
+        // Sent to you unless the app says it's not about you (then it stays inside the app).
+        const n = service.notify({ ...appNotice(p.appId, name, check, key, p as unknown as NotifyArgs, body), forYou: p.forYou !== false });
         sendResponse(ws, { id: message.id, success: true, data: { sent: !!n, kind: check.kind.id, level: check.level } });
+        return;
+      }
+      case "notifications:app-resolve": {
+        // papr.notify.resolve(key): the app handled an action item. Done here and for every teammate it reached.
+        if (typeof p.appId !== "string" || typeof p.key !== "string" || !p.key) throw new Error("appId and key required");
+        const { resolveAppItem } = await import("../services/notifications/appNotify.js");
+        sendResponse(ws, { id: message.id, success: true, data: await resolveAppItem(p.appId, p.key.slice(0, 200)) });
         return;
       }
       case "notifications:app-people": {

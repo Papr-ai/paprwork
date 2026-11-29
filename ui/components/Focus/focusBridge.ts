@@ -4,13 +4,14 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Notice } from "../../../src/core/types/notices";
-import { hasFocusMode, isUrgent, laterUntil, muteEndLabel, noticeLabels, whenLabel } from "../../../src/core/notifications/needsYou";
+import { hasFocusMode, isAppAction, isUrgent, laterUntil, muteEndLabel, noticeLabels, whenLabel } from "../../../src/core/notifications/needsYou";
 import { sourceDef } from "../../../src/core/notifications/sources";
 import { dueLabel, promiseLabel } from "../../../src/core/collab/promised";
 import { gateway } from "../../src/lib/gateway";
 import { loadTeammates } from "../Chat/MentionMenu";
 import { findTeammate, type Teammate } from "../Chat/mentionText";
 import { openNoticeOwner } from "../../stores/noticeOs";
+import { appKeyOf, deliverAppNoticeAction } from "../../utils/deliverAppNoticeAction";
 import { ensureSettingsTab } from "../../lib/ensureSettingsTab";
 import { useTabStore } from "../../stores/tabStore";
 import { toFeedAsk, type FeedAsk } from "./page/asks";
@@ -35,6 +36,9 @@ function item(n: Notice, reason: string, card: Card | undefined, goal: string | 
     key: n.key, goal, urgent: isUrgent(n), title: card?.action?.title ?? n.title, body: card ? card.text : n.body ?? "",
     from: card?.fromName ?? n.owner.name, reason, action: (n.actions ?? []).find((a) => a.intent !== "open")?.label ?? n.actions?.[0]?.label ?? "Open",
     menu: { source: l.source, type: l.type, focus: hasFocusMode(l.sourceId), laterWhen: whenLabel(laterUntil()) },
+    /** papr.notify({ needsAction }): the app's buttons, then Done. Pressing one opens the app and tells it. */
+    app: isAppAction(n) ? { buttons: (n.actions ?? []).filter((a) => a.intent.startsWith("app:")).map((a) => ({ label: a.label, id: a.intent.slice(4) })),
+      when: n.due ? `due ${dueLabel(n.due)}` : "" } : null,
     mention: id ? { itemId: id, ready: !!card, took, draft: card?.suggestedReply ?? "",
       when: took && card?.promisedAt ? `you said ${promiseLabel(card.promisedAt)}` : card?.action?.due ? `due ${dueLabel(card.action.due)}` : "" } : null,
   };
@@ -123,6 +127,15 @@ export function useFocusFeed() {
           const t = tabs.find((x) => x.type === "chat" && x.entityId === a.chatId);
           switchToTab(t?.id ?? createTab("chat", a.chatId, "Chat"));
           return { ok: true };
+        }
+        case "app-action": {
+          // A button on an app's action item, or "done": open the app and hand it the press.
+          if (!n || n.owner.kind !== "app") break;
+          const action = String(a.action ?? "");
+          openNoticeOwner(n.owner, n.key);
+          deliverAppNoticeAction(n.owner.id, { key: appKeyOf(n.key, n.source.id, n.kind), kind: n.kind, action });
+          if (action === "done") await gateway.send("notifications:resolve", { key: n.key }).catch(() => null);
+          return { ok: true, toast: action === "done" ? { text: "Marked done" } : undefined };
         }
         case "later": if (!n) break; await putOff(n.key); return { ok: true, toast: { text: `Back ${whenLabel(laterUntil())}`, undo: { op: "unlater", args: { key: n.key } } } };
         case "unlater": await bringBack(String(a.key)); return { ok: true };

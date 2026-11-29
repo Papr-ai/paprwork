@@ -50,6 +50,8 @@ export interface NoticeInput {
   /** resolveGroup(x) clears every open notice with this group (e.g. "key:GITHUB_TOKEN"). */
   resolveGroup?: string;
   actions?: NoticeAction[];
+  /** An action item's due date (YYYY-MM-DD). Focus shows it and ranks by it. */
+  due?: string;
 }
 
 export interface Notice extends NoticeInput {
