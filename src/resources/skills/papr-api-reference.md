@@ -79,6 +79,24 @@ papr.jobs.subscribe({
 
 Route: `GET /api/jobs/events` (SSE) — see catalog entry `jobs-events-sse`.
 
+### Notifications — action items with buttons
+
+Declare the kind in `metadata.json` (`"notifications": { "kinds": [{ "id": "approval.needed", "label": "Something needs your approval", "level": "priority" }] }`), then:
+
+```javascript
+import { papr } from '/__papr__/papr-sdk.ts';
+
+// Ask (add to: [userId] from papr.people() to ask a teammate). key = your own id.
+await papr.notify({ kind: 'approval.needed', key: req.id, title: `Approve: ${req.what}`, needsAction: true,
+  actions: [{ label: 'Approve', id: 'approve' }, { label: 'Reject', id: 'reject' }] });
+
+// Register at startup: Papr opens the app, then hands it the press ('done' when they press Done).
+papr.onNotificationAction(async ({ key, action }) => {
+  await setState(key, action);
+  if (action !== 'done') await papr.notify.resolve(key); // clears it for everyone it was sent to
+});
+```
+
 ---
 
 ## Agent equivalents
