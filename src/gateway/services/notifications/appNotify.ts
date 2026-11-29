@@ -29,14 +29,3 @@ export async function sendToTeammates(to: unknown[], notice: Record<string, unkn
   }
   return JSON.parse(text) as { sent: string[] };
 }
-
-/** papr.notify({ to, action }): an action item. Sent as a mention (an ask), notified now, tied to the app. */
-export async function askTeammates(
-  to: unknown[], ask: { text: string; action: { title: string; due?: string | null }; context: { appId: string; appName: string } },
-): Promise<string[]> {
-  const ids = [...new Set(to.filter((u): u is string => typeof u === "string" && !!u.trim()))].slice(0, 20);
-  if (!ids.length) throw new Error("papr.notify `to` needs teammate user ids (see papr.people())");
-  const { sendMention } = await import("../collab/mentions.js");
-  const items = await sendMention({ toUserIds: ids, text: ask.text, action: ask.action, context: ask.context, notify: true });
-  return items.map((m) => m.toUserId);
-}

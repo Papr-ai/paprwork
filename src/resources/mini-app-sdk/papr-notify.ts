@@ -15,9 +15,6 @@
  * - forYou: false keeps it inside the app (no dot, no desktop notification).
  * - to: teammate user ids (from papr.people()). They get it on their own list, on every device, under
  *   their own settings; you don't. Same org only, up to 20 people, rate-limited.
- * - action: with `to`, makes it an action item instead of an FYI. It reaches them as an ask in Focus
- *   (Needs you: I'm on it / Can't / Later) and sits in your Waiting on until they answer.
- *     await papr.notify({ kind: 'task.assigned', to: [id], title: 'Review the Q4 plan', action: { due: '2026-12-05' } });
  * Papr decides the rest (dot, desktop notification, Do Not Disturb, the user's settings).
  */
 export interface PaprNotifyOptions {
@@ -29,11 +26,9 @@ export interface PaprNotifyOptions {
   forYou?: boolean;
   /** Teammate user ids (papr.people()). Omit to notify yourself. */
   to?: string[];
-  /** With `to`: an action item they answer (Focus ask), not an FYI. title defaults to the notification title. */
-  action?: { title?: string; due?: string };
 }
 export interface PaprPerson { userId: string; name: string; email: string; me: boolean }
-export interface PaprNotifyResult { sent: boolean; to?: string[]; kind?: string; level?: string; ask?: boolean; reason?: string }
+export interface PaprNotifyResult { sent: boolean; to?: string[]; kind?: string; level?: string; reason?: string }
 
 type Invoke = (method: string, ...args: unknown[]) => Promise<unknown>;
 

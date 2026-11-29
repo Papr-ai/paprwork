@@ -97,20 +97,6 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
           const { canonicalAppId } = await import("../services/collab/mentions.js");
           // The publisher's id, so every teammate's install files it under the same app.
           const appKey = await canonicalAppId(p.appId);
-          // An action item ({ action }) is an ask: it goes through mentions, so it lands in their Focus
-          // (Needs you, with I'm on it / Can't / Later) and in your Waiting on until they answer.
-          const action = p.action as { title?: unknown; due?: unknown } | undefined;
-          if (action && typeof action === "object") {
-            const { askTeammates } = await import("../services/notifications/appNotify.js");
-            const out = await askTeammates(p.to, {
-              text: body ? `${p.title.slice(0, 200)}\n\n${body}` : p.title.slice(0, 200),
-              action: { title: typeof action.title === "string" && action.title.trim() ? action.title.slice(0, 200) : p.title.slice(0, 200),
-                due: typeof action.due === "string" ? action.due.slice(0, 10) : null },
-              context: { appId: p.appId, appName: name },
-            });
-            sendResponse(ws, { id: message.id, success: true, data: { sent: out.length > 0, to: out, kind: check.kind.id, ask: true } });
-            return;
-          }
           const out = await sendToTeammates(p.to, {
             key: `app:${appKey}:${check.kind.id}:${key}`, kind: check.kind.id, type: "event", level: check.level,
             title: p.title.slice(0, 200), ...(body ? { body } : {}),
