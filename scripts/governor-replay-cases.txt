@@ -1,0 +1,38 @@
+# Command lines from the Nov 29 session (issue #1160). One case per block: first line = expected class
+# (light | heavy | not-heavy), following lines = the command, blank line ends the block.
+light
+cd ~/Developer/paprwork && grep -rn -E "process\.abort\(|SIGTRAP" src electron native scripts 2>/dev/null | grep -v node_modules | head -20
+
+light
+cd ~/Developer/paprwork && grep -n -E "spawn|fork" src/electron/supervisor-logic.cjs | head -30; ls src/electron | head -40
+
+light
+cd ~/.npm/_logs && for f in $(ls -tr *.log | tail -25); do printf "%s  " "$(stat -f '%Sm' $f)"; done
+
+light
+cd ~/Developer/paprwork && git log -1 --format='%h %s' && git log --oneline -8 | cat; curl -s -m 5 localhost:18789/api/context-search/status | head -c 400
+
+light
+sleep 50; sed 's/x//g' /tmp/ctxlive.log | grep -E "^embedded|^Q:" | cut -c1-300
+
+not-heavy
+cd ~/x && python3 - <<'EOF'
+s = s.replace('llama-server', 'ollama run x')
+import torch
+EOF
+grep -n x f
+
+not-heavy
+cd ~/x && grep -rln commandCost tests src | head; cat > /tmp/r.mts <<'EOF'
+const c = ['nohup ollama serve > o.log &'];
+EOF
+node_modules/.bin/tsx /tmp/r.mts
+
+heavy
+cd ~/x && PAPR_API_KEY=k node_modules/.bin/tsx scripts/curation-bench/rank.mts a b out.json --rerank jev
+
+heavy
+nohup ollama serve > /tmp/o.log 2>&1 &
+
+heavy
+cd ~/mem && ~/.venv/bin/python serving/embed_worker.py --device mps
