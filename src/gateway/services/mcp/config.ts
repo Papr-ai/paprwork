@@ -1,14 +1,14 @@
 /**
- * Config for the Claude-facing MCP endpoint mounted on the Cloud App Host.
+ * Config for the agent-facing MCP endpoint (Claude, ChatGPT, others) mounted on the Cloud App Host.
  *
  * The endpoint is an OAuth 2.1 protected resource (MCP auth spec, RFC 9728):
- * Claude discovers Auth0 from our protected-resource metadata, signs the user in,
+ * The agent discovers Auth0 from our protected-resource metadata, signs the user in,
  * and sends an Auth0 access token whose audience is this resource.
  */
 import { normalizeAuth0Domain } from "../../../core/utils/paprAuth0Pkce.js";
 
 export interface McpEndpointConfig {
-  /** Canonical resource URL Claude connects to, e.g. https://mcp.papr.ai/mcp. */
+  /** Canonical resource URL agents connect to, e.g. https://mcp.papr.ai/mcp. */
   resourceUrl: string;
   /** Auth0 issuer, e.g. https://papr.auth0.com/ (trailing slash, as Auth0 issues it). */
   issuer: string;

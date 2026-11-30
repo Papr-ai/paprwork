@@ -1,16 +1,17 @@
 /**
- * OAuth facade: lets Claude connect by URL alone without Auth0 creating a client per user.
+ * OAuth facade: lets any AI agent (Claude, ChatGPT, others) connect by URL alone without Auth0
+ * creating a client per user.
  *
- * Claude's "Register automatically" (RFC 7591 dynamic client registration) would create one
+ * An agent's automatic registration (RFC 7591 dynamic client registration) would create one
  * Auth0 application per connecting user. Auth0 caps applications per tenant, so that fails at
  * scale (and already fails: the tenant is at its cap). Instead this server is the
- * authorization server Claude discovers, and:
- *   - /oauth/register always answers with the ONE shared Auth0 client ("Claude (MCP connector)").
- *     Nothing is created. Claude is told it is a public client (no secret).
+ * authorization server the agent discovers, and:
+ *   - /oauth/register always answers with the ONE shared Auth0 client ("Papr MCP connector").
+ *     Nothing is created. The agent is told it is a public client (no secret).
  *   - authorization goes straight to Auth0's /authorize (Auth0 shows the Papr sign-in and
  *     enforces the client's callback allow-list).
  *   - /oauth/token proxies to Auth0's /oauth/token and adds the client secret server-side, so
- *     the secret never reaches Claude. PKCE still binds every code to the client that asked.
+ *     the secret never reaches the agent. PKCE still binds every code to the client that asked.
  * Access tokens are still Auth0 tokens for the MCP audience, verified exactly as before.
  *
  * Off unless PAPR_MCP_OAUTH_CLIENT_ID is set; then the protected-resource metadata points at
@@ -51,7 +52,12 @@ export function isAllowedRedirect(facade: OAuthFacadeConfig, uri: string): boole
   });
 }
 
-const DEFAULT_REDIRECTS = ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"];
+/** Callback URLs of the agents we support out of the box. Add more with PAPR_MCP_OAUTH_REDIRECT_URIS. */
+const DEFAULT_REDIRECTS = [
+  "https://claude.ai/api/mcp/auth_callback", // Claude
+  "https://claude.com/api/mcp/auth_callback", // Claude
+  "https://chatgpt.com/connector_platform_oauth_redirect", // ChatGPT
+];
 const SCOPES = ["openid", "profile", "email", "offline_access"];
 
 export function loadOAuthFacadeConfig(): OAuthFacadeConfig | undefined {
@@ -149,7 +155,7 @@ export function registerOAuthFacade(app: Express, cfg: McpEndpointConfig, facade
     res.status(201).json({
       client_id: facade.clientId,
       client_id_issued_at: 0,
-      client_name: typeof body.client_name === "string" ? body.client_name : "Claude",
+      client_name: typeof body.client_name === "string" ? body.client_name : "AI agent",
       redirect_uris: asked,
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
