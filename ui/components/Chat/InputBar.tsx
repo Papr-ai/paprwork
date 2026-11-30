@@ -611,7 +611,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                 </div>
               ) : null}
               {selectedArtifacts.length > 0 || contextLead ? (
-                <ContextPills artifacts={selectedArtifacts} onRemove={handleRemoveArtifact} lead={contextLead} />
+                <ContextPills artifacts={selectedArtifacts} onRemove={handleRemoveArtifact} lead={contextLead} chatId={chatId} />
               ) : null}
             </div>
           )}

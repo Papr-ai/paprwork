@@ -5,6 +5,9 @@
 
 import React from "react";
 import type { Artifact } from "../../stores/artifactsStore";
+import { DropGlyph } from "../Apps/HomeTiles";
+import { openBesideChat } from "../../utils/newChatGet";
+import "../Apps/AppsHome.css";
 import "./ContextPills.css";
 
 interface ContextPillsProps {
@@ -12,20 +15,29 @@ interface ContextPillsProps {
   onRemove: (id: string) => void;
   /** Extra pill shown first (the pending Get from the Apps menu). */
   lead?: React.ReactNode;
+  /** When set, app and document pills open beside this chat on click. */
+  chatId?: string;
 }
 
 export function ContextPills({
   artifacts,
   onRemove,
   lead,
+  chatId,
 }: ContextPillsProps) {
   return (
     <div className="context-pills">
       {lead}
       {artifacts.map((artifact) => (
         <div key={artifact.id} className="context-pill">
+          {(() => {
+            const openable = chatId && (artifact.type === "app" || artifact.type === "document");
+            const body = (
+              <>
           <span className="context-pill__icon">
-            {artifact.type === "file" ? (
+            {artifact.type === "app" ? (
+              <DropGlyph icon={artifact.icon} title={artifact.title} size={16} />
+            ) : artifact.type === "file" ? (
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
                 <path
                   d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6z"
@@ -90,8 +102,22 @@ export function ContextPills({
               </svg>
             )}
           </span>
-          {artifact.type === "app" ? <span className="context-pill__kind">App</span> : null}
           <span className="context-pill__title">{artifact.title}</span>
+              </>
+            );
+            return openable ? (
+              <button
+                type="button"
+                className="context-pill__open"
+                title={`Open ${artifact.title} on the right`}
+                onClick={() => openBesideChat(chatId, artifact.type as "app" | "document", artifact.id, artifact.title)}
+              >
+                {body}
+              </button>
+            ) : (
+              body
+            );
+          })()}
           <button
             className="context-pill__remove"
             onClick={() => onRemove(artifact.id)}

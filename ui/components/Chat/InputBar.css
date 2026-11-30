@@ -546,6 +546,7 @@
 }
 
 .input-bar__wrapper .model-selector-pill,
+.input-bar__wrapper .chat-apps__pill,
 .input-bar__wrapper .chat-memory-scope__trigger {
   padding: 4px 8px;
   border: 1px solid #edf0f4;
@@ -555,6 +556,8 @@
 }
 
 .input-bar__wrapper .model-selector-pill:hover,
+.input-bar__wrapper .chat-apps__pill:hover,
+.input-bar__wrapper .chat-apps__pill.is-on,
 .input-bar__wrapper .chat-memory-scope__trigger:hover {
   border-color: #d6deea;
   background: rgba(10, 16, 32, 0.03);
@@ -598,6 +601,7 @@
     box-shadow: 0 6px 22px rgba(0, 0, 0, 0.3);
   }
   .input-bar__wrapper .model-selector-pill,
+  .input-bar__wrapper .chat-apps__pill,
   .input-bar__wrapper .chat-memory-scope__trigger {
     border-color: #2a3240;
   }

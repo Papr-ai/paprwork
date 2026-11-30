@@ -214,6 +214,15 @@ describe("wiring", () => {
     expect(view).toContain("resultsHeading || bare ? null");
   });
 
+  it("context pills: app icon, no 'App ·' label, click opens beside the chat; Apps pill shaped like model", () => {
+    const pills = read("ui/components/Chat/ContextPills.tsx");
+    expect(pills).toContain("<DropGlyph icon={artifact.icon}");
+    expect(pills).not.toContain("context-pill__kind");
+    expect(pills).toContain("openBesideChat(chatId");
+    expect(read("ui/components/Chat/useNewChatGet.tsx")).not.toContain("context-pill__kind");
+    expect(read("ui/components/Chat/InputBar.css")).toContain(".input-bar__wrapper .chat-apps__pill,");
+  });
+
   it("the old 4-starter welcome is gone", () => {
     expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/WelcomeMessage.tsx"))).toBe(false);
   });

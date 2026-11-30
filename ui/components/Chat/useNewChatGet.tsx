@@ -1,8 +1,8 @@
 /**
  * Get from the new chat (paprwork#1179).
  *
- *   onGet(entry)       installed already -> open it beside this chat, App pill in the input
- *                      otherwise -> "App · {name}" pill in the input; send to install
+ *   onGet(entry)       installed already -> open it beside this chat, its pill in the input
+ *                      otherwise -> icon + name pill in the input; send to install
  *   wrapSend(send)     while a Get is pending, sending installs the app into this chat,
  *                      opens it on the right and sends Pen the setup message
  *   pill / error       the pending Get pill for the input (or "Installing…"), and why it failed
@@ -14,6 +14,7 @@ import { useCallback, useState, type RefObject } from "react";
 import { useArtifactsStore, type Artifact } from "../../stores/artifactsStore";
 import type { InputBarRef } from "./InputBar";
 import type { CommunityCatalogEntry } from "../../../src/core/types/communityCatalog";
+import { DropGlyph } from "../Apps/HomeTiles";
 import { installForChat, openAppBesideChat, usePendingGet } from "../../utils/newChatGet";
 
 type Send = (message: string, context?: Artifact[]) => void | Promise<void>;
@@ -76,11 +77,13 @@ export function useNewChatGet(
   }, [chatId]);
 
   const name = installing ?? pending?.name;
-  // The pending Get sits with the other context pills: "App · Pen Run", so the person
+  // The pending Get sits with the other context pills (icon + name), so the person
   // (and Pen, once sent) can see what's in this message.
   const pill = name ? (
     <div className="context-pill context-pill--get" data-testid="get-chip">
-      <span className="context-pill__kind">App</span>
+      <span className="context-pill__icon">
+        <DropGlyph icon={pending?.icon} title={name} size={16} />
+      </span>
       <span className="context-pill__title">{installing ? `Installing ${name}…` : name}</span>
       {!installing && (
         <button type="button" className="context-pill__remove" onClick={clear} aria-label="Don't install">
@@ -93,7 +96,7 @@ export function useNewChatGet(
   return { onGet, wrapSend, pill, error, installing: Boolean(installing) };
 }
 
-/** Put an installed app in the input as an "App · {name}" pill, so Pen gets it as context. */
+/** Put an installed app in the input as an icon + name pill, so Pen gets it as context. */
 export function addAppToContext(inputBarRef: RefObject<InputBarRef | null>, appId: string): void {
   const app = useArtifactsStore.getState().artifacts.find((a) => a.id === appId && a.type === "app");
   if (app) inputBarRef.current?.addContext(app);
