@@ -61,7 +61,7 @@ export const createDatabaseTool = createTool({
   description:
     "Create an independent SQLite database (registry entry + local file). " +
     "Schema: papr_db_create_migration({ dbId, name, sql }) — names, writes and applies the migration. Never write_file/bash into migrations/ (blocked; applied migrations are immutable). " +
-    "Every synced table MUST have a PRIMARY KEY (INTEGER or TEXT) — required for cloud sync and row versioning. " +
+    "Every synced table MUST have a PRIMARY KEY — required for cloud sync and row versioning. Use a natural TEXT key (e.g. 'repo#123') or a random one (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(12))))), never INTEGER/AUTOINCREMENT: every desktop counts its own ids, so synced copies hand out the same id twice. " +
     "Next: attach_database({ appId, dbId, alias }) so the mini-app can read/write via /api/db/* with sourceId. " +
     "Jobs that fill the DB: create_job({ writeDbIds: [dbId] }). " +
     "isolation: 'shared' (default) or 'per-user' (separate Turso DB per signed-in user). " +
