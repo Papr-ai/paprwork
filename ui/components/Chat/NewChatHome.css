@@ -78,7 +78,8 @@
 .nch-logos .svc-logo:first-child { margin-left: 0; }
 
 /* Your apps / Team / Discover: the Apps page lists, under the input. */
-.nch-bottom { flex: 1 0 auto; padding: 0 20px 28px; }
+/* Room under the input; Your apps / Team / Discover start near the bottom of the pane (tabs + card tops peek). */
+.nch-bottom { flex: 1 0 auto; padding: max(40px, calc(50vh - 280px)) 20px 28px; }
 .nch-discover.apps-view { width: min(1040px, 100%); height: auto; min-height: 0; margin: 36px auto 0; display: block; background: transparent; overflow: visible; }
 /* Tabs centred under the input; See all stays at the right edge. */
 .nch-discover__h { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin: 0 2px 16px; }
