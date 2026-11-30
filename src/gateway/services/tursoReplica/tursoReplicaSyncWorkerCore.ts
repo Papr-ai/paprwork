@@ -22,6 +22,14 @@ import {
 } from "../jobs/migrationAtomicApply.js";
 import type { TursoSyncWorkerMigrateResult } from "./tursoReplicaSyncWorkerProtocol.js";
 import type { TursoSyncWorkerOpTiming } from "./tursoReplicaSyncWorkerProtocol.js";
+import {
+  buildConflictPlan,
+  landedQuery,
+  makeConflictTransform,
+  readSchema,
+  type ConflictPlan,
+  type RewriteCandidate,
+} from "./replicaUniqueConflictTransform.js";
 
 type Db = Awaited<ReturnType<typeof connectTursoReplica>>;
 
@@ -31,6 +39,12 @@ interface Handle {
   db: Db;
   trace?: DatabaseConnectionTrace;
   idleTimer: NodeJS.Timeout | null;
+}
+
+/** Per-path state for the unique-conflict transform (survives handle reopen). */
+interface ConflictState {
+  plan: ConflictPlan;
+  rewritten: RewriteCandidate[];
 }
 
 export type WorkerLogger = (message: string) => void;
@@ -55,6 +69,7 @@ export class TursoSyncWorkerCore {
    */
   private readonly tokens = new Map<string, string>();
   private readonly scheduler = new TursoReplicaPathScheduler();
+  private readonly conflicts = new Map<string, ConflictState>();
 
   constructor(private readonly log: WorkerLogger = () => {}) {}
 
@@ -155,18 +170,24 @@ export class TursoSyncWorkerCore {
         case "exec":
           await db.exec(request.sql ?? "");
           return {};
-        case "migrate":
-          return await runMigrationTransaction(db, request);
-        case "pull":
-          return { pulled: Boolean(await db.pull()) };
-        case "push":
-          await db.push();
-          return { pulled: false };
-        case "pullPush": {
-          const pulled = Boolean(await db.pull());
-          await db.push();
-          return { pulled };
+        case "migrate": {
+          const migrated = await runMigrationTransaction(db, request);
+          await this.refreshConflictPlan(request.localPath, db);
+          return migrated;
         }
+        case "pull":
+          return await this.withConflictReport(request.localPath, db, async () => ({ pulled: Boolean(await db.pull()) }));
+        case "push":
+          return await this.withConflictReport(request.localPath, db, async () => {
+            await db.push();
+            return { pulled: false };
+          });
+        case "pullPush":
+          return await this.withConflictReport(request.localPath, db, async () => {
+            const pulled = Boolean(await db.pull());
+            await db.push();
+            return { pulled };
+          });
         case "stats": {
           const stats = await db.stats();
           const cdcOperations =
@@ -198,14 +219,17 @@ export class TursoSyncWorkerCore {
     const trace = databaseTracingEnabled() ? new DatabaseConnectionTrace(request.localPath, "turso-sync-worker", "turso") : undefined;
     const endOpen = trace?.begin("connect");
     const localPath = request.localPath;
+    const state = this.conflictState(localPath);
     const openPromise = connectTursoReplica({
       localPath: request.localPath,
       tursoUrl: request.tursoUrl,
       authToken: async () => this.tokens.get(localPath) ?? request.authToken,
       bootstrapIfEmpty: request.bootstrapIfEmpty,
       clientName: request.clientName,
-    }).then((db) => {
+      transform: makeConflictTransform(() => state.plan, (c) => state.rewritten.push(c)),
+    }).then(async (db) => {
       this.handles.set(request.localPath, { db, trace, idleTimer: null });
+      await this.refreshConflictPlan(localPath, db);
       endOpen?.();
       return db;
     }).catch(error => { endOpen?.(error); trace?.close(); throw error; });
@@ -215,6 +239,58 @@ export class TursoSyncWorkerCore {
     } finally {
       this.opening.delete(request.localPath);
     }
+  }
+
+  private conflictState(localPath: string): ConflictState {
+    let state = this.conflicts.get(localPath);
+    if (!state) {
+      state = { plan: new Map(), rewritten: [] };
+      this.conflicts.set(localPath, state);
+    }
+    return state;
+  }
+
+  /** Tables with a primary key plus another UNIQUE rule; their inserts replay as upsert-or-skip. */
+  private async refreshConflictPlan(localPath: string, db: Db): Promise<void> {
+    try {
+      const all = async (sql: string) => {
+        const rows = await (await db.prepare(sql)).all();
+        return (Array.isArray(rows) ? rows : []) as Record<string, unknown>[];
+      };
+      this.conflictState(localPath).plan = buildConflictPlan(await readSchema(all));
+    } catch (error) {
+      this.log(`conflict plan refresh failed for ${localPath}: ${String(error)}`);
+    }
+  }
+
+  /**
+   * Run a sync op, then report rewritten inserts that did not land: each one was a local row
+   * that clashed with a row another device added first (same UNIQUE values, different id).
+   */
+  private async withConflictReport<T extends object>(localPath: string, db: Db, op: () => Promise<T>): Promise<T & { skippedConflicts?: number }> {
+    const state = this.conflictState(localPath);
+    const result = await op();
+    const candidates = state.rewritten.splice(0);
+    let skipped = 0;
+    const seen = new Set<string>();
+    for (const candidate of candidates) {
+      const key = `${candidate.table}:${JSON.stringify(candidate.after)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const q = landedQuery(candidate);
+        const rows = await (await db.prepare(q.sql)).all(...q.values);
+        if (Array.isArray(rows) && rows.length > 0) continue;
+        skipped += 1;
+        this.log(
+          `skipped clashing local insert into ${candidate.table} (another device added the same unique values first): ` +
+            JSON.stringify(candidate.after).slice(0, 500),
+        );
+      } catch (error) {
+        this.log(`conflict check failed for ${candidate.table}: ${String(error)}`);
+      }
+    }
+    return skipped > 0 ? { ...result, skippedConflicts: skipped } : result;
   }
 
   private armIdleClose(localPath: string): void {

@@ -105,17 +105,16 @@ CREATE TABLE IF NOT EXISTS user_settings (
 
 -- Raw ingest (RSS job writes)
 CREATE TABLE IF NOT EXISTS blog_posts_raw (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  link TEXT PRIMARY KEY,  -- the post URL is the natural id (no separate UNIQUE rule)
   source_url TEXT,
   title TEXT,
-  link TEXT UNIQUE,
   fetched_at TEXT
 );
 
 -- Picks (picker + enricher)
 CREATE TABLE IF NOT EXISTS blog_picks (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  raw_id INTEGER,
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(12)))),
+  raw_link TEXT,  -- blog_posts_raw.link
   title TEXT,
   score REAL,
   status TEXT DEFAULT 'pending',  -- pending | enriched | drafted
@@ -126,8 +125,7 @@ CREATE TABLE IF NOT EXISTS blog_picks (
 
 -- Drafts (writer job)
 CREATE TABLE IF NOT EXISTS blog_drafts (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  pick_id INTEGER UNIQUE,
+  pick_id TEXT PRIMARY KEY,  -- one draft per pick: the pick is the id
   body TEXT,
   created_at TEXT
 );

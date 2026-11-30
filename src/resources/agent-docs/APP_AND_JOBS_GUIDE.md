@@ -139,7 +139,7 @@ write_file({
   path: "$PAPR_HOME/data/databases/billing/migrations/0001_init.sql",
   content: `
 CREATE TABLE invoices (
-  id INTEGER PRIMARY KEY,
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(12)))),
   amount REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'open'
 );`.trim(),
@@ -147,7 +147,13 @@ CREATE TABLE invoices (
 // Apply: run_job({ writeDbIds: [dbId] }) or app Publish changes / sync
 ```
 
-**Required:** Every synced table needs a **PRIMARY KEY** (`INTEGER PRIMARY KEY`, `TEXT PRIMARY KEY`, or composite PK). Without it, delta sync and row versioning are disabled.
+**Required:** Every synced table needs a **PRIMARY KEY** (`TEXT PRIMARY KEY` or a composite PK). Without it, delta sync and row versioning are disabled.
+
+**Synced IDs must be the same on every device, never counted locally.** Each desktop (and each job run on a different desktop) syncs its own copy, so a counting id (`INTEGER PRIMARY KEY` / `AUTOINCREMENT`) hands out the same number twice: one row silently overwrites the other. Pick one:
+- **Natural key** when the row has one: `id = 'paprwork#1178'`, or `'paprwork#1178:unverified_dev'` for "one flag per PR and type". Every device writes the same row, so copies merge. Write with `INSERT ... ON CONFLICT(id) DO UPDATE` or `INSERT OR IGNORE`.
+- **Random id** for everything else (log entries, sign-offs, notes): `id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(12))))`, or `crypto.randomUUID()` / `uuid.uuid4().hex` in code.
+- **Don't** add a separate `UNIQUE` rule to say "one per X" — make X the id instead. Two devices adding the same X under different ids can't be merged (sync sets the later one aside).
+- Sort by `created_at`, not by id.
 
 **Plan A (Turso Sync replica — rolling out):** When cloud sync is on, registry DB rows/schema authority moves to **Turso primary** via `@tursodatabase/sync` (`push()` / `pull()`). Agents apply migrations immediately — git Upload ships migration **files** for collaboration only; it does **not** execute schema on Turso.
 
@@ -2293,8 +2299,7 @@ Wait for confirmation before proceeding. See `API_KEY_TESTING_PROTOCOL.md` for t
 ```sql
 -- Define stable table names and keys before implementation
 CREATE TABLE funnel_runs (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  date TEXT NOT NULL,
+  date TEXT PRIMARY KEY,  -- one run per day: the date is the id
   prelogin_visitors INTEGER,
   logins INTEGER,
   conversion_rate REAL,
@@ -2638,7 +2643,7 @@ cur.execute("SELECT id FROM items WHERE status IN ('pending', 'processing') ORDE
 # Separate queue table tracks work items
 cur.execute("""
 CREATE TABLE IF NOT EXISTS work_queue (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(12)))),
   task_type TEXT,
   payload TEXT,
   status TEXT DEFAULT 'pending',
