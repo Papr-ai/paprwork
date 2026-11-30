@@ -96,11 +96,19 @@ const RULES: Array<{ kind: DesktopOnlyKind; pattern: RegExp }> = [
 /** The job talks to the Papr gateway at all (hard-coded or via the env var). */
 const USES_GATEWAY = /(?:localhost|127\.0\.0\.1):18789|PAPR_GATEWAY_URL/;
 /**
- * A gateway route the cloud loopback does not serve. Only checked in code that
- * uses the gateway, so an unrelated "/api/..." string (a third-party API) never counts.
+ * A callable Papr gateway route: a known family plus at least one more segment
+ * (literal or templated, e.g. `/api/db/${action}`, `/api/db/{endpoint}`). A
+ * third-party path ("/api/v2/conversations") or a bare family name used for string
+ * matching (`if "/api/db" in msg`) never counts.
  */
-const DESKTOP_ONLY_ROUTE =
-  /[\s"'`/]\/?api\/(?!db\/|llm\/complete\b|health\b)[a-z][\w-]*(?:\/[\w-]+)*/;
+const GATEWAY_ROUTE =
+  /\/api\/(?:apps?|cloud|db|workspace|files|mcp|focus|jobs|brand|sync|app-agent|nudge|entities|vault|debug|search|access|training|members|credentials|bash|telemetry|system|llm|integrations|generated-media|dev|desktop-handoff|databases|context-search|code-embed|cloud-preview)\/[\w${}'"+ -]*/g;
+/**
+ * Served by the cloud sandbox loopback (memory sandbox_local_gateway.py): every
+ * /api/db row route (including a templated action) and /api/llm/complete. Not
+ * served: /api/db/exec (DDL), /api/db/schema, /api/db/scoped-query.
+ */
+const CLOUD_SERVED = /^\/api\/(?:db\/(?!exec\b|schema\b|scoped-query\b)|llm\/complete\b)/;
 const COMMENT_LINE = /^\s*(?:#|\/\/|\*|\/\*|""")/;
 const JOB_REF = /Jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 const USES_BROWSER_HELPER =
@@ -111,12 +119,9 @@ function tripleQuotes(line: string): number {
   return (line.match(/"""|\'\'\'/g) ?? []).length;
 }
 
-function scanText(
-  text: string,
-  file: string,
-  hits: DesktopOnlyHit[],
-  usesGateway = USES_GATEWAY.test(text),
-): void {
+/** Code lines only (comments and Python docstrings dropped), keeping line numbers. */
+function codeLines(text: string, file: string): Array<[number, string]> {
+  const out: Array<[number, string]> = [];
   const lines = text.split("\n");
   const isPython = /\.py$/i.test(file);
   let inDocstring = false;
@@ -131,7 +136,26 @@ function scanText(
       }
     }
     if (COMMENT_LINE.test(line)) continue;
-    if (usesGateway && DESKTOP_ONLY_ROUTE.test(line) && /18789|GATEWAY|["'`]\/api\//.test(line)) {
+    out.push([i, line]);
+  }
+  return out;
+}
+
+function desktopOnlyRoute(line: string): string | undefined {
+  for (const m of line.matchAll(GATEWAY_ROUTE)) {
+    if (!CLOUD_SERVED.test(m[0])) return m[0];
+  }
+  return undefined;
+}
+
+function scanText(
+  lines: Array<[number, string]>,
+  file: string,
+  hits: DesktopOnlyHit[],
+  usesGateway: boolean,
+): void {
+  for (const [i, line] of lines) {
+    if (usesGateway && desktopOnlyRoute(line)) {
       hits.push({
         kind: "desktop-gateway",
         reason: DESKTOP_ONLY_REASON["desktop-gateway"],
@@ -140,6 +164,8 @@ function scanText(
         snippet: line.trim().slice(0, 140),
       });
     }
+    // atomic write-batch needs one transaction across statements; the cloud
+    // loopback forwards it to the proxy's atomic batch, so it is cloud-safe.
     for (const rule of RULES) {
       if (!rule.pattern.test(line)) continue;
       hits.push({
@@ -163,17 +189,21 @@ export function detectJobDesktopOnly(job: JobDesktopOnlyInput): DesktopOnlyHit[]
     hits.push({ kind: "ollama", reason: DESKTOP_ONLY_REASON.ollama, file: "job.json" });
   }
   const isAgent = job.type === "agent" || job.type === "subagent";
-  const own: Array<[string, string]> = [];
+  const own: Array<[string, Array<[number, string]>]> = [];
+  let ownCode = "";
   for (const [rel, content] of job.files) {
     const base = rel.split("/").pop() ?? rel;
     if (!CODE_FILE.test(rel) || HELPER_FILES.has(base) || SKIP_DIR.test(`/${rel}`)) continue;
-    own.push([rel, content]);
+    ownCode += `\n${content}`;
+    own.push([rel, codeLines(content, rel)]);
   }
-  const ownCode = own.map(([, c]) => c).join("\n");
-  // A base URL is often built in one file and used in another.
-  const usesGateway = USES_GATEWAY.test(ownCode) || USES_GATEWAY.test(job.command ?? "");
-  if (job.command && !isAgent) scanText(job.command, "command", hits, usesGateway);
-  for (const [rel, content] of own) scanText(content, rel, hits, usesGateway);
+  const command = job.command && !isAgent ? codeLines(job.command, "command") : [];
+  // A base URL is often built in one file and used in another; comments don't count.
+  const usesGateway = [command, ...own.map(([, l]) => l)].some((lines) =>
+    lines.some(([, line]) => USES_GATEWAY.test(line)),
+  );
+  if (command.length) scanText(command, "command", hits, usesGateway);
+  for (const [rel, lines] of own) scanText(lines, rel, hits, usesGateway);
   if (USES_BROWSER_HELPER.test(ownCode) && !hits.some((h) => h.kind === "chrome")) {
     hits.push({ kind: "chrome", reason: DESKTOP_ONLY_REASON.chrome, file: "papr_platform_browser.py" });
   }

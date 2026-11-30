@@ -93,6 +93,38 @@ describe("detectJobDesktopOnly", () => {
     ).toEqual([]);
   });
 
+  test("templated /api/db/{action} is cloud-safe; schema/exec routes are not", () => {
+    const run = (code: string) =>
+      kinds({ type: "python", command: "python3 a.py", files: files({ "a.py": `GATEWAY = os.environ.get("PAPR_GATEWAY_URL", "http://localhost:18789")\n${code}` }) });
+    expect(run('requests.post(f"{GATEWAY}/api/db/{endpoint}", json=b)')).toEqual([]);
+    expect(run("fetch(`${GW}/api/db/${action}`)")).toEqual([]);
+    expect(run('post("/api/db/write-batch", {"atomic": True})')).toEqual([]);
+    expect(run('post("/api/db/exec", {"sql": ddl})')).toEqual(["desktop-gateway"]);
+    expect(run('post("/api/db/schema", {})')).toEqual(["desktop-gateway"]);
+  });
+
+  test("gateway base defined in one file, desktop route used in another → flagged", () => {
+    expect(
+      kinds({
+        type: "python",
+        command: "python3 main.py",
+        files: files({
+          "gw.py": 'GATEWAY = "http://localhost:18789"',
+          "main.py": 'post(f"{GATEWAY}/api/focus/actions", body)',
+        }),
+      }),
+    ).toEqual(["desktop-gateway"]);
+  });
+
+  test("bare family names and third-party /api/ paths are not routes", () => {
+    const code = [
+      'GW = os.environ.get("PAPR_GATEWAY_URL", "http://localhost:18789")',
+      'if "/api/db" in msg: return "database"',
+      'requests.get("https://partner.example/api/v2/conversations")',
+    ].join("\n");
+    expect(kinds({ type: "python", command: "python3 a.py", files: files({ "a.py": code }) })).toEqual([]);
+  });
+
   test("comments are ignored", () => {
     expect(
       kinds({
