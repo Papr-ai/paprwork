@@ -14,14 +14,15 @@
    Doubled class so it beats the later .chat-container { background: transparent }. */
 .chat-container.chat-container--home {
   background:
-    radial-gradient(60% 45% at 50% 62%, rgba(140, 120, 255, 0.28), transparent 70%),
-    radial-gradient(70% 50% at 20% 85%, rgba(236, 110, 200, 0.22), transparent 70%),
-    radial-gradient(70% 50% at 85% 80%, rgba(80, 140, 255, 0.24), transparent 70%),
-    linear-gradient(180deg, #f8f9fc 0%, #eef1fb 35%, #f3eefb 100%);
+    /* Papr blues only: deep #0060e0, mid #00acfa, light #0bcdff. */
+    radial-gradient(60% 45% at 50% 62%, rgba(0, 172, 250, 0.26), transparent 70%),
+    radial-gradient(70% 50% at 20% 85%, rgba(11, 205, 255, 0.22), transparent 70%),
+    radial-gradient(70% 50% at 85% 80%, rgba(0, 96, 224, 0.20), transparent 70%),
+    linear-gradient(180deg, #f8fafd 0%, #eef5fd 35%, #e8f3fd 100%);
 }
 .chat-container--home > .input-bar .input-bar__wrapper {
   border-radius: 22px;
-  box-shadow: 0 18px 50px rgba(40, 40, 90, 0.16), 0 2px 6px rgba(20, 20, 50, 0.06);
+  box-shadow: 0 18px 50px rgba(0, 60, 140, 0.16), 0 2px 6px rgba(20, 20, 50, 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -33,9 +34,9 @@
   }
   .chat-container.chat-container--home {
     background:
-      radial-gradient(60% 45% at 50% 62%, rgba(110, 90, 230, 0.30), transparent 70%),
-      radial-gradient(70% 50% at 20% 85%, rgba(200, 80, 170, 0.20), transparent 70%),
-      radial-gradient(70% 50% at 85% 80%, rgba(60, 110, 230, 0.24), transparent 70%),
+      radial-gradient(60% 45% at 50% 62%, rgba(0, 172, 250, 0.22), transparent 70%),
+      radial-gradient(70% 50% at 20% 85%, rgba(11, 205, 255, 0.14), transparent 70%),
+      radial-gradient(70% 50% at 85% 80%, rgba(0, 96, 224, 0.26), transparent 70%),
       linear-gradient(180deg, #121318 0%, #15161f 100%);
   }
 }
@@ -105,7 +106,7 @@
   flex: 1; width: min(1180px, 100%); height: auto; min-height: 0; margin: 0 auto; display: block; overflow: visible;
   padding: 20px 24px 32px; border-radius: 28px 28px 0 0; background: var(--nch-panel);
   border: 1px solid var(--nch-line); border-bottom: none;
-  box-shadow: 0 -8px 30px rgba(30, 30, 70, 0.06);
+  box-shadow: 0 -8px 30px rgba(0, 60, 140, 0.06);
   backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
 }
 /* Tabs on the left, See all on the right. */
