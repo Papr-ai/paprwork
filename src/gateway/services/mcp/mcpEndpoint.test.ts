@@ -294,6 +294,16 @@ describe.each(ERAS)("%s-era client", (e) => {
   });
 
   describe("per-app tools", () => {
+    it("every tool has a title and a read-only/write label (directory review reads these)", async () => {
+      clearCatalogCache();
+      const client = await connect();
+      const { tools } = await client.listTools();
+      const missing = tools.filter((t) => !t.title || typeof t.annotations?.readOnlyHint !== "boolean").map((t) => t.name);
+      expect(missing).toEqual([]);
+      const writes = tools.filter((t) => t.annotations?.readOnlyHint === false && typeof t.annotations?.destructiveHint !== "boolean");
+      expect(writes.map((t) => t.name)).toEqual([]);
+    });
+
     it("lists one tool per published view, each pointing at its card", async () => {
       clearCatalogCache();
       const client = await connect();
