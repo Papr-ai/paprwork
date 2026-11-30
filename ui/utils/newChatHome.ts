@@ -29,10 +29,13 @@ export const SUGGESTED_TOOL_IDS = [
 
 export const QUIET_AT = 3;
 
+/** "Amir Kabbara" -> "Amir"; "amir.kabbara@x.com" -> "Amir"; "amir+1100@x.com" -> "Amir". */
 export function firstName(name: string | undefined | null): string {
-  const n = (name ?? "").trim();
-  if (!n || n.includes("@")) return "";
-  return n.split(/\s+/)[0] ?? "";
+  let n = (name ?? "").trim();
+  if (n.includes("@")) n = n.split("@")[0].replace(/[._-]+/g, " ");
+  const w = (n.trim().split(/\s+/)[0] ?? "").split("+")[0].replace(/\d+$/, "");
+  if (w.length < 2 || !/^\p{L}/u.test(w)) return "";
+  return w[0].toUpperCase() + w.slice(1);
 }
 
 export function greeting(name: string | undefined | null, isNewUser: boolean): string {
@@ -88,8 +91,10 @@ export function appUses(entry: Pick<CommunityCatalogEntry, "requirements">, max 
   if (!entry.requirements?.length) return [];
   const names: string[] = [];
   for (const spec of normalizeRequirements(entry.requirements)) {
-    if (spec.credentialScope === "owner" || spec.required === false) continue;
-    const label = (spec.service || spec.name || "").trim();
+    // Platform logins (LinkedIn, X…) are marked optional but are what the app runs on.
+    if (spec.credentialScope === "owner" || (spec.required === false && spec.category !== "auth")) continue;
+    const raw = (spec.service || spec.name || "").trim();
+    const label = raw && raw === raw.toLowerCase() ? raw[0].toUpperCase() + raw.slice(1) : raw;
     if (label && !names.some((n) => n.toLowerCase() === label.toLowerCase())) names.push(label);
   }
   return names.slice(0, max);

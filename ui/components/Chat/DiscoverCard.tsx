@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { ServiceLogo } from "../Settings/McpServiceRow";
 import { appUses, type HomeServer } from "../../utils/newChatHome";
+import { catalogCoverUrl } from "../../utils/catalogPreviewUrl";
+import { useColorScheme } from "../../utils/catalogScheme";
 import type { CommunityCatalogEntry } from "../../../src/core/types/communityCatalog";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -30,6 +32,8 @@ export function DiscoverCard({
   onGet: () => void;
 }) {
   const [coverOk, setCoverOk] = useState(true);
+  // Same cover as Community: dark/light set, fetched through the gateway as the signed-in user.
+  const cover = catalogCoverUrl(entry, useColorScheme());
   const uses = appUses(entry);
   const logos = uses
     .map((u) => servers.find((s) => norm(s.id) === norm(u) || norm(s.name) === norm(u)))
@@ -46,8 +50,8 @@ export function DiscoverCard({
       data-testid="discover-card"
     >
       <span className="nch-card__cov" style={{ ["--h" as string]: hue(entry.name) }}>
-        {entry.coverUrl && coverOk ? (
-          <img src={entry.coverUrl} alt="" loading="lazy" onError={() => setCoverOk(false)} />
+        {cover && coverOk ? (
+          <img src={cover} alt="" loading="lazy" onError={() => setCoverOk(false)} />
         ) : icon ? (
           <img className="nch-card__icon" src={icon} alt="" />
         ) : (

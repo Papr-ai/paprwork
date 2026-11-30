@@ -50,9 +50,14 @@ describe("greeting", () => {
   it("asks returning users what we're working on", () => {
     expect(greeting("Amir", false)).toBe("What are we working on, Amir?");
   });
-  it("leaves the name out when there isn't one (or it's an email)", () => {
+  it("uses a clean first name when the profile name is an email or handle", () => {
+    expect(greeting("amirkabbara+1100", false)).toBe("What are we working on, Amirkabbara?");
+    expect(greeting("amir.kabbara@gmail.com", true)).toBe("What should we build first, Amir?");
+  });
+  it("leaves the name out when there isn't a usable one", () => {
     expect(greeting("", true)).toBe("What should we build first?");
     expect(greeting("a@b.com", false)).toBe("What are we working on?");
+    expect(greeting("+14155550142", false)).toBe("What are we working on?");
   });
 });
 
@@ -113,11 +118,13 @@ describe("what an app uses", () => {
       { name: "SLACK_TOKEN", service: "Slack", category: "messaging", description: "", required: true, credentialScope: "user", clientAccess: "server" },
       { name: "OPENAI_API_KEY", service: "OpenAI", category: "ai", description: "", required: true, credentialScope: "owner", clientAccess: "server" },
       { name: "NOTION", service: "Notion", category: "other", description: "", required: false, credentialScope: "user", clientAccess: "server" },
+      { name: "LINKEDIN_LI_AT", service: "linkedin", category: "auth", description: "", required: false, credentialScope: "user", clientAccess: "server" },
+      { name: "LINKEDIN_JSESSIONID", service: "linkedin", category: "auth", description: "", required: false, credentialScope: "user", clientAccess: "server" },
     ],
   });
 
-  it("lists only what the installer connects (not the publisher's keys or optional ones)", () => {
-    expect(appUses(e)).toEqual(["HUBSPOT_TOKEN", "Slack"]);
+  it("lists only what the installer connects (not the publisher's keys or optional ones; logins count)", () => {
+    expect(appUses(e, 5)).toEqual(["HUBSPOT_TOKEN", "Slack", "Linkedin"]);
   });
 
   it("maps those to one-click tools for the pill", () => {
