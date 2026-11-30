@@ -9,7 +9,8 @@
   --nch-accent: var(--papr-blue-deep, #0060e0);
   /* Hero = pill + greeting + input, sized off the visible height so the input sits
      near the middle and only the top of the app lists peeks above the fold. */
-  --nch-peek: 170px;
+  --nch-hero: 50cqh;
+  --nch-peek: 150px;
   container-type: size;
   overflow-y: auto;
 }
@@ -34,8 +35,8 @@
   flex-direction: column;
   align-items: center;
   flex: none;
-  padding: 18px 20px 0;
-  min-height: max(180px, calc(44cqh - 40px));
+  padding: max(18px, 6cqh) 20px 0;
+  min-height: max(180px, calc(var(--nch-hero) - 40px));
   justify-content: space-between;
 }
 
@@ -79,7 +80,7 @@
 .nch-logos .svc-logo:first-child { margin-left: 0; }
 
 /* Your apps / Team / Discover: the Apps page lists, under the input. */
-.nch-bottom { flex: 1 0 auto; padding: max(28px, calc(56cqh - 72px - var(--nch-peek) - 18px)) 20px 28px; }
+.nch-bottom { flex: 1 0 auto; padding: max(28px, calc(100cqh - var(--nch-hero) - 72px - var(--nch-peek) - 18px)) 20px 28px; }
 .nch-discover.apps-view { width: min(1040px, 100%); height: auto; min-height: 0; margin: 0 auto; display: block; background: transparent; overflow: visible; }
 .nch-discover__h { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 14px; }
 .nch-discover__t { margin: 0; font-size: 15px; font-weight: 650; color: var(--nch-ink); }
@@ -103,7 +104,7 @@
 .nch-chip-row__err { margin: 0 0 8px; font-size: 12.5px; color: var(--error, #e84c60); }
 
 @media (max-width: 560px) {
-  .chat-container--home { --nch-peek: 96px; }
-  .nch-top { min-height: max(150px, calc(38cqh - 40px)); padding-top: 12px; }
+  .chat-container--home { --nch-hero: 42cqh; --nch-peek: 96px; }
+  .nch-top { min-height: max(150px, calc(var(--nch-hero) - 40px)); padding-top: 12px; }
   .nch-greeting { font-size: 23px; }
 }
