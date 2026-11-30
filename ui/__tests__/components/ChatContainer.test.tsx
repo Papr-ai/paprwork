@@ -59,6 +59,14 @@ vi.mock("../../stores/permissionStore", () => ({
   usePermissionStore: vi.fn(() => null),
 }));
 
+// The new chat screen loads tools + catalogs over HTTP; this file tests the chat
+// shell, so stub it (its own rules live in tests/chat/new-chat-home.test.ts).
+vi.mock("../../components/Chat/NewChatHome", () => ({
+  useNewChatHome: () => ({}),
+  NewChatHomeTop: () => <div data-testid="new-chat-home" />,
+  NewChatHomeBottom: () => null,
+}));
+
 const TEST_CHAT_ID = "test-chat-1";
 
 function initChatState(
@@ -146,13 +154,14 @@ describe("ChatContainer", () => {
   });
 
   describe("Empty State", () => {
-    it("should show welcome message when no messages", () => {
+    it("should show the new chat screen when no messages", async () => {
       initChatState([]);
       render(<ChatContainer chatId={TEST_CHAT_ID} />);
 
-      const messageList = screen.getByTestId("message-list");
-      expect(messageList).toBeDefined();
-      // Empty state renders WelcomeMessage, no message items
+      // The new chat screen appears once the (empty) history load settles.
+      expect(await screen.findByTestId("new-chat-home")).toBeDefined();
+      expect(screen.queryByTestId("message-list")).toBeNull();
+      // Empty state renders the new chat screen, no message items
       const items = screen.queryAllByTestId(/^message-item-/);
       expect(items.length).toBe(0);
     });

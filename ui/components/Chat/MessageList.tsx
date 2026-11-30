@@ -11,7 +11,6 @@ import React, {
   useState,
 } from "react";
 import { MessageItem } from "./MessageItem";
-import { WelcomeMessage } from "./WelcomeMessage";
 import { HistoryUnavailable } from "./HistoryUnavailable";
 import { resolveEmptyChatPaneReason } from "../../utils/emptyChatPaneReason";
 import { PermissionCard } from "./PermissionCard";
@@ -397,11 +396,8 @@ export const MessageList: React.FC<MessageListProps> = ({
           mistake — it says their conversation is gone when it is intact on
           disk — so the failure is reported rather than papered over.
         */}
-        {emptyPaneReason === "load-failed" ? (
-          <HistoryUnavailable onRetry={onRetryHistory} />
-        ) : (
-          <WelcomeMessage />
-        )}
+        {/* A brand-new chat never reaches here: ChatContainer shows the new chat screen instead. */}
+        {emptyPaneReason === "load-failed" ? <HistoryUnavailable onRetry={onRetryHistory} /> : null}
       </div>
     );
   }

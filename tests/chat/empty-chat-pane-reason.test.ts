@@ -98,8 +98,11 @@ describe("the pane chooses its words from that flag", () => {
     expect(source).toContain('emptyPaneReason === "load-failed"');
   });
 
-  it("keeps the welcome screen as the other branch", () => {
-    // The fix must not cost a new chat its starter prompts.
-    expect(source).toContain("<WelcomeMessage />");
+  it("hands a new chat to the new chat screen (paprwork#1179)", () => {
+    // The fix must not cost a new chat its greeting: ChatContainer shows the new
+    // chat screen for the same "new-chat" answer, so MessageList only reports failures.
+    const container = readCode("ui/components/Chat/ChatContainer.tsx");
+    expect(container).toMatch(/resolveEmptyChatPaneReason\([^)]*\) === "new-chat"/);
+    expect(container).toContain("<NewChatHomeTop");
   });
 });
