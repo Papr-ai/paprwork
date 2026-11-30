@@ -87,6 +87,9 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<VaultNameCheck | null>(null);
   const [asked, setAsked] = useState(false);
+  // Set once "Add" has written the key. The sheet stays open a moment for the cloud push, and the
+  // refreshed key list then contains the new key: it must not flag itself as "You already have".
+  const [added, setAdded] = useState(false);
   const targetOrgId = toOrgScopeInput(scope).organizationId ?? ctx.activeOrgId ?? undefined;
 
   // New key: check the name with the org's vault 300 ms after typing stops.
@@ -118,7 +121,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
     ownerName: ownerOf,
     sharedWithMeKeyId: keys.find((k) => k.vaultOrigin === "shared" && k.name.toUpperCase() === name.toUpperCase())?.id,
     myKeyNames: keys.map((k) => k.name),
-    myKeyIdWithName: isNew && name ? keys.find((k) => k.vaultOrigin !== "shared" && k.name.toUpperCase() === name.toUpperCase())?.id : undefined,
+    myKeyIdWithName: isNew && !added && name ? keys.find((k) => k.vaultOrigin !== "shared" && k.name.toUpperCase() === name.toUpperCase())?.id : undefined,
   });
   // Adding a key under a name you already use would silently replace its value: never allow that from "Add".
   const duplicateOwn = notice.kind === "yours";
@@ -182,6 +185,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
       };
       if (isNew) {
         if (!(await addKey({ ...fields, name, value } as CustomKeyInput))) return setStatus("Couldn't save. Try again.");
+        setAdded(true);
       } else {
         const moved =
           keyItem.orgScope !== scopeInput.orgScope ||
