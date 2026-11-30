@@ -48,8 +48,9 @@ export function useNewChatGet(
         if (!entry) return send(message, context);
         setError(null);
         setInstalling(entry.name);
+        let out: Awaited<ReturnType<typeof installForChat>>;
         try {
-          const out = await installForChat(entry, message);
+          out = await installForChat(entry, message);
           if (out.kind === "user") {
             setError(out.error);
             throw new Error(out.error);
@@ -59,10 +60,12 @@ export function useNewChatGet(
             openAppBesideChat(chatId, out.appId, out.title);
             onInstalled?.();
           }
-          await send(out.message, context);
         } finally {
           setInstalling(null);
         }
+        // The install is over (done, or handed to Pen to fix): drop the chip first, so it
+        // doesn't say "Installing…" for the whole of Pen's reply.
+        await send(out.message, context);
       },
     [chatId, onInstalled],
   );
