@@ -212,6 +212,12 @@ export class TursoReplicaSyncWorkerClient {
   /** Per-op timing lines from the worker (`op=… queueMs=… execMs=…`), newest last. */
   private readonly timingRing: string[] = [];
   private shuttingDown = false;
+  /**
+   * Set once this client is shut down for good (shutdownTursoReplicaSyncWorker). Its
+   * requests then go to the current client instead of spawning a worker of their own,
+   * which nothing would track or close and which kept its replicas locked.
+   */
+  private retired = false;
   private readonly pending = new Map<string, PendingRequest>();
   /**
    * Set when *we* SIGKILL the worker because one request timed out. The child's exit then
@@ -362,6 +368,9 @@ export class TursoReplicaSyncWorkerClient {
    * never dies here.
    */
   async send(options: SendOptions): Promise<TursoSyncWorkerResult> {
+    if (this.retired) {
+      return getTursoReplicaSyncWorkerClient().send(options);
+    }
     this.assertNotCrashLooping(options);
     try {
       const result = await this.sendOnce(options);
@@ -684,6 +693,11 @@ export class TursoReplicaSyncWorkerClient {
     });
   }
 
+  /** Stop accepting work: later requests go to the current client (see `retired`). */
+  retire(): void {
+    this.retired = true;
+  }
+
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     const child = this.child;
@@ -990,18 +1004,34 @@ function extractPanicSignature(stderr: string): string {
   return line.trim().slice(0, 200);
 }
 
+let workerCommandOverride: (() => TursoSyncWorkerCommand) | null = null;
+
+/** Test hook: the command the shared client spawns. `null` restores the real worker. */
+export function setTursoReplicaSyncWorkerCommandForTests(
+  resolve: (() => TursoSyncWorkerCommand) | null,
+): void {
+  workerCommandOverride = resolve;
+}
+
 export function getTursoReplicaSyncWorkerClient(): TursoReplicaSyncWorkerClient {
   if (!clientInstance) {
-    clientInstance = new TursoReplicaSyncWorkerClient();
+    clientInstance = new TursoReplicaSyncWorkerClient(workerCommandOverride ?? defaultWorkerCommand);
     clientInstance.onCrash(reportWorkerCrash);
   }
   return clientInstance;
 }
 
 export async function shutdownTursoReplicaSyncWorker(): Promise<void> {
-  if (!clientInstance) {
+  const retiring = clientInstance;
+  if (!retiring) {
     return;
   }
-  await clientInstance.shutdown();
+  // Drop the singleton *before* waiting for the old process to exit. While we wait (up to
+  // the SIGTERM grace), other databases keep sending requests; they used to land on the
+  // retiring instance, spawn a second worker on it, and lose it when we nulled the
+  // singleton afterwards. That orphan held its replica's file lock for the rest of the
+  // session ("File is locked by another process" on every write).
   clientInstance = null;
+  retiring.retire();
+  await retiring.shutdown();
 }
