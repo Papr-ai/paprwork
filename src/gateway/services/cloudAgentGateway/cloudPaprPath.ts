@@ -47,6 +47,14 @@ export function rewritePaprPathForCloudRun(
     return path.join(path.normalize(paprHome), rel);
   }
 
+  // Any Papr home, not just ~/Papr (e.g. ~/Papr-dev3, a custom PAPR_HOME):
+  // anchor on the orgs/{org}/namespaces/{ns}/ layout instead.
+  const nsMatch = normalized.match(/[/\\](orgs[/\\][^/\\]+[/\\]namespaces[/\\][^/\\]+[/\\].+)$/);
+  if (nsMatch && path.isAbsolute(normalized)) {
+    const rel = stripNamespacePrefixWhenPaprHomeIsNamespace(nsMatch[1], paprHome);
+    return path.join(path.normalize(paprHome), rel);
+  }
+
   if (
     normalized.startsWith(`data${path.sep}`) ||
     normalized.startsWith(`Jobs${path.sep}`) ||
