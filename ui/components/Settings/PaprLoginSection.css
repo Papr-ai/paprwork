@@ -1280,3 +1280,9 @@ select.papr-team__seat {
 .profile-phone__move { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
 .profile-phone__move span { flex: 1; }
 .profile-phone__note { color: var(--success-color, #34c759); }
+.profile-email__note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+.profile-email__pick { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.profile-email__choice { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-color, rgba(127,127,127,.25)); background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
+.profile-email__choice:hover:not(:disabled) { border-color: var(--accent-color, #0a84ff); }
+.profile-email__choice span { color: var(--text-secondary); }
+.profile-email__choice em { grid-column: 1 / -1; font-style: normal; color: var(--text-secondary); }
