@@ -1,5 +1,6 @@
 /**
- * Data for the new chat screen (paprwork#1179): one-click tools and Community apps.
+ * Data for the new chat screen (paprwork#1179): which tools are connected (for the pill),
+ * the Community catalog (for tool suggestions), and your apps.
  *
  * Both load quietly. If either fails (offline, signed out) its part of the screen
  * hides and the input keeps working.
@@ -12,6 +13,7 @@ import { readCommunityCatalogCache, writeCommunityCatalogCache } from "../utils/
 import { fetchCloudLineageIndex } from "../utils/cloudCatalogInstall";
 import { resolveLocalAppIdForCatalogEntry, type CloudLineageIndex } from "../utils/communityAppLocalOpen";
 import { useArtifacts } from "./useArtifacts";
+import type { Artifact } from "../stores/artifactsStore";
 import type { CommunityCatalog, CommunityCatalogEntry } from "../../src/core/types/communityCatalog";
 import type { HomeServer } from "../utils/newChatHome";
 
@@ -19,8 +21,6 @@ const POLL_MS = 2_000;
 
 export function useHomeServers() {
   const [servers, setServers] = useState<HomeServer[] | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -44,27 +44,7 @@ export function useHomeServers() {
     return () => window.clearInterval(t);
   }, [pending, load]);
 
-  const connect = useCallback(
-    async (id: string) => {
-      setBusy(id);
-      setError(null);
-      try {
-        const res = await fetch(`${getGatewayHttpBase()}/api/mcp/servers/${encodeURIComponent(id)}/connect`, { method: "POST" });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as { error?: string };
-          throw new Error(body.error || "Couldn't start sign-in. Try again.");
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Couldn't start sign-in. Try again.");
-      } finally {
-        setBusy(null);
-        void load();
-      }
-    },
-    [load],
-  );
-
-  return { servers, busy, error, connect, reload: load };
+  return { servers, reload: load };
 }
 
 export function useHomeCatalog() {
@@ -117,4 +97,17 @@ export function useInstalledLookup() {
   }, [loadArtifacts]);
 
   return { localAppId, refresh, appCount: ids.size };
+}
+
+/** Most recently opened apps on this computer (Your apps tab). */
+export function useRecentApps(limit: number): Artifact[] {
+  const { artifacts } = useArtifacts("apps");
+  return useMemo(
+    () =>
+      artifacts
+        .filter((a) => a.type === "app" && (a.status ?? "active") !== "archived")
+        .sort((a, b) => String(b.lastOpenedAt ?? b.updatedAt ?? "").localeCompare(String(a.lastOpenedAt ?? a.updatedAt ?? "")))
+        .slice(0, limit),
+    [artifacts, limit],
+  );
 }

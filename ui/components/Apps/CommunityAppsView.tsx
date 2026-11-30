@@ -113,6 +113,12 @@ export interface CommunityAppsViewProps {
    * Lets Team / Community cards share the same menu as library cards.
    */
   libraryMenuFor?: (appId: string) => HomeMenuItem[];
+  /**
+   * New chat screen (paprwork#1179): Get / Open on a card hand off to the chat that shows
+   * the list (install into that chat, open the app beside it) instead of a new chat.
+   */
+  onGetInChat?: (entry: CommunityCatalogEntry) => void;
+  onOpenInChat?: (appId: string, title: string) => void;
 }
 
 function defaultLoadingLabel(scope: CommunityCatalogScope): string {
@@ -247,6 +253,8 @@ export function CommunityAppsView({
   loadingLabel,
   resultsHeading,
   libraryMenuFor,
+  onGetInChat,
+  onOpenInChat,
 }: CommunityAppsViewProps) {
   const [catalog, setCatalog] = useState<CommunityCatalog | null>(null);
   const [loading, setLoading] = useState(true);
@@ -617,6 +625,10 @@ export function CommunityAppsView({
   };
 
   const startCloudInstall = (entry: CommunityCatalogEntry) => {
+    if (onGetInChat && entry.source === "cloud") {
+      onGetInChat(entry);
+      return;
+    }
     if (!entry.codeInstallable) {
       void installCloudApp(entry);
       return;
@@ -634,10 +646,14 @@ export function CommunityAppsView({
 
   const openLocalApp = useCallback(
     (appId: string, title: string) => {
+      if (onOpenInChat) {
+        onOpenInChat(appId, title);
+        return;
+      }
       const tabId = createTab("app", appId, title);
       switchToTab(tabId);
     },
-    [createTab, switchToTab],
+    [createTab, switchToTab, onOpenInChat],
   );
 
   const openCloudPreview = useCallback(

@@ -164,6 +164,21 @@ describe("wiring", () => {
     expect(get).toContain("createArtifactFromChat(chatTabId, appTabId");
   });
 
+  it("reuses the Apps page lists and the Connections screen instead of copies", () => {
+    const home = read("ui/components/Chat/NewChatHome.tsx");
+    expect(home).toContain("<CommunityAppsView");
+    expect(home).toContain("onGetInChat={getInChat}");
+    expect(home).toContain('tab: "connections"');
+    expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/ConnectToolsSheet.tsx"))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/DiscoverCard.tsx"))).toBe(false);
+  });
+
+  it("Community cards hand Get / Open to the chat when asked", () => {
+    const view = read("ui/components/Apps/CommunityAppsView.tsx");
+    expect(view).toMatch(/if \(onGetInChat && entry\.source === "cloud"\)/);
+    expect(view).toMatch(/if \(onOpenInChat\)/);
+  });
+
   it("the old 4-starter welcome is gone", () => {
     expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/WelcomeMessage.tsx"))).toBe(false);
   });
