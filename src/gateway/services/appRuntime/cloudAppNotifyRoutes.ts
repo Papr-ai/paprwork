@@ -21,18 +21,32 @@ type Row = Record<string, unknown>;
 export class NotifyHttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 
 /** Who is asking and for which app; null when the visitor can't read the app. */
-export interface NotifyCaller { token: string; userId?: string; appId: string; appName: string; metadata: string | null; namespaceId: string }
+export interface NotifyCaller {
+  token: string; userId?: string; appId: string; appName: string; metadata: string | null; namespaceId: string;
+  /** The app's workspace key. With it the notice lands in the app's org (where the visitor's Papr Work
+   *  for that workspace pulls it), acting as the visitor. Without it: the session's default org. */
+  apiKey?: string;
+}
 export interface NotifyDeps {
   caller(req: Request): Promise<NotifyCaller | "signed-out" | null>;
   people(caller: NotifyCaller): Promise<{ userId: string; name: string; email: string }[]>;
-  mem?: (token: string, path: string, method?: string, body?: unknown) => Promise<Row>;
+  mem?: (c: NotifyCaller, path: string, method?: string, body?: unknown) => Promise<Row>;
 }
 
-async function memFetch(token: string, path: string, method = "GET", body?: unknown): Promise<Row> {
-  const res = await runtimeFetch(`${getMemoryServerBaseUrl()}/v1/cloud/notices${path}`, {
-    method, headers: { "X-Session-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+async function memCall(c: NotifyCaller, viaKey: boolean, path: string, method: string, body?: unknown): Promise<globalThis.Response> {
+  const sep = path.includes("?") ? "&" : "?";
+  const url = `${getMemoryServerBaseUrl()}/v1/cloud/notices${path}${viaKey && c.userId ? `${sep}external_user_id=${encodeURIComponent(c.userId)}` : ""}`;
+  const auth: Record<string, string> = viaKey ? { "X-API-Key": c.apiKey! } : { "X-Session-Token": c.token };
+  return runtimeFetch(url, {
+    method, headers: { ...auth, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   }, 15_000);
+}
+
+async function memFetch(c: NotifyCaller, path: string, method = "GET", body?: unknown): Promise<Row> {
+  let res = await memCall(c, Boolean(c.apiKey && c.userId), path, method, body);
+  // A visitor who isn't a member of the app's workspace can't act there: fall back to their own session.
+  if (res.status === 403 && c.apiKey && c.userId) res = await memCall(c, false, path, method, body);
   const json = (await res.json().catch(() => ({}))) as Row;
   if (!res.ok) throw new NotifyHttpError(res.status, String(json.detail ?? `notices ${res.status}`));
   return json;
@@ -70,17 +84,17 @@ export function registerNotifyRoutes(app: Express, deps: NotifyDeps): void {
     const notice = appNotice(c.appId, c.appName, check, key, p as unknown as NotifyArgs, body);
     const out = { kind: check.kind.id, level: notice.level, needsAction: notice.type === "condition" };
     if (Array.isArray(p.to) && p.to.length) {
-      const sent = ((await mem(c.token, "/send", "POST", { to: p.to, notice })).sent as string[]) ?? [];
+      const sent = ((await mem(c, "/send", "POST", { to: p.to, notice })).sent as string[]) ?? [];
       return { sent: sent.length > 0, to: sent, ...out };
     }
     // To yourself (the default). forYou: false means it stays inside the app: nothing to store.
     if (p.forYou === false) return { sent: false, ...out };
-    await mem(c.token, "", "POST", { notice });
+    await mem(c, "", "POST", { notice });
     return { sent: true, ...out };
   }));
 
   r.get("/list", h(async (_req, c) => {
-    const rows = ((await mem(c.token, "?limit=500")).notices as Row[]) ?? [];
+    const rows = ((await mem(c, "?limit=500")).notices as Row[]) ?? [];
     return { notices: rows.filter(mine(c.appId)).filter((n) => n.state !== "done") };
   }));
 
@@ -90,13 +104,13 @@ export function registerNotifyRoutes(app: Express, deps: NotifyDeps): void {
     const keys = (Array.isArray(b.keys) ? b.keys : []).filter((k): k is string => typeof k === "string" && k.startsWith(`app:${c.appId}:`)).slice(0, 100);
     if (!state) throw new NotifyHttpError(400, "state must be seen or done");
     if (!keys.length) return { notices: [] };
-    return mem(c.token, "/mark", "POST", { keys, state });
+    return mem(c, "/mark", "POST", { keys, state });
   }));
 
   r.post("/resolve", h(async (req, c) => {
     const key = (req.body as Row | undefined)?.key;
     if (typeof key !== "string" || !key) throw new NotifyHttpError(400, "papr.notify.resolve needs the key you sent");
-    const n = Number((await mem(c.token, "/send/resolve", "POST", { group: appItemGroup(c.appId, key.slice(0, 200)) })).resolved ?? 0);
+    const n = Number((await mem(c, "/send/resolve", "POST", { group: appItemGroup(c.appId, key.slice(0, 200)) })).resolved ?? 0);
     return { resolved: n > 0, teammates: n };
   }));
 
