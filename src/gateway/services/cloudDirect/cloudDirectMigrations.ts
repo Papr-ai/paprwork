@@ -10,6 +10,8 @@ import path from "path";
 import { getDatabaseRegistryService } from "../DatabaseRegistryService.js";
 import type { Client } from "@libsql/client";
 import { cloudDirectClientForRecord } from "./cloudDirectDb.js";
+import { tursoNameForRecord } from "../DatabaseRegistryService.js";
+import { recordCloudDirectWrite } from "./cloudDirectWriteLog.js";
 
 /**
  * Fresh primary + valid snapshot → schema, seed and ledger rows in one
@@ -111,6 +113,9 @@ export async function applyCloudDirectMigrations(
           (error as Error).message,
       );
     }
+  }
+  if (applied.length > 0) {
+    recordCloudDirectWrite(tursoNameForRecord(record), record.dbId);
   }
   return applied;
 }
