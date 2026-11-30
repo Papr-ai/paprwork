@@ -40,6 +40,7 @@ import { invalidatePaprUserIdCache } from "../../utils/paprUserId.js";
 import { hydrateSubAgentsRegistryForCloudRun, applySubAgentsHydrationFromMongo } from "./hydrateSubAgentsRegistryForCloudRun.js";
 import { fetchSubAgentsIndexFromCloudDirect } from "../syncV3/MetadataRegistryClient.js";
 import type { CloudAgentRunRequest, CloudLinkedSource, CloudTursoSource } from "./types.js";
+import { setCloudRunCodePolicy } from "./cloudRunCodePolicy.js";
 import { shouldUseCloudSandboxTursoDirect } from "./cloudSandboxTursoDirect.js";
 import {
   resolveCloudAgentChatId,
@@ -597,6 +598,7 @@ export async function beginCloudAgentRun(
   // this sandbox (the writer would refuse them anyway — skipping avoids a
   // failed run and a wasted round trip).
   const canPushAppCode = request.appCodePush === "main"; // fail closed
+  setCloudRunCodePolicy(request.appCodePush, request.workspaceScope === "app" ? request.appId : undefined);
   const writerDebouncedPush = canPushAppCode
     ? await startCloudAppWriterDebouncedPush(
         request.workspaceScope === "app" && request.appId ? { onlyAppId: request.appId } : {},

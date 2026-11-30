@@ -711,6 +711,23 @@ export async function paprDbCreateMigration(options: {
   // Portable by default: the current user's literal id becomes
   // {{papr.owner_user_id}} when they own this database, so forks/copies get
   // their own id instead of the author's. Same result on this machine.
+  // Contributor's cloud run (#1188): the team's database isn't theirs to change.
+  // Write the file into the app folder so the proposal carries it; the owner
+  // tests it on a copy and Accept applies it, same as a desktop proposal.
+  const { proposalMigrationRoot } = await import("../cloudAgentGateway/cloudRunCodePolicy.js");
+  const proposalRoot = proposalMigrationRoot(source.dbPath);
+  if (proposalRoot) {
+    const { createMigrationFile } = await import("../jobs/migrationFileNaming.js");
+    const created = await createMigrationFile({ migrationRoot: proposalRoot, name: options.name, sql: options.sql });
+    return {
+      migrationId: created.migrationId,
+      fileName: created.fileName,
+      path: created.fullPath,
+      note:
+        "Added to your proposal, not applied: the team's data gets it when the owner accepts. " +
+        "Until then the new tables/columns don't exist, so don't write rows that need them.",
+    };
+  }
   const { getPaprUserId } = await import("../../utils/paprUserId.js");
   const { portableOwnerIdInSql, resolveMigrationOwnerUserId } = await import(
     "../jobs/migrationPlaceholders.js"
@@ -807,6 +824,15 @@ export async function paprDbApplyMigration(options: {
   const migrationFileName = options.migrationId.endsWith(".sql")
     ? options.migrationId
     : `${options.migrationId}.sql`;
+
+  const { cloudRunCodePush } = await import("../cloudAgentGateway/cloudRunCodePolicy.js");
+  const { isCloudRunSandbox } = await import("../cloudAgentGateway/cloudSandboxTursoDirect.js");
+  if (isCloudRunSandbox() && cloudRunCodePush() === "proposal") {
+    throw new Error(
+      "Schema changes from a Contributor go to the owner as a proposal. Use papr_db_create_migration; " +
+        "it adds the migration to your proposal without applying it.",
+    );
+  }
 
   // A teammate on the team's shared data never changes their real copy's
   // schema: the change runs on a throwaway test copy (schema + up to 100 rows
