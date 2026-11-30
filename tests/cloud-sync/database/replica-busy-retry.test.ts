@@ -51,6 +51,12 @@ describe("isReplicaBusyError", () => {
     expect(isSqliteBusyError(new Error(msg))).toBe(true);
   });
 
+  it("matches the sync engine's busy tape wording", () => {
+    const msg = "sync engine operation failed: database tape error: database is busy";
+    expect(isReplicaBusyError(new Error(msg))).toBe(true);
+    expect(isSqliteBusyError(new Error(msg))).toBe(true);
+  });
+
   it("accepts non-Error throwables", () => {
     expect(isReplicaBusyError("database is locked")).toBe(true);
   });
