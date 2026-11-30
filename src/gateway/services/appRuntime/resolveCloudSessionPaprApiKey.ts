@@ -4,13 +4,13 @@
  * Desktop cloud-preview proxy does not call this — it forwards session + external_user_id only.
  */
 
+import { getConfiguredParseGraphqlUrl } from "../../../core/utils/paprPlatformUrl.js";
 import { GET_NAMESPACE_API_KEYS } from "../../../core/papr/paprLoginGraphql.js";
 import { parsePaprApiKeyScope } from "../../../core/utils/paprApiKey.js";
 import { readActiveWorkspacePointer } from "../../../core/utils/paprWorkspace.js";
 import type { AppRuntimeRouteAuth } from "./types.js";
 
-const PARSE_GRAPHQL_URL =
-  process.env.PARSE_GRAPHQL_URL ?? "https://server.papr.ai/graphql";
+const PARSE_GRAPHQL_URL = getConfiguredParseGraphqlUrl();
 const PARSE_APP_ID =
   process.env.PARSE_APP_ID ?? "671e705a-f735-4ec0-8474-15899a475440";
 
