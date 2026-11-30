@@ -21,7 +21,7 @@
 /* The empty chat is one scrolling page: top, input, Discover. */
 .chat-container--home > .input-bar {
   width: min(720px, calc(100% - 40px));
-  /* Right under the greeting; the two sit low together (the gap lives in .nch-top). */
+  /* Right under the greeting; greeting + input are centred in the pane together. */
   margin: 0 auto;
   flex: none;
 }
@@ -32,8 +32,9 @@
   align-items: center;
   flex: none;
   padding: 18px 20px 0;
-  /* Pill at the top, greeting at the bottom, just above the input. */
-  min-height: calc(34vh + clamp(16px, 22vh, 240px));
+  /* Pill at the top, greeting at the bottom, just above the input. The block ends so the
+     greeting + input (~165px) are centred in the pane (50vh less the tab strip and half the block). */
+  min-height: calc(50vh - 55px);
   justify-content: space-between;
 }
 
@@ -103,6 +104,6 @@
 .nch-chip-row__err { margin: 0 0 8px; font-size: 12.5px; color: var(--error, #e84c60); }
 
 @media (max-width: 560px) {
-  .nch-top { min-height: 36vh; padding-top: 12px; }
+  .nch-top { min-height: calc(46vh - 45px); padding-top: 12px; }
   .nch-greeting { font-size: 23px; }
 }
