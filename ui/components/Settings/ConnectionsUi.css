@@ -326,6 +326,17 @@
   margin-top: 6px;
 }
 
+.cx-note__btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.cx-note__btns .cx-btn {
+  margin-top: 0;
+}
+
 .cx-fine {
   display: flex;
   align-items: center;
