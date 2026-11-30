@@ -4,7 +4,7 @@ import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { McpEndpointConfig } from "./config.js";
 import { registerProtectedResourceMetadata } from "./auth.js";
-import { facadeIssuer, isAllowedRedirect, openState, sealState, registerOAuthFacade, type OAuthFacadeConfig } from "./oauthFacade.js";
+import { facadeIssuer, isAllowedRedirect, loadOAuthFacadeConfig, openState, sealState, registerOAuthFacade, type OAuthFacadeConfig } from "./oauthFacade.js";
 
 let server: Server;
 let base = "";
@@ -29,7 +29,7 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
 describe("OAuth facade (one shared Auth0 client)", () => {
-  it("points Claude at this server, which sends sign-in to Auth0", async () => {
+  it("points the agent at this server, which sends sign-in to Auth0", async () => {
     const prm = (await (await fetch(`${base}/.well-known/oauth-protected-resource/mcp`)).json()) as { authorization_servers: string[] };
     expect(prm.authorization_servers).toEqual([base]);
     const as = (await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()) as Record<string, string>;
@@ -73,6 +73,16 @@ describe("OAuth facade (one shared Auth0 client)", () => {
     const post = (b: Record<string, string>) => fetch(`${base}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(b).toString() });
     expect((await post({ grant_type: "authorization_code", client_id: "other" })).status).toBe(401);
     expect((await post({ grant_type: "client_credentials", client_id: "shared-client" })).status).toBe(400);
+  });
+
+  it("allows Claude and ChatGPT callbacks by default, plus extras from env", () => {
+    const prev = { id: process.env.PAPR_MCP_OAUTH_CLIENT_ID, extra: process.env.PAPR_MCP_OAUTH_REDIRECT_URIS };
+    process.env.PAPR_MCP_OAUTH_CLIENT_ID = "shared-client";
+    process.env.PAPR_MCP_OAUTH_REDIRECT_URIS = "https://agent.example/cb";
+    const uris = loadOAuthFacadeConfig()?.redirectUris ?? [];
+    expect(uris).toEqual(expect.arrayContaining(["https://claude.ai/api/mcp/auth_callback", "https://chatgpt.com/connector_platform_oauth_redirect", "https://agent.example/cb"]));
+    if (prev.id === undefined) delete process.env.PAPR_MCP_OAUTH_CLIENT_ID; else process.env.PAPR_MCP_OAUTH_CLIENT_ID = prev.id;
+    if (prev.extra === undefined) delete process.env.PAPR_MCP_OAUTH_REDIRECT_URIS; else process.env.PAPR_MCP_OAUTH_REDIRECT_URIS = prev.extra;
   });
 });
 
