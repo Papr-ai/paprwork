@@ -235,7 +235,10 @@ describe("code embed runtime (agent grep path)", () => {
 test("available memory on macOS counts reclaimable pages, not just free", async () => {
   const { availableMemBytes } = await import("../../src/core/tools/codeEmbed/deviceHealth.js");
   const os = await import("os");
-  expect(availableMemBytes()).toBeGreaterThanOrEqual(os.freemem());
+  // availableMemBytes() is cached up to 10s and freemem() moves between reads,
+  // so allow slack; reclaimable pages make the real gap far larger than this.
+  const slack = 256 * 1024 * 1024;
+  expect(availableMemBytes()).toBeGreaterThanOrEqual(os.freemem() - slack);
 });
 
 test("project id is the one after apps/ or Jobs/, not an earlier UUID in the path", async () => {
