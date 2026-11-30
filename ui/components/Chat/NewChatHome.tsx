@@ -187,6 +187,7 @@ export function NewChatHomeBottom({
             loadingLabel="Loading team apps..."
             searchQuery=""
             hideToolbar
+            bare
             onGetInChat={getInChat}
             onOpenInChat={onOpenApp}
           />
@@ -198,6 +199,7 @@ export function NewChatHomeBottom({
             loadingLabel="Loading Discover..."
             searchQuery=""
             hideToolbar
+            bare
             onGetInChat={getInChat}
             onOpenInChat={onOpenApp}
           />

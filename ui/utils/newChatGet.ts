@@ -39,14 +39,19 @@ export const usePendingGet = create<PendingGetState>((set) => ({
 
 /** Open an app on the right of this chat (same split as every install). */
 export function openAppBesideChat(chatId: string, appId: string, title: string): void {
+  openBesideChat(chatId, "app", appId, title);
+}
+
+/** Open an app or document on the right of this chat (clicking its pill in the input). */
+export function openBesideChat(chatId: string, type: "app" | "document", id: string, title: string): void {
   const { createTab, createArtifactFromChat, getTab, switchToTab } = useTabStore.getState();
   const chatTabId = `chat-${chatId}`;
-  const appTabId = `app-${appId}`;
+  const appTabId = `${type}-${id}`;
   if (!getTab(chatTabId)) {
-    switchToTab(createTab("app", appId, title));
+    switchToTab(createTab(type, id, title));
     return;
   }
-  if (!getTab(appTabId)) createTab("app", appId, title);
+  if (!getTab(appTabId)) createTab(type, id, title);
   if (!isAppTabMergedWithChat(chatTabId, appTabId)) {
     createArtifactFromChat(chatTabId, appTabId, { autoSwitch: true });
   } else {
