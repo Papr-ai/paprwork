@@ -7,7 +7,21 @@
   --nch-card: var(--popover-bg, #fff);
   --nch-fill: rgba(0, 0, 0, 0.05);
   --nch-accent: var(--papr-blue-deep, #0060e0);
+  --nch-panel: rgba(250, 250, 252, 0.92);
   overflow-y: auto;
+}
+/* Soft colour wash behind the hero, like the prototype; the apps panel sits on top of it.
+   Doubled class so it beats the later .chat-container { background: transparent }. */
+.chat-container.chat-container--home {
+  background:
+    radial-gradient(60% 45% at 50% 62%, rgba(140, 120, 255, 0.28), transparent 70%),
+    radial-gradient(70% 50% at 20% 85%, rgba(236, 110, 200, 0.22), transparent 70%),
+    radial-gradient(70% 50% at 85% 80%, rgba(80, 140, 255, 0.24), transparent 70%),
+    linear-gradient(180deg, #f8f9fc 0%, #eef1fb 35%, #f3eefb 100%);
+}
+.chat-container--home > .input-bar .input-bar__wrapper {
+  border-radius: 22px;
+  box-shadow: 0 18px 50px rgba(40, 40, 90, 0.16), 0 2px 6px rgba(20, 20, 50, 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -15,6 +29,14 @@
     --nch-card: rgba(255, 255, 255, 0.06);
     --nch-fill: rgba(255, 255, 255, 0.08);
     --nch-accent: #4c9bff;
+    --nch-panel: rgba(28, 30, 38, 0.92);
+  }
+  .chat-container.chat-container--home {
+    background:
+      radial-gradient(60% 45% at 50% 62%, rgba(110, 90, 230, 0.30), transparent 70%),
+      radial-gradient(70% 50% at 20% 85%, rgba(200, 80, 170, 0.20), transparent 70%),
+      radial-gradient(70% 50% at 85% 80%, rgba(60, 110, 230, 0.24), transparent 70%),
+      linear-gradient(180deg, #121318 0%, #15161f 100%);
   }
 }
 
@@ -77,13 +99,17 @@
 .nch-logos .svc-logo { margin-left: -7px; box-shadow: 0 0 0 2px var(--nch-card); }
 .nch-logos .svc-logo:first-child { margin-left: 0; }
 
-/* Your apps / Team / Discover: the Apps page lists, under the input. */
-/* Room under the input; Your apps / Team / Discover start near the bottom of the pane (tabs + card tops peek). */
-.nch-bottom { flex: 1 0 auto; padding: max(40px, calc(50vh - 280px)) 20px 28px; }
-.nch-discover.apps-view { width: min(1040px, 100%); height: auto; min-height: 0; margin: 36px auto 0; display: block; background: transparent; overflow: visible; }
-/* Tabs centred under the input; See all stays at the right edge. */
-.nch-discover__h { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin: 0 2px 16px; }
-.nch-discover__h .nch-link { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
+/* Your apps / Team / Discover: a rounded panel rising from the bottom of the pane, with room under the input. */
+.nch-bottom { flex: 1 0 auto; display: flex; padding: max(48px, calc(50vh - 300px)) 24px 0; }
+.nch-discover.apps-view {
+  flex: 1; width: min(1180px, 100%); height: auto; min-height: 0; margin: 0 auto; display: block; overflow: visible;
+  padding: 20px 24px 32px; border-radius: 28px 28px 0 0; background: var(--nch-panel);
+  border: 1px solid var(--nch-line); border-bottom: none;
+  box-shadow: 0 -8px 30px rgba(30, 30, 70, 0.06);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+}
+/* Tabs on the left, See all on the right. */
+.nch-discover__h { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin: 0 0 18px; }
 .nch-discover__t { margin: 0; font-size: 15px; font-weight: 650; color: var(--nch-ink); }
 .nch-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--nch-fill); }
 .nch-tab { height: 28px; padding: 0 14px; border: none; border-radius: 999px; background: transparent; color: var(--nch-mid); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
