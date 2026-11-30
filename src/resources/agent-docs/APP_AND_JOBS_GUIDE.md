@@ -460,9 +460,12 @@ Handlers receive **`PAPR_ACTION_PARAMS`** (JSON string of all merged params), **
 | Artifact | Purpose |
 |----------|---------|
 | `job.json` → `requirements: []` | Python/Node **packages** for the job venv |
+| `Jobs/{id}/runtime.json` → `{ "python": [], "node": [], "tools": ["jq"] }` | Extra packages + **system tools** (installed on desktop and in the cloud sandbox) |
 | `job.json` → `requiredKeys: []` | **Runtime** env injection when the job runs (desktop + cloud sandbox) |
 | `apps/{appId}/requirements.json` | **Publish vault catalog** for `apps.papr.ai` (who may receive which integration keys) |
 | `apps/{appId}/papr-cloud-dependencies.json` | **Cross-app / database** install deps for community publish — **not** API keys |
+
+**Gateway from job code:** read `PAPR_GATEWAY_URL` (always set: desktop = local gateway, cloud = the sandbox's loopback). Prefer `papr_db` / `papr_llm` / `papr_files` over raw HTTP. In cloud runs only `/api/db/*`, `/api/llm/complete` and `/health` exist; other routes (`/api/jobs/run`, `/api/bash/run`, `/api/workspace/*`) are desktop-only and make the job local-only.
 
 **Vault key injection (do not reverse-engineer):**
 1. User stores keys in **Settings → Integration Keys** (syncs to cloud vault on publish). Teammates who install the app and need the same key: the owner sets **Who can use it** to Selected members / Team / Organization on that key, and it shows up as a read-only mirror for them under the same name. Never route keys through Bitwarden, chat or email.
@@ -1851,15 +1854,19 @@ Need different model/provider?
 
 **Yes!** Python jobs can call agent jobs mid-script:
 
+> **Desktop only.** `/api/jobs/run` needs Papr Work open; cloud runs answer 501. For a model call inside a script use `papr_llm` (works in the cloud). For job → job, prefer `dependsOn` + `autoTrigger`.
+
 ```python
-import requests, json
+import json, os, requests
+
+GATEWAY = os.environ["PAPR_GATEWAY_URL"]  # set for every job run — never hard-code localhost
 
 # Fetch data
 posts = fetch_reddit_posts()
 
 # Call agent job for each post (gets OAuth/API key routing)
 for post in posts:
-    response = requests.post('http://localhost:18789/api/jobs/run', json={
+    response = requests.post(f'{GATEWAY}/api/jobs/run', json={
         'jobId': 'review-post-agent',
         'wait': True,  # Wait for result
         'params': {'POST_CONTENT': post['content']}

@@ -597,17 +597,22 @@ create_job({
 
 **Python script that calls the agent job:**
 
+> **Desktop only.** `/api/jobs/run` needs Papr Work open; cloud runs answer 501. For a model call inside a script use `papr_llm` (works in the cloud). For job → job, prefer `dependsOn` + `autoTrigger`.
+
 ```python
 # Python job that calls an agent job for LLM work
-import requests
 import json
+import os
+import requests
+
+GATEWAY = os.environ["PAPR_GATEWAY_URL"]  # set for every job run — never hard-code localhost
 
 # 1. Fetch and process data
 posts = fetch_reddit_posts()
 
 # 2. Call agent job to review each post (LLM call with OAuth/API key routing)
 for post in posts:
-    response = requests.post('http://localhost:18789/api/jobs/run', json={
+    response = requests.post(f'{GATEWAY}/api/jobs/run', json={
         'jobId': 'review-post-agent',  # The agent job we created
         'wait': True,  # Block until completion
         'params': {
