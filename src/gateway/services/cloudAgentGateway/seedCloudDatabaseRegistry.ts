@@ -53,6 +53,12 @@ export async function seedCloudDatabaseRegistry(
       ...(request.appId ? { schemaOwnerAppId: request.appId } : {}),
       createdAt: now,
       ...existing,
+      // A hydrated record carries the publisher's absolute desktop path; it must
+      // point inside this run or migration files land outside the app repo.
+      localPath: rewritePaprPathForCloudRun(
+        String(existing?.localPath || source.dbPath),
+        paprHome,
+      ),
       // Memory resolved the exact Turso database (incl. per-user suffix) — use it verbatim.
       tursoShortName: source.databaseShortName,
       syncMode: options.cloudDirect ? "cloud-direct" : (existing?.syncMode ?? "replica"),
