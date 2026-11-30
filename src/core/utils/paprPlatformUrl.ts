@@ -16,10 +16,16 @@ export function getConfiguredPaprPlatformUrl(): string {
   return normalizeBaseUrl(process.env.PAPR_PLATFORM_URL || PAPR_PRODUCTION_DASHBOARD_URL);
 }
 
+/**
+ * Parse GraphQL endpoint. PARSE_GRAPHQL_URL wins; otherwise follow PARSE_SERVER_URL (…/parse →
+ * …/graphql), so a host pointed at dev Parse never sends dev sessions to production GraphQL.
+ */
 export function getConfiguredParseGraphqlUrl(): string {
-  return normalizeBaseUrl(
-    process.env.PARSE_GRAPHQL_URL || PAPR_PRODUCTION_PARSE_GRAPHQL_URL,
-  );
+  const explicit = process.env.PARSE_GRAPHQL_URL?.trim();
+  if (explicit) return normalizeBaseUrl(explicit);
+  const server = process.env.PARSE_SERVER_URL?.trim();
+  if (server) return normalizeBaseUrl(server).replace(/\/parse$/, "") + "/graphql";
+  return PAPR_PRODUCTION_PARSE_GRAPHQL_URL;
 }
 
 /**
