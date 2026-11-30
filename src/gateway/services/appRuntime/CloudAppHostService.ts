@@ -1467,7 +1467,10 @@ export class CloudAppHostService {
     const meta = await fetchCachedRuntimeRepoFile(runtimeAuth, "metadata.json").catch(() => null);
     let appName = runtimeAuth.slug;
     try { const t = (JSON.parse(meta?.content ?? "{}") as { title?: unknown }).title; if (typeof t === "string" && t.trim()) appName = t.trim(); } catch { /* keep slug */ }
-    return { token, userId: this.auth.getExternalUserId(req), appId: access.appId, appName, metadata: meta?.content ?? null, namespaceId: access.namespaceId ?? runtimeAuth.namespaceId };
+    // The app's workspace key, so the notice lands in the app's org (the one its Papr Work pulls).
+    const apiKey = (await enrichRuntimeAuthWithPaprApiKey(runtimeAuth).catch(() => null))?.paprApiKey;
+    return { token, userId: this.auth.getExternalUserId(req), appId: access.appId, appName, metadata: meta?.content ?? null,
+      namespaceId: access.namespaceId ?? runtimeAuth.namespaceId, ...(apiKey ? { apiKey } : {}) };
   }
 
   private async notifyPeople(c: NotifyCaller): Promise<{ userId: string; name: string; email: string }[]> {
