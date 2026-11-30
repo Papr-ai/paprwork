@@ -46,7 +46,6 @@ export async function seedCloudDatabaseRegistry(
     const linked = (request.linkedSources ?? []).find((l) => l.dbId === dbId);
     registry.databases[dbId] = {
       dbId,
-      localPath: rewritePaprPathForCloudRun(source.dbPath, paprHome),
       label: linked?.alias || dbId,
       isolation: linked?.isolation ?? "shared",
       status: "active",
