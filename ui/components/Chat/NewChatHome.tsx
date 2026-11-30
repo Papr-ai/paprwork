@@ -136,7 +136,8 @@ export function NewChatHomeBottom({
     ["discover", "Discover"],
   ];
   const [picked, setPicked] = useState<HomeTab | null>(null);
-  const tab: HomeTab = picked && tabs.some(([k]) => k === picked) ? picked : tabs[0][0];
+  // Your apps when you have some, otherwise Discover (never open on an empty Team list).
+  const tab: HomeTab = picked && tabs.some(([k]) => k === picked) ? picked : recent.length ? "mine" : "discover";
   const getInChat = (e: CommunityCatalogEntry) => onGet(e, home.installed.localAppId(e));
   const seeAll = () =>
     tab === "mine"
