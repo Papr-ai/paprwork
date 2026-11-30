@@ -118,9 +118,12 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
     ownerName: ownerOf,
     sharedWithMeKeyId: keys.find((k) => k.vaultOrigin === "shared" && k.name.toUpperCase() === name.toUpperCase())?.id,
     myKeyNames: keys.map((k) => k.name),
+    myKeyIdWithName: isNew && name ? keys.find((k) => k.vaultOrigin !== "shared" && k.name.toUpperCase() === name.toUpperCase())?.id : undefined,
   });
+  // Adding a key under a name you already use would silently replace its value: never allow that from "Add".
+  const duplicateOwn = notice.kind === "yours";
   // A shared key needs a name nobody else shares in this org; a private one doesn't.
-  const sharingBlocked = notice.kind !== "none" && audience !== "user";
+  const sharingBlocked = (notice.kind === "use-theirs" || notice.kind === "ask-or-rename") && audience !== "user";
 
   // An existing key the cloud refused to share (someone else shares that name in this org).
   const blockedBy = !isNew && !shared && keyItem.vaultShareBlocked ? keyItem.vaultShareBlockedOwnerUserId : undefined;
@@ -247,8 +250,10 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
       title={
         isNew ? (
           <input
-            className="cx-in"
+            className={`cx-in${duplicateOwn || notice.kind === "use-theirs" ? " cx-in--bad" : ""}`}
             aria-label="Key name"
+            aria-invalid={duplicateOwn || notice.kind === "use-theirs"}
+            aria-describedby={notice.kind !== "none" ? "key-name-note" : undefined}
             placeholder="KEY_NAME"
             autoFocus
             value={name}
@@ -272,7 +277,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
             {status && <span className="cx-grow" role="status">{status}</span>}
             <div className="cx-fbtns">
               <Btn onClick={onClose}>Cancel</Btn>
-              <Btn kind="primary" disabled={busy || sharingBlocked || (isNew && (!name || !value))} onClick={() => void save()}>
+              <Btn kind="primary" disabled={busy || duplicateOwn || sharingBlocked || (isNew && (!name || !value))} onClick={() => void save()}>
                 {busy ? "Saving…" : "Save"}
               </Btn>
             </div>
@@ -280,8 +285,18 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
         )
       }
     >
+      {isNew && notice.kind === "yours" && (
+        <div className="cx-note cx-note--bad" role="status" id="key-name-note">
+          <b>You already have {name}.</b> Saving here would replace its value. Open it to change the value or who can use
+          it, or pick another name.
+          <div className="cx-note__btns">
+            {ctx.openKey && <Btn kind="primary" onClick={() => ctx.openKey!(notice.keyId)}>Open {name}</Btn>}
+            <Btn onClick={() => setName(suggestFreeName(name, keys.map((k) => k.name)))}>Rename to {suggestFreeName(name, keys.map((k) => k.name))}</Btn>
+          </div>
+        </div>
+      )}
       {isNew && notice.kind === "use-theirs" && (
-        <div className="cx-note" role="status">
+        <div className="cx-note" role="status" id="key-name-note">
           <b>{name} is already in your team's vault.</b> {notice.owner} shares it with you, so you can use it now.
           <div className="cx-note__btns">
             {notice.keyId && ctx.openKey && (
@@ -292,7 +307,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
         </div>
       )}
       {isNew && notice.kind === "ask-or-rename" && (
-        <div className="cx-note cx-note--warn" role="status">
+        <div className="cx-note cx-note--warn" role="status" id="key-name-note">
           <b>{notice.owner} owns {name} in this org.</b>{" "}
           {asked ? `Asked ${notice.owner} to share it. You'll see it here once they do.` : `Ask them to share it, or give yours a different name.`}
           {audience === "user" && !asked && <> You can still keep yours private.</>}

@@ -32,6 +32,14 @@ describe("nameNotice: what the key sheet shows under the name", () => {
   });
 });
 
+describe("nameNotice: your own key", () => {
+  it("a name you already use wins over any cloud answer (saving would overwrite it)", () => {
+    for (const check of [null, { name: "K", status: "mine" as const }, { name: "K", status: "taken" as const, ownerUserId: "amir", youHaveAccess: false }]) {
+      expect(nameNotice({ check, ownerName, myKeyNames: ["K"], myKeyIdWithName: "k1" })).toEqual({ kind: "yours", keyId: "k1" });
+    }
+  });
+});
+
 describe("suggestFreeName", () => {
   it("adds _2, skips names you already use, and replaces an existing suffix", () => {
     expect(suggestFreeName("KEY", [])).toBe("KEY_2");
