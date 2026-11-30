@@ -46,13 +46,18 @@ export async function seedCloudDatabaseRegistry(
     const linked = (request.linkedSources ?? []).find((l) => l.dbId === dbId);
     registry.databases[dbId] = {
       dbId,
-      localPath: rewritePaprPathForCloudRun(source.dbPath, paprHome),
       label: linked?.alias || dbId,
       isolation: linked?.isolation ?? "shared",
       status: "active",
       ...(request.appId ? { schemaOwnerAppId: request.appId } : {}),
       createdAt: now,
       ...existing,
+      // A hydrated record carries the publisher's absolute desktop path; it must
+      // point inside this run or migration files land outside the app repo.
+      localPath: rewritePaprPathForCloudRun(
+        String(existing?.localPath || source.dbPath),
+        paprHome,
+      ),
       // Memory resolved the exact Turso database (incl. per-user suffix) — use it verbatim.
       tursoShortName: source.databaseShortName,
       syncMode: options.cloudDirect ? "cloud-direct" : (existing?.syncMode ?? "replica"),
