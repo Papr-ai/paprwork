@@ -154,11 +154,12 @@ describe("ChatContainer", () => {
   });
 
   describe("Empty State", () => {
-    it("should show the new chat screen when no messages", () => {
+    it("should show the new chat screen when no messages", async () => {
       initChatState([]);
       render(<ChatContainer chatId={TEST_CHAT_ID} />);
 
-      expect(screen.getByTestId("new-chat-home")).toBeDefined();
+      // The new chat screen appears once the (empty) history load settles.
+      expect(await screen.findByTestId("new-chat-home")).toBeDefined();
       expect(screen.queryByTestId("message-list")).toBeNull();
       // Empty state renders the new chat screen, no message items
       const items = screen.queryAllByTestId(/^message-item-/);
