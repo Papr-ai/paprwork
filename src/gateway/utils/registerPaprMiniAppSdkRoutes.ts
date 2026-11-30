@@ -3,6 +3,7 @@
  */
 
 import type { Express, Request, Response } from "express";
+import { createHash } from "crypto";
 import { existsSync, readFileSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -80,31 +81,48 @@ export function loadInlineMiniAppSdk(sdkFileName: string): Promise<string> {
   return pending;
 }
 
-function sendSdkJavaScript(
-  res: Response,
-  code: string,
-  cacheImmutable: boolean,
-): void {
+/**
+ * The SDK lives at fixed URLs (/__papr__/papr-sdk.ts, no version in the path), so it must never be
+ * cached as immutable: after a deploy, visitors kept running the old SDK for up to a year (a
+ * published app missed papr.onNotificationAction claims until a hard reload). Revalidate every
+ * load instead; the content ETag makes an unchanged SDK a cheap 304.
+ */
+export const SDK_CACHE_CONTROL = "public, no-cache";
+
+const etags = new Map<string, string>();
+function sdkEtag(code: string): string {
+  let tag = etags.get(code);
+  if (!tag) {
+    tag = `"${createHash("sha256").update(code).digest("base64url").slice(0, 27)}"`;
+    if (etags.size > 200) etags.clear();
+    etags.set(code, tag);
+  }
+  return tag;
+}
+
+function sendSdkJavaScript(req: Request, res: Response, code: string): void {
+  const etag = sdkEtag(code);
   res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-  res.setHeader(
-    "Cache-Control",
-    cacheImmutable
-      ? "public, max-age=31536000, immutable"
-      : "public, max-age=60",
-  );
+  res.setHeader("Cache-Control", SDK_CACHE_CONTROL);
+  res.setHeader("ETag", etag);
+  const seen = String(req.headers["if-none-match"] ?? "").split(",").map((t) => t.trim().replace(/^W\//, ""));
+  if (seen.includes(etag)) {
+    res.status(304).end();
+    return;
+  }
   res.send(code);
 }
 
 async function serveSdkFile(
   sdkFileName: string,
-  _req: Request,
+  req: Request,
   res: Response,
   format: MiniAppSdkFormat = "iife",
 ): Promise<void> {
   try {
     const prebuiltPath = prebuiltBundlePath(sdkFileName);
     if (existsSync(prebuiltPath)) {
-      sendSdkJavaScript(res, readFileSync(prebuiltPath, "utf8"), true);
+      sendSdkJavaScript(req, res, readFileSync(prebuiltPath, "utf8"));
       return;
     }
 
@@ -124,7 +142,7 @@ async function serveSdkFile(
       res.status(500).send("SDK bundle failed");
       return;
     }
-    sendSdkJavaScript(res, code, false);
+    sendSdkJavaScript(req, res, code);
   } catch (err) {
     res.status(500).send((err as Error).message);
   }
