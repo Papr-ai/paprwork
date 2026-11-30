@@ -56,6 +56,7 @@ import {
   runtimeFetch,
 } from "./memoryRuntimeClient.js";
 import { CloudAppBackendService } from "./CloudAppBackendService.js";
+import { isRuntimeWaitTimeout, trackRuntimeJobUntilDone } from "./trackRuntimeJob.js";
 import { createCloudBackendDbProxyRouter, type BackendDbProxySession } from "./backendDbProxy.js";
 import {
   MINI_APP_BASH_DISABLED_CODE,
@@ -2356,6 +2357,7 @@ export class CloudAppHostService {
       timeoutMs?: number;
     },
   ): void {
+    const startedAt = new Date().toISOString();
     void runRuntimeJob(runtimeAuth, {
       jobId: input.jobId,
       params: input.params,
@@ -2368,6 +2370,34 @@ export class CloudAppHostService {
       .catch((err: unknown) => {
         if (err instanceof RuntimeDesktopRequiredError) {
           publishJobStatusChanged({ jobId: input.jobId, status: "failed", error: err.body.message });
+          return;
+        }
+        if (isRuntimeWaitTimeout(err)) {
+          // The run is still going on the memory server (e.g. a sandbox node is
+          // starting). Follow it by status rather than report a false failure.
+          console.warn(`[CloudAppHost] /api/jobs/run still running after wait, tracking ${input.jobId}`);
+          void trackRuntimeJobUntilDone({
+            jobId: input.jobId,
+            startedAt,
+            getStatus: async () => {
+              const job = await getRuntimeJobStatus(runtimeAuth, input.jobId);
+              return job ? { ...job, error: (job as { error?: string | null }).error } : null;
+            },
+            onDone: (job) => {
+              // Memory publishes the result itself when push is live.
+              if (this.jobEventsPush?.isActive() === true) return;
+              publishJobStatusChanged({
+                jobId: input.jobId,
+                name: job.name,
+                status: String(job.status),
+                error: job.error ?? undefined,
+                lastOutput: job.lastOutput,
+              });
+            },
+            onGiveUp: () => {
+              console.warn(`[CloudAppHost] stopped tracking ${input.jobId}: no final status`);
+            },
+          });
           return;
         }
         const message = err instanceof Error ? err.message : String(err);
