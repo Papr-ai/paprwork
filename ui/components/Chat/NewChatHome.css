@@ -92,8 +92,9 @@
   box-shadow: 0 -8px 30px rgba(0, 60, 140, 0.06);
   backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
 }
-/* Tabs on the left, See all on the right. */
-.nch-discover__h { display: flex; align-items: center; justify-content: space-between; min-height: 34px; margin: 0 0 18px; }
+/* Tabs centred in the panel; See all stays at the right edge. */
+.nch-discover__h { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin: 0 0 18px; }
+.nch-discover__h .nch-link { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 .nch-discover__t { margin: 0; font-size: 15px; font-weight: 650; color: var(--nch-ink); }
 .nch-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--nch-fill); }
 .nch-tab { height: 28px; padding: 0 14px; border: none; border-radius: 999px; background: transparent; color: var(--nch-mid); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
