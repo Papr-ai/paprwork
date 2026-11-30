@@ -97,6 +97,14 @@ papr.onNotificationAction(async ({ key, action }) => {
 });
 ```
 
+**Published apps (apps.papr.ai):** the same calls work for the signed-in visitor (signed out → `{ sent: false, reason: 'signed-out' }`). Add a bell to your header and its buttons reach the same `onNotificationAction`:
+
+```html
+<papr-notifications></papr-notifications>  <!-- registered by the papr-sdk import; hidden inside Papr Work -->
+```
+
+Never use `paprAPI.invoke('notification.show')` for new apps: it has no kinds, so users can't turn it off by kind.
+
 ---
 
 ## Agent equivalents

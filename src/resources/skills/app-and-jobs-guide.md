@@ -366,11 +366,8 @@ await window.paprAPI.invoke('shell.openExternal', 'https://github.com/user/repo'
 // Copy to clipboard
 await window.paprAPI.invoke('clipboard.writeText', 'text to copy');
 
-// Show desktop notification
-await window.paprAPI.invoke('notification.show', {
-  title: 'Task Complete',
-  body: 'Data export finished!'
-});
+// Notifications: use papr.notify (kinds declared in metadata.json; works published too).
+// See papr-api-reference → Notifications. notification.show below is legacy.
 
 // Show file in Finder/Explorer
 await window.paprAPI.invoke('shell.showItemInFolder', '/path/to/file.csv');
@@ -391,7 +388,7 @@ await window.paprAPI.invoke('chat.open', {
 - `dialog.showSaveDialog(options)` - Save file picker
 - `dialog.showOpenDialog(options)` - Open file picker
 - `clipboard.writeText(text)` / `clipboard.readText()` - Clipboard access
-- `notification.show(options)` - Desktop notifications
+- `notification.show(options)` - Legacy desktop notification. New apps: `papr.notify` + `<papr-notifications>` (see papr-api-reference)
 - `shell.showItemInFolder(path)` - Reveal file in file manager
 - `shell.trashItem(path)` - Move file to trash
 - `dialog.showMessageBox(options)` - Show alert/confirm dialog
