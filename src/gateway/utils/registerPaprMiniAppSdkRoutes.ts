@@ -4,7 +4,7 @@
 
 import type { Express, Request, Response } from "express";
 import { createHash } from "crypto";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, readdirSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
@@ -148,7 +148,43 @@ async function serveSdkFile(
   }
 }
 
+/**
+ * Browsers that cached an SDK file under the old "immutable, 1 year" header never ask again, so a
+ * header change can't reach them: only a new URL can. Published pages get an import map that sends
+ * "/__papr__/…" imports to "/__papr__/v/<sdk hash>/…" (same files), so every SDK change is a new URL.
+ */
+let cachedVersion: string | null = null;
+export function sdkVersion(): string {
+  if (cachedVersion) return cachedVersion;
+  const h = createHash("sha256");
+  for (const dir of [SDK_DIR, path.join(SDK_DIR, "bundled")]) {
+    let names: string[] = [];
+    try { names = readdirSync(dir).filter((n) => /\.(ts|js)$/.test(n)).sort(); } catch { /* no bundled dir in dev */ }
+    for (const n of names) {
+      try { h.update(n).update(readFileSync(path.join(dir, n))); } catch { /* unreadable: skip */ }
+    }
+  }
+  cachedVersion = h.digest("hex").slice(0, 12);
+  return cachedVersion;
+}
+
+export const versionedSdkUrl = (route: string): string => route.replace(/^\/__papr__\//, `/__papr__/v/${sdkVersion()}/`);
+
+/** Put the import map first in <head> (it must precede any module script). Skipped if the app has its own. */
+export function injectSdkImportMap(html: string): string {
+  if (/<script[^>]+type=["']importmap["']/i.test(html)) return html;
+  const tag = `<script type="importmap">${JSON.stringify({ imports: { "/__papr__/": versionedSdkUrl("/__papr__/") } })}</script>`;
+  const m = html.match(/<head[^>]*>/i);
+  return m ? html.replace(m[0], `${m[0]}\n${tag}`) : `${tag}\n${html}`;
+}
+
 export function registerPaprMiniAppSdkRoutes(app: Express): void {
+  // /__papr__/v/<anything>/file → /__papr__/file (old versions just get the current SDK).
+  app.use((req, _res, next) => {
+    const m = req.url.match(/^\/__papr__\/v\/[\w-]{1,40}\/(.+)$/);
+    if (m) req.url = `/__papr__/${m[1]}`;
+    next();
+  });
   for (const module of MINI_APP_SDK_MODULES) {
     app.get(module.route, (req, res) =>
       serveSdkFile(module.file, req, res, module.format),

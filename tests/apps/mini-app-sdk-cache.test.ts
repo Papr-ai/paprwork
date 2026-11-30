@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { registerPaprMiniAppSdkRoutes, SDK_CACHE_CONTROL } from "../../src/gateway/utils/registerPaprMiniAppSdkRoutes.js";
+import { injectSdkImportMap, registerPaprMiniAppSdkRoutes, SDK_CACHE_CONTROL, sdkVersion, versionedSdkUrl } from "../../src/gateway/utils/registerPaprMiniAppSdkRoutes.js";
 
 describe("mini-app SDK caching", () => {
   it("revalidates every load and answers 304 when unchanged", async () => {
@@ -29,4 +29,29 @@ describe("mini-app SDK caching", () => {
       srv.close();
     }
   }, 60_000);
+
+  it("a versioned URL serves the same file, so a stale immutable copy is never reused", async () => {
+    const app = express();
+    registerPaprMiniAppSdkRoutes(app);
+    const srv = app.listen(0);
+    const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    try {
+      expect(versionedSdkUrl("/__papr__/papr-notify.ts")).toBe(`/__papr__/v/${sdkVersion()}/papr-notify.ts`);
+      const plain = await (await fetch(`${base}/__papr__/papr-notify.ts`)).text();
+      const v = await fetch(`${base}${versionedSdkUrl("/__papr__/papr-notify.ts")}`);
+      expect(v.status).toBe(200);
+      expect(await v.text()).toBe(plain);
+      expect((await fetch(`${base}/__papr__/v/oldhash/papr-notify.ts`)).status).toBe(200);
+    } finally {
+      srv.close();
+    }
+  }, 60_000);
+
+  it("the import map goes first in <head>, and never over the app's own", () => {
+    const out = injectSdkImportMap('<html><head><meta charset="utf-8"><script type="module" src="dist/app.js"></script></head></html>');
+    expect(out.indexOf("importmap")).toBeLessThan(out.indexOf("dist/app.js"));
+    expect(out).toContain(`"/__papr__/":"/__papr__/v/${sdkVersion()}/"`);
+    const own = '<head><script type="importmap">{"imports":{}}</script></head>';
+    expect(injectSdkImportMap(own)).toBe(own);
+  });
 });

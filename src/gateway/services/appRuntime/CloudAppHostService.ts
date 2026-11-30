@@ -27,7 +27,7 @@ import {
 } from "./jobEventsPubSubSubscriber.js";
 import { registerAppAgentChatRoutes } from "../appAgentChat/registerAppAgentChatRoutes.js";
 import { getMemoryAppAgentChatSessionStore } from "../appAgentChat/AppAgentChatSessionStore.js";
-import { registerPaprMiniAppSdkRoutes } from "../../utils/registerPaprMiniAppSdkRoutes.js";
+import { injectSdkImportMap, registerPaprMiniAppSdkRoutes, versionedSdkUrl } from "../../utils/registerPaprMiniAppSdkRoutes.js";
 import {
   publishJobOutputProgress,
   publishJobStatusChanged,
@@ -3157,15 +3157,18 @@ export class CloudAppHostService {
     content = injectBrandStyleTag(content, await brandTagPromise);
 
     const platformScripts = [
-      `<script src="/__papr__/papr-native-dialog-shim.js"></script>`,
-      `<script src="/__papr__/papr-auth-guard.js" defer></script>`,
-      `<script src="/__papr__/papr-version-check.js" defer></script>`,
+      `<script src="${versionedSdkUrl("/__papr__/papr-native-dialog-shim.js")}"></script>`,
+      `<script src="${versionedSdkUrl("/__papr__/papr-auth-guard.js")}" defer></script>`,
+      `<script src="${versionedSdkUrl("/__papr__/papr-version-check.js")}" defer></script>`,
     ].join("\n");
     if (content.includes("</head>")) {
       content = content.replace("</head>", `${platformScripts}\n</head>`);
     } else {
       content = platformScripts + "\n" + content;
     }
+
+    // The app's own "/__papr__/…" module imports go to a URL that changes with the SDK.
+    content = injectSdkImportMap(content);
 
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
