@@ -15,10 +15,11 @@
 .chat-container.chat-container--home {
   background:
     /* Papr blues only: deep #0060e0, mid #00acfa, light #0bcdff. */
-    radial-gradient(60% 45% at 50% 62%, rgba(0, 172, 250, 0.26), transparent 70%),
-    radial-gradient(70% 50% at 20% 85%, rgba(11, 205, 255, 0.22), transparent 70%),
-    radial-gradient(70% 50% at 85% 80%, rgba(0, 96, 224, 0.20), transparent 70%),
-    linear-gradient(180deg, #f8fafd 0%, #eef5fd 35%, #e8f3fd 100%);
+    /* Like the logo stroke: deep blue low-left, sky blue in the middle, light cyan up-right. */
+    radial-gradient(55% 45% at 50% 58%, rgba(0, 172, 250, 0.55), transparent 72%),
+    radial-gradient(65% 55% at 12% 92%, rgba(0, 96, 224, 0.62), transparent 72%),
+    radial-gradient(60% 50% at 90% 75%, rgba(11, 205, 255, 0.55), transparent 72%),
+    linear-gradient(180deg, #f7fbff 0%, #dff1fe 30%, #9fd8fb 70%, #4fa8f0 100%);
 }
 .chat-container--home > .input-bar .input-bar__wrapper {
   border-radius: 22px;
@@ -34,9 +35,9 @@
   }
   .chat-container.chat-container--home {
     background:
-      radial-gradient(60% 45% at 50% 62%, rgba(0, 172, 250, 0.22), transparent 70%),
-      radial-gradient(70% 50% at 20% 85%, rgba(11, 205, 255, 0.14), transparent 70%),
-      radial-gradient(70% 50% at 85% 80%, rgba(0, 96, 224, 0.26), transparent 70%),
+      radial-gradient(55% 45% at 50% 58%, rgba(0, 172, 250, 0.34), transparent 72%),
+      radial-gradient(65% 55% at 12% 92%, rgba(0, 96, 224, 0.50), transparent 72%),
+      radial-gradient(60% 50% at 90% 75%, rgba(11, 205, 255, 0.28), transparent 72%),
       linear-gradient(180deg, #121318 0%, #15161f 100%);
   }
 }

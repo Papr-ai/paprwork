@@ -7,6 +7,9 @@
  */
 import { useEffect, useRef, useState } from "react";
 
+/** Where the poster is grabbed in the recording (appDemoRender.cjs: seconds * 0.72). */
+const POSTER_AT = 0.72;
+
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -47,20 +50,34 @@ export function DemoVideo({
 
     const host = el.closest<HTMLElement>("[data-hover-play]") ?? el.parentElement;
     if (!host) return;
-    // Leaving rewinds, so the next hover starts the story from the top (and the poster shows).
-    const leave = () => { stop(); el.currentTime = 0; };
+    // Leaving parks on the poster frame (recorded at 72% of the story, the hold point).
+    // Rewinding to 0 would show frame 0, the empty backdrop before the story fades in: a blank card.
+    let parked = false;
+    const park = () => { el.currentTime = el.duration * POSTER_AT; parked = true; };
+    // Length not known yet (left before it loaded): park as soon as it is, unless playing again.
+    const parkWhenReady = () => { if (el.paused) park(); };
+    const leave = () => {
+      stop();
+      if (Number.isFinite(el.duration) && el.duration > 0) park();
+      else el.addEventListener("loadedmetadata", parkWhenReady, { once: true });
+    };
+    const enter = () => {
+      if (parked) { el.currentTime = 0; parked = false; }
+      play();
+    };
     const focusOut = (e: FocusEvent) => { if (!host.contains(e.relatedTarget as Node | null)) leave(); };
-    host.addEventListener("pointerenter", play);
+    host.addEventListener("pointerenter", enter);
     host.addEventListener("pointerleave", leave);
-    host.addEventListener("focusin", play);
+    host.addEventListener("focusin", enter);
     host.addEventListener("focusout", focusOut);
     document.addEventListener("visibilitychange", leave);
     return () => {
-      host.removeEventListener("pointerenter", play);
+      host.removeEventListener("pointerenter", enter);
       host.removeEventListener("pointerleave", leave);
-      host.removeEventListener("focusin", play);
+      host.removeEventListener("focusin", enter);
       host.removeEventListener("focusout", focusOut);
       document.removeEventListener("visibilitychange", leave);
+      el.removeEventListener("loadedmetadata", parkWhenReady);
       stop();
     };
   }, [still, src, autoPlay]);
