@@ -1,4 +1,4 @@
-<!-- sleep-prompt-version: 27 -->
+<!-- sleep-prompt-version: 28 -->
 
 # Sleep Cycle
 
@@ -47,12 +47,8 @@ find "$PAPR_HOME/Chats" -name '*.txt' -mtime -7 -print | head -15
 # read_file or grep key chats for decisions, preferences, project changes
 ```
 
-**E. Brand steward (apps edited in the last 7 days)** — drift from the workspace brand
-```bash
-find "$PAPR_HOME/apps" -maxdepth 2 \( -name '*.css' -o -name 'brand.json' \) -mtime -7 -not -path '*/dist/*' -print 2>/dev/null | head -60
-grep -rhoE -- '--(accent|accent-2|brand-[a-z]+)\s*:\s*#[0-9A-Fa-f]{3,8}|font-family\s*:[^;]{1,80}' $(find "$PAPR_HOME/apps" -maxdepth 2 -name '*.css' -mtime -7 -not -path '*/dist/*' 2>/dev/null | head -60) 2>/dev/null | sort | uniq -c | sort -rn | head -20
-```
-Compare against `brand.json`. Same value in 2+ apps → one `suggest_brand_change` with the apps as evidence. Don't edit apps, and don't report apps that hardcode colors: older apps are left as they are.
+**E. Brand steward (required every run)** — read **Brand drift** in preloaded context. It already lists every value 2+ apps edited this week set themselves (Papr defaults and values already in the brand are filtered out).
+For each line that looks like the team's real brand, call `suggest_brand_change` once, with those apps as `evidence`. Skip a line only if it is clearly a one-off (a chart color, a test app). If the section says no drift, do nothing. Don't edit apps, and don't report apps that hardcode colors: older apps are left as they are.
 
 **D. Brand signals (chats + mini-apps)** — explicit statements, approvals, and per-app overrides
 ```bash

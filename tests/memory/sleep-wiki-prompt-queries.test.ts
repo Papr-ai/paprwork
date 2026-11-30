@@ -26,9 +26,9 @@ describe("Sleep/Wiki prompt templates", () => {
   it("bumps version constants match template headers", () => {
     const sleep = readTemplate("SLEEP.md");
     const wiki = readTemplate("WIKI_WRITER.md");
-    expect(sleep).toMatch(/sleep-prompt-version:\s*27/);
+    expect(sleep).toMatch(/sleep-prompt-version:\s*28/);
     expect(wiki).toMatch(/wiki-writer-prompt-version:\s*12/);
-    expect(SLEEP_PROMPT_VERSION).toBe(27);
+    expect(SLEEP_PROMPT_VERSION).toBe(28);
     expect(WIKI_WRITER_PROMPT_VERSION).toBe(12);
   });
 
