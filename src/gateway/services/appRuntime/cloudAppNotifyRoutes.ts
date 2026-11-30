@@ -114,6 +114,16 @@ export function registerNotifyRoutes(app: Express, deps: NotifyDeps): void {
     return { resolved: n > 0, teammates: n };
   }));
 
+  // Presses on this app's action items made in Papr Work while the app wasn't open (each handed over once).
+  r.post("/actions/claim", h(async (_req, c) => {
+    const rows = ((await mem(c, "/actions/claim", "POST", { appId: c.appId })).actions as Row[]) ?? [];
+    const pre = (kind: unknown) => `app:${c.appId}:${String(kind)}:`;
+    return { actions: rows.map((a) => {
+      const key = String(a.key ?? "");
+      return { key: key.startsWith(pre(a.kind)) ? key.slice(pre(a.kind).length) : key, kind: String(a.kind ?? ""), action: String(a.action ?? "") };
+    }) };
+  }));
+
   r.get("/people", h(async (_req, c) => ({
     people: (await deps.people(c)).map((m) => ({ ...m, me: m.userId === c.userId })),
   })));

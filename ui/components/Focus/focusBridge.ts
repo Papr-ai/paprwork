@@ -132,10 +132,17 @@ export function useFocusFeed() {
           // A button on an app's action item, or "done": open the app and hand it the press.
           if (!n || n.owner.kind !== "app") break;
           const action = String(a.action ?? "");
-          openNoticeOwner(n.owner, n.key);
-          deliverAppNoticeAction(n.owner.id, { key: appKeyOf(n.key, n.source.id, n.kind), kind: n.kind, action });
+          const press = await gateway.send("notifications:app-press", { key: n.key, action, appId: n.owner.id }).catch(() => null);
+          const where = press?.success ? (press.data as { local?: boolean; recorded?: boolean; error?: string }) : { local: true };
+          if (where.local !== false) {
+            openNoticeOwner(n.owner, n.key);
+            deliverAppNoticeAction(n.owner.id, { key: appKeyOf(n.key, n.source.id, n.kind), kind: n.kind, action });
+          }
           if (action === "done") await gateway.send("notifications:resolve", { key: n.key }).catch(() => null);
-          return { ok: true, toast: action === "done" ? { text: "Marked done" } : undefined };
+          if (where.local === false && !where.recorded && action !== "done") return { ok: false, toast: { text: where.error ?? `Couldn't reach ${n.owner.name}` } };
+          // Published-only app: it runs the press next time it's open (the item stays until it resolves it).
+          const name = n.owner.name || n.source.name || "the app";
+          return { ok: true, toast: action === "done" ? { text: "Marked done" } : where.local === false ? { text: `Sent to ${name}` } : undefined };
         }
         case "later": if (!n) break; await putOff(n.key); return { ok: true, toast: { text: `Back ${whenLabel(laterUntil())}`, undo: { op: "unlater", args: { key: n.key } } } };
         case "unlater": await bringBack(String(a.key)); return { ok: true };

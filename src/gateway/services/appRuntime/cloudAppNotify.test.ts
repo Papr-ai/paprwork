@@ -20,6 +20,7 @@ async function serve(who: NotifyCaller | "signed-out" | null = caller) {
       { key: "chat.done:c1", kind: "chat.done", state: "open", source: { type: "agent", id: "pen" } }] };
     if (path === "/send") return { sent: (body as { to: string[] }).to };
     if (path === "/send/resolve") return { resolved: 2 };
+    if (path === "/actions/claim") return { actions: [{ key: "app:pub-app:approval.needed:r1", kind: "approval.needed", action: "approve" }] };
     return { notice: {}, notices: [] };
   });
   const app = express();
@@ -96,6 +97,13 @@ describe("apps.papr.ai /api/notify", () => {
     expect((await s.call("resolve", { key: "r1" })).json).toEqual({ resolved: true, teammates: 2 });
     expect(s.mem.mock.calls[s.mem.mock.calls.length - 1]?.slice(1)).toEqual(["/send/resolve", "POST", { group: "app:pub-app:item:r1" }]);
     expect((await s.call("people")).json.people).toEqual([{ userId: "u1", name: "Me", email: "a@x", me: true }, { userId: "u2", name: "Sam", email: "s@x", me: false }]);
+    s.close();
+  });
+
+  it("claims presses made in Papr Work for this app, with the app's own keys", async () => {
+    const s = await serve();
+    expect((await s.call("actions/claim", {})).json).toEqual({ actions: [{ key: "r1", kind: "approval.needed", action: "approve" }] });
+    expect(s.mem.mock.calls[s.mem.mock.calls.length - 1]?.slice(1)).toEqual(["/actions/claim", "POST", { appId: "pub-app" }]);
     s.close();
   });
 
