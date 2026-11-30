@@ -1463,11 +1463,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         onDismissProviderNotice={handleDismissProviderNotice}
         contextLead={get.pill}
         contextNotice={get.error}
-        appsMenu={
-          isHome ? undefined : (
-            <ChatAppsMenu onGet={get.onGet} onOpenApp={openAppInContext} />
-          )
-        }
+        appsMenu={<ChatAppsMenu onGet={get.onGet} onOpenApp={openAppInContext} />}
       />
 
       {isHome ? <NewChatHomeBottom home={home} onGet={get.onGet} onOpenApp={openAppInContext} /> : null}

@@ -22,7 +22,7 @@
 .chat-container--home > .input-bar {
   width: min(720px, calc(100% - 40px));
   /* The greeting stays put; the input sits lower, nearer the hand. */
-  margin: clamp(16px, 14vh, 150px) auto 0;
+  margin: clamp(16px, 22vh, 240px) auto 0;
   flex: none;
 }
 
@@ -78,7 +78,9 @@
 /* Your apps / Team / Discover: the Apps page lists, under the input. */
 .nch-bottom { flex: 1 0 auto; padding: 0 20px 28px; }
 .nch-discover.apps-view { width: min(1040px, 100%); height: auto; min-height: 0; margin: 36px auto 0; display: block; background: transparent; overflow: visible; }
-.nch-discover__h { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 14px; }
+/* Tabs centred under the input; See all stays at the right edge. */
+.nch-discover__h { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin: 0 2px 16px; }
+.nch-discover__h .nch-link { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
 .nch-discover__t { margin: 0; font-size: 15px; font-weight: 650; color: var(--nch-ink); }
 .nch-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--nch-fill); }
 .nch-tab { height: 28px; padding: 0 14px; border: none; border-radius: 999px; background: transparent; color: var(--nch-mid); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -101,6 +103,6 @@
 
 @media (max-width: 560px) {
   .nch-top { min-height: 26vh; padding-top: 12px; }
-  .chat-container--home > .input-bar { margin-top: 6vh; }
+  .chat-container--home > .input-bar { margin-top: 10vh; }
   .nch-greeting { font-size: 23px; }
 }

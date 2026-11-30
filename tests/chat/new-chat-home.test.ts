@@ -205,6 +205,15 @@ describe("wiring", () => {
     expect(read("ui/components/Chat/ContextPills.tsx")).not.toContain("Add context");
   });
 
+  it("new chat: Apps sits right of + on every chat; tabs show cards only", () => {
+    expect(chat).toContain("appsMenu={<ChatAppsMenu");
+    const home = read("ui/components/Chat/NewChatHome.tsx");
+    expect(home.match(/\n\s+bare\n/g)).toHaveLength(2);
+    const view = read("ui/components/Apps/CommunityAppsView.tsx");
+    expect(view).toContain("!bare && !loading && !error");
+    expect(view).toContain("resultsHeading || bare ? null");
+  });
+
   it("the old 4-starter welcome is gone", () => {
     expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/WelcomeMessage.tsx"))).toBe(false);
   });
