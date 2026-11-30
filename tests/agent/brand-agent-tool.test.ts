@@ -138,7 +138,7 @@ describe("agent guidance", () => {
   });
   it("the sleep cycle only suggests, and the old promote rule is gone", () => {
     const sleep = read("src/resources/workspace-templates/SLEEP.md");
-    expect(sleep).toMatch(/sleep-prompt-version: 27/);
+    expect(sleep).toMatch(/sleep-prompt-version: 28/);
     expect(sleep).toMatch(/suggest_brand_change/);
     expect(sleep).toMatch(/Never write `brand\.json` or `BRAND\.md`/);
     expect(sleep).not.toMatch(/update `brand\.json` using the \*\*canonical schema\*\*/);
