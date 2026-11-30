@@ -17,6 +17,8 @@ import { papr as paprConnectModule } from "./papr-connect.ts";
 import { search as paprSearch } from "./papr-search.ts";
 import { onHandoff, type PaprHandoff } from "./papr-handoff.ts";
 import { notify, onNotificationAction, people, type PaprNotificationAction, type PaprNotifyOptions, type PaprNotifyResult, type PaprPerson } from "./papr-notify.ts";
+// Registers <papr-notifications> (the bell for published apps; hidden inside Papr Work).
+import "./papr-notifications.ts";
 import {
   subscribeJobEvents,
   type SubscribeJobEventsOptions,

@@ -86,6 +86,10 @@ const AGENT_HINTS: Record<string, Pick<MiniAppSdkModule, "summary" | "exports">>
       summary: "Send notifications of kinds declared in metadata.json notifications.kinds (users can turn each kind off)",
       exports: "papr.notify({ kind, title, body?, key?, level?, forYou?, to?, needsAction?, due?, actions? }), papr.notify.resolve(key), papr.onNotificationAction(fn), papr.people() (prefer papr-sdk import)",
     },
+    "papr-notifications.ts": {
+      summary: "<papr-notifications> bell for published apps: the signed-in visitor's notices from this app with your buttons (hidden inside Papr Work)",
+      exports: "<papr-notifications></papr-notifications> (registered by papr-sdk import)",
+    },
     "papr-search.ts": {
       summary: "Index app items in Papr Memory and search them by meaning (Claude finds them via papr_search)",
       exports: "papr.search.index / query / remove (prefer papr-sdk import)",

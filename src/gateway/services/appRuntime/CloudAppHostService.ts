@@ -144,6 +144,7 @@ import {
 } from "./CloudAppPreviewService.js";
 import { rasterizePreviewIconForOpenGraph } from "../../utils/openGraphIconRaster.js";
 import { registerDiscoverRoutes } from "./cloudAppDiscoverPage.js";
+import { registerNotifyRoutes, type NotifyCaller } from "./cloudAppNotifyRoutes.js";
 import {
   PAPR_APP_META_RELATIVE_PATH,
   readCloudAppMetaFromContent,
@@ -484,6 +485,8 @@ export class CloudAppHostService {
 
     app.get("/api/access", (req, res) => void this.handleAccess(req, res));
     app.get("/api/members", (req, res) => void this.handleMembers(req, res));
+    // papr.notify in the published app: the signed-in visitor's notifications for this app.
+    registerNotifyRoutes(app, { caller: (req) => this.notifyCaller(req), people: (c) => this.notifyPeople(c) });
     app.get("/api/db/schema", (req, res) => this.handleSchema(req, res));
     app.post("/api/db/query", (req, res) => this.handleQuery(req, res));
     const handleBatchQueryRoute = (req: Request, res: Response): void => {
@@ -1451,6 +1454,25 @@ export class CloudAppHostService {
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
+  }
+
+  /** papr.notify on the web: who is asking, for which app, and its published metadata.json (declared kinds). */
+  private async notifyCaller(req: Request): Promise<NotifyCaller | "signed-out" | null> {
+    const runtimeAuth = this.buildRuntimeAuth(req);
+    const token = this.auth.getSessionToken(req);
+    if (!runtimeAuth) return null;
+    if (!token) return "signed-out";
+    const access = await this.resolveAccess(req);
+    if (!access?.canRead || !access.appId) return null;
+    const meta = await fetchCachedRuntimeRepoFile(runtimeAuth, "metadata.json").catch(() => null);
+    let appName = runtimeAuth.slug;
+    try { const t = (JSON.parse(meta?.content ?? "{}") as { title?: unknown }).title; if (typeof t === "string" && t.trim()) appName = t.trim(); } catch { /* keep slug */ }
+    return { token, userId: this.auth.getExternalUserId(req), appId: access.appId, appName, metadata: meta?.content ?? null, namespaceId: access.namespaceId ?? runtimeAuth.namespaceId };
+  }
+
+  private async notifyPeople(c: NotifyCaller): Promise<{ userId: string; name: string; email: string }[]> {
+    const r = await listMiniAppMembers({ sessionToken: c.token, namespaceId: c.namespaceId });
+    return r.members.map((m) => ({ userId: m.userId, name: m.displayName ?? m.email ?? m.userId, email: m.email ?? "" }));
   }
 
   private async handleMembers(req: Request, res: Response): Promise<void> {
