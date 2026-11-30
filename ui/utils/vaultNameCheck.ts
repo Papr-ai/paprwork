@@ -46,6 +46,7 @@ export function suggestFreeName(name: string, taken: Iterable<string>): string {
 
 export type NameNotice =
   | { kind: "none" }
+  | { kind: "yours"; keyId: string }
   | { kind: "use-theirs"; owner: string; keyId?: string }
   | { kind: "ask-or-rename"; owner: string; ownerUserId: string; suggestion: string };
 
@@ -59,8 +60,11 @@ export function nameNotice(input: {
   ownerName: (userId?: string) => string;
   sharedWithMeKeyId?: string;
   myKeyNames: Iterable<string>;
+  /** Your own key with exactly this name (checked locally, instantly). Saving would overwrite it. */
+  myKeyIdWithName?: string;
 }): NameNotice {
   const { check } = input;
+  if (input.myKeyIdWithName) return { kind: "yours", keyId: input.myKeyIdWithName };
   if (!check || check.status !== "taken" || !check.ownerUserId) return { kind: "none" };
   const owner = input.ownerName(check.ownerUserId);
   if (check.youHaveAccess) return { kind: "use-theirs", owner, keyId: input.sharedWithMeKeyId };
