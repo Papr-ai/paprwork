@@ -2,7 +2,7 @@
  * Workspace team APIs shared by Electron IPC and the gateway agent tools.
  */
 
-import { getPaprTeamPlatformUrl } from "./paprPlatformUrl.js";
+import { getConfiguredParseGraphqlUrl, getPaprTeamPlatformUrl } from "./paprPlatformUrl.js";
 
 export interface WorkspaceMemberUser {
   objectId: string;
@@ -156,8 +156,7 @@ export async function fetchWorkspaceMembers(
     .filter((member): member is WorkspaceMember => member !== null);
 }
 
-const PARSE_GRAPHQL_URL =
-  process.env.PARSE_GRAPHQL_URL ?? "https://server.papr.ai/graphql";
+const PARSE_GRAPHQL_URL = getConfiguredParseGraphqlUrl();
 const PARSE_APP_ID =
   process.env.PARSE_APP_ID ?? "671e705a-f735-4ec0-8474-15899a475440";
 
