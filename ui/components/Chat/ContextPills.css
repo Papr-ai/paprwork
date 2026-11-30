@@ -73,3 +73,19 @@
   background: var(--error);
   color: white;
 }
+
+/* "App · Pen Run": says what kind of thing is in context. */
+.context-pill__kind { color: var(--text-tertiary); font-weight: 500; }
+.context-pill__kind::after { content: "\00b7"; margin-left: var(--space-2); }
+
+/* Pending Get from the Apps menu: same pill, in the accent colour. */
+.context-pill--get { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.context-pill--get .context-pill__kind { color: inherit; opacity: 0.75; }
+
+/* The + left of Apps in the input footer. */
+.context-add {
+  width: 26px; height: 26px; display: grid; place-items: center; flex: none;
+  border: 1px solid var(--border-color); border-radius: 50%; background: transparent;
+  color: var(--text-secondary); cursor: pointer; transition: all 0.15s var(--ease, ease);
+}
+.context-add:hover, .context-add.is-on { background: var(--hover-bg); color: var(--text-primary); border-color: var(--primary-color); }

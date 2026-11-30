@@ -187,6 +187,24 @@ describe("wiring", () => {
     expect(read("ui/components/Apps/CommunityAppsView.tsx")).toContain("!hideFeatured &&");
   });
 
+  it("picking an app puts an App pill in the input, not prompt text", () => {
+    const hook = read("ui/components/Chat/useNewChatGet.tsx");
+    const bar = read("ui/components/Chat/InputBar.tsx");
+    expect(hook).not.toContain("editText(getPrompt");
+    expect(hook).toContain('className="context-pill context-pill--get"');
+    expect(hook).toContain("addAppToContext(inputBarRef, localAppId)");
+    expect(chat).toContain("contextLead={get.pill}");
+    expect(chat).toContain("addAppToContext(inputBarRef, id)");
+    expect(bar).toContain("lead={contextLead}");
+  });
+
+  it("+ (add context) sits in the footer left of Apps, not above the input", () => {
+    const bar = read("ui/components/Chat/InputBar.tsx");
+    expect(bar).toContain('data-testid="add-context"');
+    expect(bar.indexOf('data-testid="add-context"')).toBeLessThan(bar.indexOf("{appsMenu}"));
+    expect(read("ui/components/Chat/ContextPills.tsx")).not.toContain("Add context");
+  });
+
   it("the old 4-starter welcome is gone", () => {
     expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/WelcomeMessage.tsx"))).toBe(false);
   });

@@ -10,35 +10,18 @@ import "./ContextPills.css";
 interface ContextPillsProps {
   artifacts: Artifact[];
   onRemove: (id: string) => void;
-  onAddClick: () => void;
-  addButtonRef?: React.RefObject<HTMLButtonElement | null>;
+  /** Extra pill shown first (the pending Get from the Apps menu). */
+  lead?: React.ReactNode;
 }
 
 export function ContextPills({
   artifacts,
   onRemove,
-  onAddClick,
-  addButtonRef,
+  lead,
 }: ContextPillsProps) {
   return (
     <div className="context-pills">
-      <button
-        ref={addButtonRef}
-        type="button"
-        className="context-pill context-pill--add"
-        onClick={onAddClick}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-          <path
-            d="M12 5v14M5 12h14"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-        </svg>
-        <span>Add context</span>
-      </button>
-
+      {lead}
       {artifacts.map((artifact) => (
         <div key={artifact.id} className="context-pill">
           <span className="context-pill__icon">
@@ -107,6 +90,7 @@ export function ContextPills({
               </svg>
             )}
           </span>
+          {artifact.type === "app" ? <span className="context-pill__kind">App</span> : null}
           <span className="context-pill__title">{artifact.title}</span>
           <button
             className="context-pill__remove"

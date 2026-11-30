@@ -21,7 +21,8 @@
 /* The empty chat is one scrolling page: top, input, Discover. */
 .chat-container--home > .input-bar {
   width: min(720px, calc(100% - 40px));
-  margin: 0 auto;
+  /* The greeting stays put; the input sits lower, nearer the hand. */
+  margin: clamp(16px, 14vh, 150px) auto 0;
   flex: none;
 }
 
@@ -100,5 +101,6 @@
 
 @media (max-width: 560px) {
   .nch-top { min-height: 26vh; padding-top: 12px; }
+  .chat-container--home > .input-bar { margin-top: 6vh; }
   .nch-greeting { font-size: 23px; }
 }
