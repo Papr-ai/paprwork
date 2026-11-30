@@ -78,6 +78,7 @@
 .nch-bottom { flex: 1 0 auto; padding: 0 20px 28px; }
 .nch-discover.apps-view { width: min(1040px, 100%); height: auto; min-height: 0; margin: 36px auto 0; display: block; background: transparent; overflow: visible; }
 .nch-discover__h { display: flex; align-items: center; justify-content: space-between; margin: 0 2px 14px; }
+.nch-discover__t { margin: 0; font-size: 15px; font-weight: 650; color: var(--nch-ink); }
 .nch-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--nch-fill); }
 .nch-tab { height: 28px; padding: 0 14px; border: none; border-radius: 999px; background: transparent; color: var(--nch-mid); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .nch-tab.is-on { background: var(--nch-card); color: var(--nch-ink); box-shadow: 0 1px 4px rgba(10, 16, 32, 0.08); }

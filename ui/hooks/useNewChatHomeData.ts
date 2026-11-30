@@ -13,6 +13,7 @@ import { readCommunityCatalogCache, writeCommunityCatalogCache } from "../utils/
 import { fetchCloudLineageIndex } from "../utils/cloudCatalogInstall";
 import { resolveLocalAppIdForCatalogEntry, type CloudLineageIndex } from "../utils/communityAppLocalOpen";
 import { useArtifacts } from "./useArtifacts";
+import { teamSharedEntries } from "../components/Apps/TeamAppsCollection";
 import type { Artifact } from "../stores/artifactsStore";
 import type { CommunityCatalog, CommunityCatalogEntry } from "../../src/core/types/communityCatalog";
 import type { HomeServer } from "../utils/newChatHome";
@@ -110,4 +111,32 @@ export function useRecentApps(limit: number): Artifact[] {
         .slice(0, limit),
     [artifacts, limit],
   );
+}
+
+/**
+ * How many apps your team shares (not yours). The Team tab only shows when this is > 0,
+ * so the new chat never opens on an empty list. Paints from cache, then refreshes.
+ */
+export function useTeamAppCount(namespaceId: string | null | undefined): number {
+  const [n, setN] = useState(() => {
+    const c = namespaceId ? readCommunityCatalogCache("namespace", namespaceId, { allowStale: true }) : null;
+    return c ? teamSharedEntries(c.entries).length : 0;
+  });
+  useEffect(() => {
+    if (!namespaceId) return setN(0);
+    let stale = false;
+    gateway
+      .send("bundle:fetch-community-catalog", { scope: "namespace", namespaceId }, { timeoutMs: 60_000 })
+      .then((res) => {
+        const next = res.data as CommunityCatalog;
+        if (stale || !next) return;
+        writeCommunityCatalogCache("namespace", namespaceId, next);
+        setN(teamSharedEntries(next.entries ?? []).length);
+      })
+      .catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [namespaceId]);
+  return n;
 }

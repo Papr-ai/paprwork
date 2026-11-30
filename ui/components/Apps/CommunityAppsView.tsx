@@ -119,6 +119,8 @@ export interface CommunityAppsViewProps {
    */
   onGetInChat?: (entry: CommunityCatalogEntry) => void;
   onOpenInChat?: (appId: string, title: string) => void;
+  /** Skip the big "App of the week" banner (the new chat screen shows just the cards). */
+  hideFeatured?: boolean;
 }
 
 function defaultLoadingLabel(scope: CommunityCatalogScope): string {
@@ -255,6 +257,7 @@ export function CommunityAppsView({
   libraryMenuFor,
   onGetInChat,
   onOpenInChat,
+  hideFeatured = false,
 }: CommunityAppsViewProps) {
   const [catalog, setCatalog] = useState<CommunityCatalog | null>(null);
   const [loading, setLoading] = useState(true);
@@ -868,7 +871,7 @@ export function CommunityAppsView({
 
   // Community "Featured": a publisher headline wins, then the most-installed app.
   const featured =
-    scope === "global" && !resultsHeading && !searchQuery && category === null
+    scope === "global" && !hideFeatured && !resultsHeading && !searchQuery && category === null
       ? pickFeaturedCatalogEntry(publicWorkspaceEntries)
       : null;
   const gridEntries =

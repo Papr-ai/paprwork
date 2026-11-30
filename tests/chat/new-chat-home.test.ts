@@ -179,6 +179,14 @@ describe("wiring", () => {
     expect(view).toMatch(/if \(onOpenInChat\)/);
   });
 
+  it("Discover in chat has no featured banner; Team only shows when the team shares apps", () => {
+    const home = read("ui/components/Chat/NewChatHome.tsx");
+    expect(home).toMatch(/scope="global"\s+hideFeatured/);
+    expect(home).toContain("teamCount > 0");
+    expect(home).toMatch(/recent\.length \? "mine" : "discover"/);
+    expect(read("ui/components/Apps/CommunityAppsView.tsx")).toContain("!hideFeatured &&");
+  });
+
   it("the old 4-starter welcome is gone", () => {
     expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/WelcomeMessage.tsx"))).toBe(false);
   });

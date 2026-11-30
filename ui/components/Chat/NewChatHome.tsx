@@ -23,7 +23,7 @@ import { rowLine } from "../../utils/homeStatus";
 import { usePaprNamespace } from "../../hooks/usePaprNamespace";
 import { useTabStore } from "../../stores/tabStore";
 import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore";
-import { useHomeCatalog, useHomeServers, useInstalledLookup, useRecentApps } from "../../hooks/useNewChatHomeData";
+import { useHomeCatalog, useHomeServers, useInstalledLookup, useRecentApps, useTeamAppCount } from "../../hooks/useNewChatHomeData";
 import { discoverPicks, greeting, pillState, toolsWantedBy } from "../../utils/newChatHome";
 import type { CommunityCatalogEntry } from "../../../src/core/types/communityCatalog";
 
@@ -129,14 +129,16 @@ export function NewChatHomeBottom({
 }) {
   const papr = usePaprNamespace();
   const recent = useRecentApps(8);
-  const showTeam = papr.isLoggedIn && Boolean(papr.namespaceId);
+  const teamCount = useTeamAppCount(papr.isLoggedIn ? papr.namespaceId : null);
+  // Team only when your team actually shares something; otherwise it's an empty tab.
+  const showTeam = papr.isLoggedIn && Boolean(papr.namespaceId) && teamCount > 0;
   const tabs: [HomeTab, string][] = [
     ...(recent.length ? ([["mine", "Your apps"]] as [HomeTab, string][]) : []),
     ...(showTeam ? ([["team", "Team"]] as [HomeTab, string][]) : []),
     ["discover", "Discover"],
   ];
   const [picked, setPicked] = useState<HomeTab | null>(null);
-  // Your apps when you have some, otherwise Discover (never open on an empty Team list).
+  // Your apps when you have some, otherwise Discover (Team is the side door, never the default).
   const tab: HomeTab = picked && tabs.some(([k]) => k === picked) ? picked : recent.length ? "mine" : "discover";
   const getInChat = (e: CommunityCatalogEntry) => onGet(e, home.installed.localAppId(e));
   const seeAll = () =>
@@ -152,6 +154,9 @@ export function NewChatHomeBottom({
       {/* apps-view + ah: the Apps page tokens, so these are the same cards, not lookalikes. */}
       <section className="nch-discover apps-view ah" aria-label="Apps">
         <div className="nch-discover__h">
+          {tabs.length === 1 ? (
+            <h3 className="nch-discover__t">{tabs[0][1]}</h3>
+          ) : (
           <div className="nch-tabs" role="tablist">
             {tabs.map(([k, label]) => (
               <button
@@ -166,6 +171,7 @@ export function NewChatHomeBottom({
               </button>
             ))}
           </div>
+          )}
           <button type="button" className="nch-link" onClick={seeAll}>
             See all
           </button>
@@ -188,6 +194,7 @@ export function NewChatHomeBottom({
           <CommunityAppsView
             key="nch-discover"
             scope="global"
+            hideFeatured
             loadingLabel="Loading Discover..."
             searchQuery=""
             hideToolbar
