@@ -12,7 +12,7 @@ const metadata = JSON.stringify({ title: "CRM", notifications: { kinds: [
 const caller: NotifyCaller = { token: "tok", userId: "u1", appId: "pub-app", appName: "CRM", metadata, namespaceId: "ns" };
 
 async function serve(who: NotifyCaller | "signed-out" | null = caller) {
-  const mem = vi.fn(async (_t: string, path: string, _m?: string, body?: unknown) => {
+  const mem = vi.fn(async (_c: NotifyCaller, path: string, _m?: string, body?: unknown) => {
     if (path.startsWith("?")) return { notices: [
       { key: "app:pub-app:deal.won:1", kind: "deal.won", state: "open", source: { type: "app", id: "pub-app" } },
       { key: "app:pub-app:deal.won:2", kind: "deal.won", state: "done", source: { type: "app", id: "pub-app" } },
@@ -32,6 +32,32 @@ async function serve(who: NotifyCaller | "signed-out" | null = caller) {
   };
   return { call, mem, close: () => srv.close() };
 }
+
+describe("apps.papr.ai /api/notify: which org a notice lands in", () => {
+  it("uses the app's workspace key acting as the visitor; falls back to the session if they can't act there", async () => {
+    const { registerNotifyRoutes: reg } = await import("./cloudAppNotifyRoutes.js");
+    const calls: { url: string; headers: Record<string, string> }[] = [];
+    const real = globalThis.fetch;
+    let first = true;
+    const fake = vi.fn(async (url: string, init: RequestInit) => {
+      if (!String(url).includes("/v1/cloud/notices")) return real(url, init);
+      calls.push({ url: String(url), headers: init.headers as Record<string, string> });
+      if (first) { first = false; return new Response("{}", { status: 403 }); }
+      return new Response(JSON.stringify({ notices: [] }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fake);
+    const app = express();
+    reg(app, { caller: async () => ({ ...caller, apiKey: "ns-key" }), people: async () => [] });
+    const srv = app.listen(0);
+    await real(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/api/notify/list`);
+    srv.close();
+    vi.unstubAllGlobals();
+    expect(calls[0].headers["X-API-Key"]).toBe("ns-key");
+    expect(calls[0].url).toContain("external_user_id=u1");
+    expect(calls[1].headers["X-Session-Token"]).toBe("tok");
+    expect(calls[1].url).not.toContain("external_user_id");
+  });
+});
 
 describe("apps.papr.ai /api/notify", () => {
   it("sends a declared kind to yourself as the same notice the desktop raises", async () => {
