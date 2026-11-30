@@ -7,7 +7,7 @@
   --nch-card: var(--popover-bg, #fff);
   --nch-fill: rgba(0, 0, 0, 0.05);
   --nch-accent: var(--papr-blue-deep, #0060e0);
-  --nch-panel: rgba(250, 250, 252, 0.92);
+  --nch-panel: #f2f3f5;
   overflow-y: auto;
 }
 .chat-container--home > .input-bar .input-bar__wrapper {
@@ -20,7 +20,7 @@
     --nch-card: rgba(255, 255, 255, 0.06);
     --nch-fill: rgba(255, 255, 255, 0.08);
     --nch-accent: #4c9bff;
-    --nch-panel: rgba(28, 30, 38, 0.92);
+    --nch-panel: rgba(255, 255, 255, 0.05);
   }
 }
 
