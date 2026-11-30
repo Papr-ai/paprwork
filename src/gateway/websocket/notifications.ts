@@ -122,6 +122,16 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         sendResponse(ws, { id: message.id, success: true, data: await resolveAppItem(p.appId, p.key.slice(0, 200)) });
         return;
       }
+      case "notifications:app-press": {
+        // A button (or Done) on an app's action item in Focus. Installed here: the UI opens the app
+        // and hands it over. Published-only: keep the press on the server; the app claims it when it opens.
+        if (typeof p.key !== "string" || typeof p.action !== "string" || typeof p.appId !== "string") throw new Error("key, action and appId required");
+        const { localAppFor } = await import("../services/collab/mentions.js");
+        if (await localAppFor(p.appId).catch(() => null)) { sendResponse(ws, { id: message.id, success: true, data: { local: true } }); return; }
+        const { recordRemotePress } = await import("../services/notifications/appNotify.js");
+        sendResponse(ws, { id: message.id, success: true, data: { local: false, ...(await recordRemotePress(p.key, p.action)) } });
+        return;
+      }
       case "notifications:app-people": {
         const { team } = await import("../../core/tools/collab.js");
         const { getPaprUserId } = await import("../utils/paprUserId.js");

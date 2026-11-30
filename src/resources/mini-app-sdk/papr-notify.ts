@@ -132,5 +132,23 @@ export function onNotificationAction(fn: (a: PaprNotificationAction) => void | P
     void Promise.resolve(fn({ key: String(d.key ?? ""), kind: String(d.kind ?? ""), action: String(d.action ?? "") })).catch(() => {});
   };
   win.addEventListener("message", h);
-  return () => { win.removeEventListener?.("message", h); win.removeEventListener?.(NOTICE_ACTION_EVENT, onLocal as (e: MessageEvent) => void); };
+  // Published app: presses made in Papr Work's Focus while this app wasn't open wait on the server.
+  // Claim them now and whenever the tab comes back (each is handed over once, across tabs).
+  let claiming = false;
+  const claim = async () => {
+    if (claiming || !onWeb()) return;
+    claiming = true;
+    try {
+      const r = await web<{ actions?: PaprNotificationAction[] }>("actions/claim", {});
+      for (const a of failed(r) ? [] : r.actions ?? []) await Promise.resolve(fn({ key: String(a.key), kind: String(a.kind), action: String(a.action) })).catch(() => {});
+    } catch { /* offline: next time */ } finally { claiming = false; }
+  };
+  const onVisible = () => { if ((globalThis as { document?: { visibilityState?: string } }).document?.visibilityState !== "hidden") void claim(); };
+  const doc = (globalThis as { document?: { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void } }).document;
+  void claim();
+  doc?.addEventListener?.("visibilitychange", onVisible);
+  return () => {
+    win.removeEventListener?.("message", h); win.removeEventListener?.(NOTICE_ACTION_EVENT, onLocal as (e: MessageEvent) => void);
+    doc?.removeEventListener?.("visibilitychange", onVisible);
+  };
 }

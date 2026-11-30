@@ -47,6 +47,17 @@ export async function resolveAppItem(appId: string, key: string): Promise<{ reso
   return { resolved: local || teammates > 0, teammates };
 }
 
+/** A press on a published-only app's action item: the server keeps it until the app opens (claim). */
+export async function recordRemotePress(key: string, action: string): Promise<{ recorded: boolean; error?: string }> {
+  try {
+    const res = await cloudApiFetch("/v1/cloud/notices/actions", { method: "POST", body: { key: key.slice(0, 300), action: action.slice(0, 40) }, timeoutMs: 15_000 });
+    if (res.ok) return { recorded: true };
+    return { recorded: false, error: res.status === 404 ? "This app can't take presses from Papr Work yet" : `HTTP ${res.status}` };
+  } catch (e) {
+    return { recorded: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** Settings → Notifications: every app row carries its declared kinds (one chip each), and an installed
  *  app that declares kinds is listed before it has sent anything (Android channels). */
 export async function withAppKinds<C extends { apps: { id: string; name: string }[] }>(center: C): Promise<C & { apps: { id: string; name: string; kinds: AppNoticeKind[] }[] }> {

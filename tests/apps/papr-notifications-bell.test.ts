@@ -10,6 +10,7 @@ const notices = [
     createdAt: "2026-11-30T10:00:00Z", source: { id: "pub", name: "CRM" }, actions: [{ label: "Approve", intent: "app:approve" }, { label: "Open", intent: "open" }] },
   { key: "app:pub:deal.won:d1", kind: "deal.won", type: "event", level: "fyi", title: "Acme closed", state: "open", createdAt: "2026-11-30T11:00:00Z", source: { id: "pub", name: "CRM" } },
 ];
+let claimNext: { key: string; kind: string; action: string }[] = [];
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("papr.notify + <papr-notifications> on the web", () => {
@@ -19,6 +20,7 @@ describe("papr.notify + <papr-notifications> on the web", () => {
     delete (window as { paprAPI?: unknown }).paprAPI;
     fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const path = String(url);
+      if (path.endsWith("/actions/claim")) return new Response(JSON.stringify({ actions: claimNext.splice(0) }), { status: 200 });
       if (path.endsWith("/list")) return new Response(JSON.stringify({ notices }), { status: 200 });
       if (path.endsWith("/send")) {
         const b = JSON.parse(String(init?.body));
@@ -60,6 +62,18 @@ describe("papr.notify + <papr-notifications> on the web", () => {
     approve.click();
     await flush();
     expect(pressed).toEqual([{ key: "r1", kind: "approval.needed", action: "approve" }]);
+  });
+
+  it("a press made in Papr Work while the app was closed reaches onNotificationAction once, on load", async () => {
+    claimNext = [{ key: "r9", kind: "approval.needed", action: "reject" }];
+    const { onNotificationAction } = await import("../../src/resources/mini-app-sdk/papr-notify.ts");
+    const pressed: unknown[] = [];
+    onNotificationAction((a) => { pressed.push(a); });
+    await flush(); await flush();
+    expect(pressed).toEqual([{ key: "r9", kind: "approval.needed", action: "reject" }]);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await flush(); await flush();
+    expect(pressed).toHaveLength(1);
   });
 
   it("hides inside Papr Work and when signed out", async () => {
