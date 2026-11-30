@@ -10,6 +10,9 @@ import { MessageList } from "./MessageList";
 import { InputBar, InputBarRef } from "./InputBar";
 import { QueuedMessages, type QueuedMessage } from "./QueuedMessages";
 import { JobPermissionBanner } from "./JobPermissionBanner";
+import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "./NewChatHome";
+import { useNewChatGet } from "./useNewChatGet";
+import { resolveEmptyChatPaneReason } from "../../utils/emptyChatPaneReason";
 import { useAgent } from "../../hooks/useAgent";
 import { useAuthStatus } from "../../hooks/useAuthStatus";
 import { useOllama } from "../../hooks/useOllama";
@@ -1288,6 +1291,22 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     selectedModel,
   ]);
 
+  /**
+   * New chat screen (paprwork#1179): an empty chat that loaded fine (or is brand
+   * new). A chat whose history failed to load keeps MessageList, which says so.
+   * The first send adds the user message, which drops the input to the bottom.
+   */
+  const historyLoadFailed = chatState?.historyLoadFailed ?? false;
+  const knownMessageCount = useChatStore((state) => state.chats.find((c) => c.id === chatId)?.messageCount);
+  const isHome =
+    messages.length === 0 &&
+    !chatIsLoading &&
+    !isSending &&
+    !isWaitingForAgentSlot &&
+    resolveEmptyChatPaneReason({ historyLoadFailed, knownMessageCount }) === "new-chat";
+  const home = useNewChatHome();
+  const get = useNewChatGet(chatId, inputBarRef);
+
   const handleDismissProviderNotice = useCallback(() => {
     setError(null);
     setNeedsStreamRecovery(chatId, false);
@@ -1307,7 +1326,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
   return (
     <div
-      className={`chat-container${isFileDragOver ? " chat-container--file-drag" : ""}`}
+      className={`chat-container${isFileDragOver ? " chat-container--file-drag" : ""}${isHome ? " chat-container--home" : ""}`}
       data-testid="chat-container"
       onDragEnter={handleChatDragEnter}
       onDragLeave={handleChatDragLeave}
@@ -1367,7 +1386,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
       <JobPermissionBanner />
 
-      <MessageList
+      {isHome ? <NewChatHomeTop home={home} /> : null}
+
+      {!isHome && <MessageList
         chatId={chatId}
         messages={messages}
         isLoading={chatIsLoading}
@@ -1387,13 +1408,15 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
             agentWorking={isSending || isWaitingForModel || isWaitingForAgentSlot}
           />
         }
-      />
+      />}
+
+      {get.chip}
 
       <InputBar
         ref={inputBarRef}
         chatId={chatId}
         onFileAttachmentsAdded={() => setIsFileDragOver(false)}
-        onSend={handleSendMessage}
+        onSend={get.wrapSend(handleSendMessage)}
         onInterruptAndSend={handleInterruptAndSend}
         onQueue={handleQueueMessage}
         queuedCount={currentChatQueue.length}
@@ -1407,7 +1430,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         }}
         isSending={isSending || isWaitingForModel}
         placeholder={
-          (isWaitingForModel 
+          isHome
+            ? "Ask Pen anything, or describe what to build"
+            : (isWaitingForModel 
             ? `Preparing ${selectedModel.name}...` 
             : currentChatQueue.length > 0
               ? "Send follow-up..." 
@@ -1429,6 +1454,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         onResumeStream={() => void handleResumeStream()}
         onDismissProviderNotice={handleDismissProviderNotice}
       />
+
+      {isHome ? <NewChatHomeBottom home={home} onGet={get.onGet} /> : null}
 
       {contextInfo !== null ? (
         <ContextInspectorModal

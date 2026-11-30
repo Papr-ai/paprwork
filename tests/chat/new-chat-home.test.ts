@@ -1,0 +1,163 @@
+/**
+ * New chat screen (paprwork#1179): greeting, Connect your tools pill, Discover picks, Get prompt.
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+import {
+  appUses,
+  discoverPicks,
+  extraFromGetPrompt,
+  getPrompt,
+  greeting,
+  pillState,
+  toolsWantedBy,
+  type HomeServer,
+} from "../../ui/utils/newChatHome.js";
+import type { CommunityCatalogEntry } from "../../src/core/types/communityCatalog.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const read = (p: string) => fs.readFileSync(path.join(ROOT, p), "utf-8");
+
+const srv = (id: string, state = "disconnected", extra: Partial<HomeServer> = {}): HomeServer => ({
+  id,
+  name: id[0].toUpperCase() + id.slice(1),
+  url: `https://mcp.${id}.com/mcp`,
+  state,
+  ...extra,
+});
+
+const app = (name: string, extra: Partial<CommunityCatalogEntry> = {}): CommunityCatalogEntry => ({
+  catalogId: name,
+  source: "cloud",
+  name,
+  description: `${name} does things`,
+  version: "1",
+  author: "papr",
+  tags: [],
+  codeInstallable: true,
+  liveViewable: true,
+  ...extra,
+});
+
+describe("greeting", () => {
+  it("asks new users what to build first, by first name", () => {
+    expect(greeting("Amir Kabbara", true)).toBe("What should we build first, Amir?");
+  });
+  it("asks returning users what we're working on", () => {
+    expect(greeting("Amir", false)).toBe("What are we working on, Amir?");
+  });
+  it("leaves the name out when there isn't one (or it's an email)", () => {
+    expect(greeting("", true)).toBe("What should we build first?");
+    expect(greeting("a@b.com", false)).toBe("What are we working on?");
+  });
+});
+
+describe("Connect your tools pill", () => {
+  const all = ["notion", "linear", "github", "slack", "hubspot"].map((id) => srv(id));
+
+  it("with nothing connected suggests the popular tools, best first", () => {
+    const p = pillState(all);
+    expect(p.quiet).toBe(false);
+    expect(p.suggested.slice(0, 3).map((s) => s.id)).toEqual(["notion", "linear", "github"]);
+  });
+
+  it("with 2 connected still asks, and never suggests what is connected", () => {
+    const p = pillState([srv("notion", "connected"), srv("linear", "connected"), srv("github"), srv("slack")]);
+    expect(p.quiet).toBe(false);
+    expect(p.suggested.map((s) => s.id)).toEqual(["github", "slack"]);
+  });
+
+  it("with 3+ connected turns into quiet status", () => {
+    const p = pillState([srv("notion", "connected"), srv("linear", "connected"), srv("github", "connected"), srv("slack")]);
+    expect(p.quiet).toBe(true);
+    expect(p.connected).toHaveLength(3);
+  });
+
+  it("puts tools the shown apps need first", () => {
+    expect(pillState(all, ["hubspot"]).suggested[0].id).toBe("hubspot");
+  });
+
+  it("skips tools that need a client id (not one-click)", () => {
+    const p = pillState([srv("slack", "disconnected", { requiresClientId: true }), srv("notion")]);
+    expect(p.suggested.map((s) => s.id)).toEqual(["notion"]);
+  });
+});
+
+describe("Discover picks", () => {
+  it("shows installable public cloud apps, covers first, then most installed", () => {
+    const picks = discoverPicks([
+      app("Plain", { installCount: 50 }),
+      app("Covered", { coverUrl: "https://x/c.png", installCount: 1 }),
+      app("Popular", { installCount: 90 }),
+      app("Mine", { isOwned: true, coverUrl: "https://x" }),
+      app("Bundle", { source: "opensource" }),
+      app("View only", { codeInstallable: false }),
+      app("Unlisted", { communityCatalogListed: false }),
+    ]);
+    expect(picks.map((p) => p.name)).toEqual(["Covered", "Popular", "Plain"]);
+  });
+
+  it("is empty, not broken, when the catalog didn't load", () => {
+    expect(discoverPicks(undefined)).toEqual([]);
+  });
+});
+
+describe("what an app uses", () => {
+  const e = app("CRM", {
+    requirements: [
+      "HUBSPOT_TOKEN",
+      { name: "SLACK_TOKEN", service: "Slack", category: "messaging", description: "", required: true, credentialScope: "user", clientAccess: "server" },
+      { name: "OPENAI_API_KEY", service: "OpenAI", category: "ai", description: "", required: true, credentialScope: "owner", clientAccess: "server" },
+      { name: "NOTION", service: "Notion", category: "other", description: "", required: false, credentialScope: "user", clientAccess: "server" },
+    ],
+  });
+
+  it("lists only what the installer connects (not the publisher's keys or optional ones)", () => {
+    expect(appUses(e)).toEqual(["HUBSPOT_TOKEN", "Slack"]);
+  });
+
+  it("maps those to one-click tools for the pill", () => {
+    expect(toolsWantedBy([e], [srv("slack"), srv("notion")])).toEqual(["slack"]);
+  });
+});
+
+describe("Get prompt", () => {
+  const e = app("Daily Brief");
+  it("fills the input with an editable prompt", () => {
+    expect(getPrompt(e)).toBe("Get Daily Brief and help me set it up.");
+  });
+  it("passes on only what the person added", () => {
+    expect(extraFromGetPrompt(e, getPrompt(e))).toBe("");
+    expect(extraFromGetPrompt(e, `${getPrompt(e)} Focus on AI news.`)).toBe("Focus on AI news.");
+    expect(extraFromGetPrompt(e, "Set it up for my sales team")).toBe("Set it up for my sales team");
+  });
+});
+
+describe("wiring", () => {
+  const chat = read("ui/components/Chat/ChatContainer.tsx");
+  const get = read("ui/utils/newChatGet.ts");
+
+  it("keeps one InputBar for empty and filled chats, so drafts survive the first send", () => {
+    expect(chat.match(/<InputBar\b/g)).toHaveLength(1);
+    expect(chat).toContain("<NewChatHomeTop");
+    expect(chat).toContain("<NewChatHomeBottom");
+  });
+
+  it("a failed history load still shows the failure, not the new chat screen", () => {
+    expect(chat).toMatch(/resolveEmptyChatPaneReason\([^)]*\) === "new-chat"/);
+  });
+
+  it("Get installs into this chat instead of creating a new one", () => {
+    expect(get).not.toMatch(/createChat\(/);
+    expect(get).not.toContain("openCloudInstalledAppWithChat");
+    expect(get).toContain("createArtifactFromChat(chatTabId, appTabId");
+  });
+
+  it("the old 4-starter welcome is gone", () => {
+    expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/WelcomeMessage.tsx"))).toBe(false);
+  });
+});
