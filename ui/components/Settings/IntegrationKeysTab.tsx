@@ -98,12 +98,16 @@ export function IntegrationKeysTab({ embedded = false }: { embedded?: boolean } 
     return id ? people.names.get(id) ?? null : null;
   };
 
+  const nameOf = (userId?: string) => (userId ? people.names.get(userId.trim().toLowerCase()) ?? null : null);
+
   const ctx: KeySheetContext = {
     organizations: people.organizations,
     activeOrgId: vaultContext?.organizationId,
     activeOrgLabel: vaultContext?.workspaceName,
     members: people.members,
     ownerName,
+    nameOf,
+    openKey: (id) => setOpen(id),
   };
 
   const line = (k: CustomKey) => {
@@ -118,8 +122,14 @@ export function IntegrationKeysTab({ embedded = false }: { embedded?: boolean } 
     return parts.join(" · ");
   };
 
-  const tag = (k: CustomKey) =>
-    k.vaultShareBlocked && k.vaultOrigin !== "shared" ? "Not shared" : k.vaultSharedNameCollision ? "Duplicate name" : null;
+  // A key the cloud refused to share: say who owns the name, so the fix is obvious (ask them, or rename yours).
+  const tag = (k: CustomKey) => {
+    if (k.vaultShareBlocked && k.vaultOrigin !== "shared") {
+      const who = nameOf(k.vaultShareBlockedOwnerUserId);
+      return who ? `${who.split(" ")[0]} owns this name` : "Not shared";
+    }
+    return k.vaultSharedNameCollision ? "Duplicate name" : null;
+  };
 
   const current = open && open !== "new" ? keys.find((k) => k.id === open) ?? null : null;
 
