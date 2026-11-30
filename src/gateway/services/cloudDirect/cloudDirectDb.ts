@@ -22,6 +22,7 @@ import {
   type DatabaseRecord,
 } from "../DatabaseRegistryService.js";
 import { isCloudDirectSyncMode } from "../../utils/tursoReplicaEnabled.js";
+import { recordCloudDirectWrite } from "./cloudDirectWriteLog.js";
 
 export interface CloudDirectQueryResult {
   rows: Record<string, unknown>[];
@@ -200,6 +201,7 @@ export async function cloudDirectWrite(
 ): Promise<CloudDirectWriteResult> {
   const client = await cloudDirectClientForSource(source);
   const result = await client.execute({ sql, args: args(params) });
+  recordCloudDirectWrite(tursoDatabaseFor(source), source.dbId);
   return {
     changes: result.rowsAffected,
     lastInsertRowid: Number(result.lastInsertRowid ?? 0),
@@ -216,6 +218,7 @@ export async function cloudDirectWriteBatch(
     statements.map((stmt) => ({ sql: stmt.sql, args: args(stmt.params) })),
     "write",
   );
+  recordCloudDirectWrite(tursoDatabaseFor(source), source.dbId);
   return results.map((result) => ({
     changes: result.rowsAffected,
     lastInsertRowid: Number(result.lastInsertRowid ?? 0),
@@ -228,6 +231,7 @@ export async function cloudDirectExec(
 ): Promise<void> {
   const client = await cloudDirectClientForSource(source);
   await client.executeMultiple(sql);
+  recordCloudDirectWrite(tursoDatabaseFor(source), source.dbId);
 }
 
 export async function cloudDirectTableExists(
