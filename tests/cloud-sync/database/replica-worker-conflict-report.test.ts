@@ -19,6 +19,9 @@ vi.mock("../../../src/gateway/services/tursoReplica/tursoReplicaConnect.js", () 
 
 function fakeEngine(transform: Transform | undefined, remoteRow: Record<string, unknown>, pending: Record<string, unknown>) {
   const db = new Database(":memory:");
+  // Schema exists before the handle opens; the worker must read it into its plan on open.
+  db.exec("CREATE TABLE flags (id INTEGER PRIMARY KEY AUTOINCREMENT, pr TEXT, type TEXT, source TEXT)");
+  db.exec("CREATE UNIQUE INDEX flags_auto ON flags(pr, type) WHERE source = 'auto'");
   return {
     sqlite: db,
     prepare: async (sql: string) => ({
@@ -58,24 +61,7 @@ test("a clashing local insert is skipped on pull and reported, and sync carries 
   const logs: string[] = [];
   const core = new TursoSyncWorkerCore((m) => logs.push(m));
 
-  // Open, then create the schema through a migration so the plan refreshes from it.
   await core.run({ ...spec, id: "0", op: "connect" });
-  await core.run({
-    ...spec,
-    id: "1",
-    op: "migrate",
-    statements: [
-      { sql: "CREATE TABLE flags (id INTEGER PRIMARY KEY AUTOINCREMENT, pr TEXT, type TEXT, source TEXT)" },
-      { sql: "CREATE UNIQUE INDEX flags_auto ON flags(pr, type) WHERE source = 'auto'" },
-    ],
-    ledger: [],
-  } as never).catch(async () => {
-    // Older migrate signatures in the fake: apply directly and refresh via reconnect.
-    engine!.sqlite.exec("CREATE TABLE flags (id INTEGER PRIMARY KEY AUTOINCREMENT, pr TEXT, type TEXT, source TEXT)");
-    engine!.sqlite.exec("CREATE UNIQUE INDEX flags_auto ON flags(pr, type) WHERE source = 'auto'");
-    await core.run({ ...spec, id: "1b", op: "close" });
-    await core.run({ ...spec, id: "1c", op: "connect" });
-  });
 
   const { result } = await core.run({ ...spec, id: "2", op: "pull" });
   expect(result).toEqual({ pulled: true, skippedConflicts: 1 });
