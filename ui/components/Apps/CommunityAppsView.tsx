@@ -113,6 +113,16 @@ export interface CommunityAppsViewProps {
    * Lets Team / Community cards share the same menu as library cards.
    */
   libraryMenuFor?: (appId: string) => HomeMenuItem[];
+  /**
+   * New chat screen (paprwork#1179): Get / Open on a card hand off to the chat that shows
+   * the list (install into that chat, open the app beside it) instead of a new chat.
+   */
+  onGetInChat?: (entry: CommunityCatalogEntry) => void;
+  onOpenInChat?: (appId: string, title: string) => void;
+  /** Skip the big "App of the week" banner (the new chat screen shows just the cards). */
+  hideFeatured?: boolean;
+  /** Cards only: no "Community apps" label and no category pills (the new chat's tabs already say what this is). */
+  bare?: boolean;
 }
 
 function defaultLoadingLabel(scope: CommunityCatalogScope): string {
@@ -247,6 +257,10 @@ export function CommunityAppsView({
   loadingLabel,
   resultsHeading,
   libraryMenuFor,
+  onGetInChat,
+  onOpenInChat,
+  hideFeatured = false,
+  bare = false,
 }: CommunityAppsViewProps) {
   const [catalog, setCatalog] = useState<CommunityCatalog | null>(null);
   const [loading, setLoading] = useState(true);
@@ -617,6 +631,10 @@ export function CommunityAppsView({
   };
 
   const startCloudInstall = (entry: CommunityCatalogEntry) => {
+    if (onGetInChat && entry.source === "cloud") {
+      onGetInChat(entry);
+      return;
+    }
     if (!entry.codeInstallable) {
       void installCloudApp(entry);
       return;
@@ -634,10 +652,14 @@ export function CommunityAppsView({
 
   const openLocalApp = useCallback(
     (appId: string, title: string) => {
+      if (onOpenInChat) {
+        onOpenInChat(appId, title);
+        return;
+      }
       const tabId = createTab("app", appId, title);
       switchToTab(tabId);
     },
-    [createTab, switchToTab],
+    [createTab, switchToTab, onOpenInChat],
   );
 
   const openCloudPreview = useCallback(
@@ -852,7 +874,7 @@ export function CommunityAppsView({
 
   // Community "Featured": a publisher headline wins, then the most-installed app.
   const featured =
-    scope === "global" && !resultsHeading && !searchQuery && category === null
+    scope === "global" && !hideFeatured && !resultsHeading && !searchQuery && category === null
       ? pickFeaturedCatalogEntry(publicWorkspaceEntries)
       : null;
   const gridEntries =
@@ -916,7 +938,7 @@ export function CommunityAppsView({
           </section>
         ) : null
       ) : hideToolbar ? (
-        !loading && !error ? (
+        !bare && !loading && !error ? (
           <div className="apps-view__library-toolbar">
             <div className="apps-view__library-toolbar-leading">
               <span className="apps-view__section-label">
@@ -1023,7 +1045,7 @@ export function CommunityAppsView({
         </div>
       )}
 
-      {resultsHeading ? null : (
+      {resultsHeading || bare ? null : (
         <CategoryPills
           keys={filteredEntries.map(catKey)}
           byKey={entryCats}

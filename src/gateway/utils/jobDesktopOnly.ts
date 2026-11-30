@@ -7,13 +7,16 @@
  *   - the cloud "Open in Papr Work" card (via job.localOnlyReason)
  *
  * Desktop-only = the job's OWN code needs something the cloud does not have:
- * the user's Chrome (CDP :9222), macOS (osascript, EventKit), the desktop gateway
- * (localhost:18789), local Ollama, or files in the user's home folder.
+ * the user's Chrome (CDP :9222), macOS (osascript, EventKit), a desktop-only gateway
+ * route (run another job, run bash, workspace…), local Ollama, or files in the user's
+ * home folder.
  *
  * Deliberately NOT flagged (all were false positives in the first audit):
  *   - helpers Paprwork copies into every job (papr_db.py, papr_platform_browser.py)
  *     unless the job's own code calls into the browser helper
- *   - a gateway URL used only as an env-var default (cloud sets the env var)
+ *   - the gateway itself (localhost:18789 / $PAPR_GATEWAY_URL): cloud pods run a
+ *     loopback stand-in that serves /api/db/*, /api/llm/complete and /health
+ *     (memory#641). Only routes outside that set are flagged.
  *   - comment lines and docstring-style prose
  *   - agent/subagent prompts — the agent can pick a cloud-safe tool instead
  */
@@ -51,7 +54,7 @@ export interface JobDesktopOnlyInput {
 export const DESKTOP_ONLY_REASON: Record<DesktopOnlyKind, string> = {
   chrome: "Uses your Chrome",
   macos: "Uses macOS apps on your Mac",
-  "desktop-gateway": "Talks to the Papr Work desktop app",
+  "desktop-gateway": "Uses a Papr Work desktop feature (e.g. runs another job)",
   ollama: "Uses a local Ollama model",
   "home-files": "Reads files on your Mac",
   swift: "Is a Swift job (macOS only)",
@@ -72,7 +75,6 @@ const RULES: Array<{ kind: DesktopOnlyKind; pattern: RegExp }> = [
     pattern:
       /connect_platform_browser\s*\(|connectOverCDP|puppeteer\.connect|:9222\b|chrome-manager|linkedin-chrome-shared/,
   },
-  { kind: "desktop-gateway", pattern: /(?:localhost|127\.0\.0\.1):18789/ },
   {
     kind: "macos",
     pattern:
@@ -91,9 +93,22 @@ const RULES: Array<{ kind: DesktopOnlyKind; pattern: RegExp }> = [
   },
 ];
 
-/** `os.environ.get("X", "http://127.0.0.1:18789")` — cloud sets X, default never used. */
-const ENV_DEFAULT =
-  /(?:environ\.get|getenv|process\.env\.[A-Z_]+\s*(?:\?\?|\|\|))[^\n]{0,100}18789/;
+/** The job talks to the Papr gateway at all (hard-coded or via the env var). */
+const USES_GATEWAY = /(?:localhost|127\.0\.0\.1):18789|PAPR_GATEWAY_URL/;
+/**
+ * A callable Papr gateway route: a known family plus at least one more segment
+ * (literal or templated, e.g. `/api/db/${action}`, `/api/db/{endpoint}`). A
+ * third-party path ("/api/v2/conversations") or a bare family name used for string
+ * matching (`if "/api/db" in msg`) never counts.
+ */
+const GATEWAY_ROUTE =
+  /\/api\/(?:apps?|cloud|db|workspace|files|mcp|focus|jobs|brand|sync|app-agent|nudge|entities|vault|debug|search|access|training|members|credentials|bash|telemetry|system|llm|integrations|generated-media|dev|desktop-handoff|databases|context-search|code-embed|cloud-preview)\/[\w${}'"+ -]*/g;
+/**
+ * Served by the cloud sandbox loopback (memory sandbox_local_gateway.py): every
+ * /api/db row route (including a templated action) and /api/llm/complete. Not
+ * served: /api/db/exec (DDL), /api/db/schema, /api/db/scoped-query.
+ */
+const CLOUD_SERVED = /^\/api\/(?:db\/(?!exec\b|schema\b|scoped-query\b)|llm\/complete\b)/;
 const COMMENT_LINE = /^\s*(?:#|\/\/|\*|\/\*|""")/;
 const JOB_REF = /Jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 const USES_BROWSER_HELPER =
@@ -104,7 +119,9 @@ function tripleQuotes(line: string): number {
   return (line.match(/"""|\'\'\'/g) ?? []).length;
 }
 
-function scanText(text: string, file: string, hits: DesktopOnlyHit[]): void {
+/** Code lines only (comments and Python docstrings dropped), keeping line numbers. */
+function codeLines(text: string, file: string): Array<[number, string]> {
+  const out: Array<[number, string]> = [];
   const lines = text.split("\n");
   const isPython = /\.py$/i.test(file);
   let inDocstring = false;
@@ -119,9 +136,38 @@ function scanText(text: string, file: string, hits: DesktopOnlyHit[]): void {
       }
     }
     if (COMMENT_LINE.test(line)) continue;
+    out.push([i, line]);
+  }
+  return out;
+}
+
+function desktopOnlyRoute(line: string): string | undefined {
+  for (const m of line.matchAll(GATEWAY_ROUTE)) {
+    if (!CLOUD_SERVED.test(m[0])) return m[0];
+  }
+  return undefined;
+}
+
+function scanText(
+  lines: Array<[number, string]>,
+  file: string,
+  hits: DesktopOnlyHit[],
+  usesGateway: boolean,
+): void {
+  for (const [i, line] of lines) {
+    if (usesGateway && desktopOnlyRoute(line)) {
+      hits.push({
+        kind: "desktop-gateway",
+        reason: DESKTOP_ONLY_REASON["desktop-gateway"],
+        file,
+        line: i + 1,
+        snippet: line.trim().slice(0, 140),
+      });
+    }
+    // atomic write-batch needs one transaction across statements; the cloud
+    // loopback forwards it to the proxy's atomic batch, so it is cloud-safe.
     for (const rule of RULES) {
       if (!rule.pattern.test(line)) continue;
-      if (rule.kind === "desktop-gateway" && ENV_DEFAULT.test(line)) continue;
       hits.push({
         kind: rule.kind,
         reason: DESKTOP_ONLY_REASON[rule.kind],
@@ -143,15 +189,21 @@ export function detectJobDesktopOnly(job: JobDesktopOnlyInput): DesktopOnlyHit[]
     hits.push({ kind: "ollama", reason: DESKTOP_ONLY_REASON.ollama, file: "job.json" });
   }
   const isAgent = job.type === "agent" || job.type === "subagent";
-  if (job.command && !isAgent) scanText(job.command, "command", hits);
-
+  const own: Array<[string, Array<[number, string]>]> = [];
   let ownCode = "";
   for (const [rel, content] of job.files) {
     const base = rel.split("/").pop() ?? rel;
     if (!CODE_FILE.test(rel) || HELPER_FILES.has(base) || SKIP_DIR.test(`/${rel}`)) continue;
     ownCode += `\n${content}`;
-    scanText(content, rel, hits);
+    own.push([rel, codeLines(content, rel)]);
   }
+  const command = job.command && !isAgent ? codeLines(job.command, "command") : [];
+  // A base URL is often built in one file and used in another; comments don't count.
+  const usesGateway = [command, ...own.map(([, l]) => l)].some((lines) =>
+    lines.some(([, line]) => USES_GATEWAY.test(line)),
+  );
+  if (command.length) scanText(command, "command", hits, usesGateway);
+  for (const [rel, lines] of own) scanText(lines, rel, hits, usesGateway);
   if (USES_BROWSER_HELPER.test(ownCode) && !hits.some((h) => h.kind === "chrome")) {
     hits.push({ kind: "chrome", reason: DESKTOP_ONLY_REASON.chrome, file: "papr_platform_browser.py" });
   }
@@ -185,7 +237,8 @@ export function explainDesktopOnlyForAgent(hits: DesktopOnlyHit[]): string | und
     .join("; ");
   const fixes: Partial<Record<DesktopOnlyKind, string>> = {
     chrome: "use headless Playwright with vault cookie keys instead of the local Chrome",
-    "desktop-gateway": "write through $APP_DB / PAPR_DB_* instead of localhost:18789",
+    "desktop-gateway":
+      "use only /api/db/*, /api/llm/complete (papr_db / papr_llm) from the job, or chain jobs with dependsOn instead of calling /api/jobs/run",
     "home-files": "keep files in the job folder or App Files instead of your home folder",
     ollama: "use a hosted model provider",
   };

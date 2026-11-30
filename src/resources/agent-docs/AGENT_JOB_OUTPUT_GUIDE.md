@@ -234,10 +234,9 @@ cursor = conn.cursor()
 
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS products (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sku TEXT PRIMARY KEY,  -- natural key: same id on every device (no AUTOINCREMENT on synced tables)
     name TEXT NOT NULL,
     price REAL NOT NULL,
-    sku TEXT UNIQUE NOT NULL,
     imported_at TEXT NOT NULL
 )
 """)
@@ -845,10 +844,9 @@ START: What's the job's purpose?
 # ✅ GOOD - Idempotent, versioned schema
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS products (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sku TEXT PRIMARY KEY,  -- natural key: same id on every device (no AUTOINCREMENT on synced tables)
     name TEXT NOT NULL,
     price REAL NOT NULL,
-    sku TEXT UNIQUE NOT NULL,
     imported_at TEXT NOT NULL
 )
 """)

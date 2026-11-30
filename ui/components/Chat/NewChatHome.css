@@ -1,0 +1,108 @@
+/* New chat screen (paprwork#1179): pill + greeting above the centered input, Discover below. */
+
+.chat-container--home {
+  --nch-ink: var(--text-color, #1d1d1f);
+  --nch-mid: var(--text-secondary, #6e6e73);
+  --nch-line: var(--border-color, rgba(0, 0, 0, 0.08));
+  --nch-card: var(--popover-bg, #fff);
+  --nch-fill: rgba(0, 0, 0, 0.05);
+  --nch-accent: var(--papr-blue-deep, #0060e0);
+  overflow-y: auto;
+}
+
+@media (prefers-color-scheme: dark) {
+  .chat-container--home {
+    --nch-card: rgba(255, 255, 255, 0.06);
+    --nch-fill: rgba(255, 255, 255, 0.08);
+    --nch-accent: #4c9bff;
+  }
+}
+
+/* The empty chat is one scrolling page: top, input, Discover. */
+.chat-container--home > .input-bar {
+  width: min(720px, calc(100% - 40px));
+  /* Right under the greeting; the two sit low together (the gap lives in .nch-top). */
+  margin: 0 auto;
+  flex: none;
+}
+
+.nch-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+  padding: 18px 20px 0;
+  /* Pill at the top, greeting at the bottom, just above the input. */
+  min-height: calc(34vh + clamp(16px, 22vh, 240px));
+  justify-content: space-between;
+}
+
+.nch-top__pill { height: 40px; display: flex; align-items: center; }
+
+.nch-greeting {
+  margin: 0 0 16px;
+  font-size: 30px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--nch-ink);
+  text-align: center;
+}
+
+.nch-pill {
+  display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 14px 0 6px;
+  border-radius: 999px; border: 1px solid var(--nch-line); background: var(--nch-card);
+  backdrop-filter: blur(16px) saturate(1.4); -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 4px 16px rgba(19, 20, 23, 0.06);
+  color: var(--nch-ink); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: transform 150ms var(--ease, ease), box-shadow 150ms var(--ease, ease);
+}
+.nch-pill:hover { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(19, 20, 23, 0.1); }
+.nch-pill--quiet { height: 32px; padding: 0 12px 0 5px; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--nch-mid); box-shadow: none; }
+.nch-pill--quiet:hover { transform: none; box-shadow: none; background: var(--nch-fill); }
+.nch-pill__more { color: var(--nch-accent); font-weight: 600; }
+
+/* Logos (own copy of the Connections logo so this screen doesn't depend on Settings CSS). */
+.chat-container--home .svc-logo {
+  position: relative; display: inline-grid; flex: none; place-items: center; overflow: hidden;
+  width: 32px; height: 32px; border: 1px solid var(--nch-line); border-radius: 8px; background: #fff;
+}
+.chat-container--home .svc-logo::before { content: attr(data-ini); font-size: 11px; font-weight: 600; color: #6e6e73; }
+.chat-container--home .svc-logo--img::before { content: none; }
+.chat-container--home .svc-logo img { position: absolute; inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px); object-fit: contain; }
+.chat-container--home .svc-logo--sm { width: 24px; height: 24px; border-radius: 50%; }
+.chat-container--home .svc-logo--sm img { inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
+.chat-container--home .svc-logo--sm::before { font-size: 8.5px; }
+.nch-logos { display: inline-flex; }
+.nch-logos .svc-logo { margin-left: -7px; box-shadow: 0 0 0 2px var(--nch-card); }
+.nch-logos .svc-logo:first-child { margin-left: 0; }
+
+/* Your apps / Team / Discover: the Apps page lists, under the input. */
+.nch-bottom { flex: 1 0 auto; padding: 0 20px 28px; }
+.nch-discover.apps-view { width: min(1040px, 100%); height: auto; min-height: 0; margin: 36px auto 0; display: block; background: transparent; overflow: visible; }
+/* Tabs centred under the input; See all stays at the right edge. */
+.nch-discover__h { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin: 0 2px 16px; }
+.nch-discover__h .nch-link { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
+.nch-discover__t { margin: 0; font-size: 15px; font-weight: 650; color: var(--nch-ink); }
+.nch-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--nch-fill); }
+.nch-tab { height: 28px; padding: 0 14px; border: none; border-radius: 999px; background: transparent; color: var(--nch-mid); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.nch-tab.is-on { background: var(--nch-card); color: var(--nch-ink); box-shadow: 0 1px 4px rgba(10, 16, 32, 0.08); }
+.nch-link { border: none; background: none; padding: 0; color: var(--nch-accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.nch-mine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
+@media (max-width: 760px) { .nch-mine { grid-template-columns: 1fr; } }
+
+/* Get chip above the input */
+.nch-chip {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px;
+  margin: 0 0 8px; border-radius: 999px; font-size: 12px; color: var(--nch-accent);
+  background: color-mix(in srgb, var(--nch-accent) 10%, transparent);
+}
+.nch-chip b { font-weight: 600; }
+.nch-chip__x { width: 20px; height: 20px; display: grid; place-items: center; border: none; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
+.nch-chip__x:hover { background: color-mix(in srgb, var(--nch-accent) 14%, transparent); }
+.nch-chip-row { width: min(720px, calc(100% - 40px)); margin: 0 auto; display: flex; flex-direction: column; flex: none; }
+.nch-chip-row__err { margin: 0 0 8px; font-size: 12.5px; color: var(--error, #e84c60); }
+
+@media (max-width: 560px) {
+  .nch-top { min-height: 36vh; padding-top: 12px; }
+  .nch-greeting { font-size: 23px; }
+}

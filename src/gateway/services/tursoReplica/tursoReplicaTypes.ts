@@ -28,6 +28,11 @@ export interface TursoReplicaConnectOptions {
   clientName?: string;
   /** Online primary writes — experimental Turso Sync remote write path. */
   remoteWritesExperimental?: boolean;
+  /** Per-change rewrite before replay/push (see replicaUniqueConflictTransform.ts). */
+  transform?: (mutation: import("./replicaUniqueConflictTransform.js").RowMutationLike) =>
+    | { operation: "rewrite"; stmt: { sql: string; values: unknown[] } }
+    | { operation: "skip" }
+    | null;
 }
 
 export interface TursoReplicaPushResult {

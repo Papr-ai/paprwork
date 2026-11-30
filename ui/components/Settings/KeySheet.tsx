@@ -13,6 +13,7 @@ import {
   type IntegrationKeyVaultAudience,
 } from "../../constants/integrationKeyVaultAudience";
 import { syncVaultKeyChange } from "../../utils/vaultPullShared";
+import { askOwnerToShare, checkVaultName, nameNotice, suggestFreeName, type VaultNameCheck } from "../../utils/vaultNameCheck";
 import { IntegrationKeyMemberPicker, type WorkspaceMemberOption } from "./IntegrationKeyMemberPicker";
 import {
   orgScopeValueFromKey,
@@ -28,7 +29,14 @@ export interface KeySheetContext {
   activeOrgLabel?: string | null;
   members: WorkspaceMemberOption[];
   ownerName: (key: CustomKey) => string | null;
+  /** Display name for a user id (teammates in this org), or null. */
+  nameOf?: (userId?: string) => string | null;
+  /** Open another key's sheet (e.g. the teammate's shared key you can already use). */
+  openKey?: (keyId: string) => void;
 }
+
+/** Wait this long after the last keystroke before checking the name. */
+const NAME_CHECK_MS = 300;
 
 const AUDIENCES: IntegrationKeyVaultAudience[] = ["user", "members", "namespace", "org"];
 const USE = [
@@ -49,7 +57,10 @@ async function syncWithAlerts(input: Parameters<typeof syncVaultKeyChange>[0], o
   const res = await syncVaultKeyChange(input);
   if (!res.success) return `Saved on this Mac. Sync failed: ${res.error ?? "unknown error"}`;
   const clash = res.conflicts?.find((c) => c.name.toUpperCase() === input.name.toUpperCase());
-  if (clash) return `Not shared: ${input.name} already exists in the cloud vault (${owner(clash.ownerUserId)}). Your key still works on this Mac.`;
+  if (clash?.reason === "name_taken" || (clash && !clash.reason)) {
+    return `${owner(clash.ownerUserId)} already shares a key named ${input.name} in this org. Give yours a different name to share it. It still works for you on this Mac.`;
+  }
+  if (clash) return `Not shared: your org doesn't allow sharing this key that widely. It still works for you on this Mac.`;
   return null;
 }
 
@@ -74,6 +85,22 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
   const [expose, setExpose] = useState<"server" | "client">((keyItem?.clientAccess ?? "server") as "server" | "client");
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [check, setCheck] = useState<VaultNameCheck | null>(null);
+  const [asked, setAsked] = useState(false);
+  const targetOrgId = toOrgScopeInput(scope).organizationId ?? ctx.activeOrgId ?? undefined;
+
+  // New key: check the name with the org's vault 300 ms after typing stops.
+  useEffect(() => {
+    setCheck(null);
+    setAsked(false);
+    if (!isNew || name.length < 2) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => void checkVaultName(name, targetOrgId, ctl.signal).then((r) => !ctl.signal.aborted && setCheck(r)), NAME_CHECK_MS);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [isNew, name, targetOrgId]);
 
   // A shared key shows its value read-only; reveal loads it on demand.
   useEffect(() => {
@@ -83,7 +110,54 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
 
   const ownerOf = (id?: string) => {
     const k = keys.find((x) => x.sharedOwnerUserId?.toLowerCase() === id?.toLowerCase());
-    return (k && ctx.ownerName(k)) || id || "a teammate";
+    return (k && ctx.ownerName(k)) || ctx.nameOf?.(id) || "a teammate";
+  };
+
+  const notice = nameNotice({
+    check,
+    ownerName: ownerOf,
+    sharedWithMeKeyId: keys.find((k) => k.vaultOrigin === "shared" && k.name.toUpperCase() === name.toUpperCase())?.id,
+    myKeyNames: keys.map((k) => k.name),
+    myKeyIdWithName: isNew && name ? keys.find((k) => k.vaultOrigin !== "shared" && k.name.toUpperCase() === name.toUpperCase())?.id : undefined,
+  });
+  // Adding a key under a name you already use would silently replace its value: never allow that from "Add".
+  const duplicateOwn = notice.kind === "yours";
+  // A shared key needs a name nobody else shares in this org; a private one doesn't.
+  const sharingBlocked = (notice.kind === "use-theirs" || notice.kind === "ask-or-rename") && audience !== "user";
+
+  // An existing key the cloud refused to share (someone else shares that name in this org).
+  const blockedBy = !isNew && !shared && keyItem.vaultShareBlocked ? keyItem.vaultShareBlockedOwnerUserId : undefined;
+  const blockedRename = blockedBy !== undefined && keyItem ? suggestFreeName(keyItem.name, keys.map((k) => k.name)) : "";
+
+  /** Move this key to a free name: same value and settings, then drop the refused one from this Mac. */
+  const renameBlocked = async () => {
+    if (!keyItem) return;
+    setBusy(true);
+    try {
+      const v = (await getKeyValue(keyItem.id)) ?? "";
+      if (!v) return setStatus("Couldn't read the value. Try again.");
+      const scopeInput = toOrgScopeInput(scope);
+      const ok = await addKey({
+        name: blockedRename, value: v, description: keyItem.description, permission: use, clientAccess: expose,
+        vaultAudience: audience, vaultAudienceMemberIds: audience === "members" ? memberIds : [], ...scopeInput,
+      } as CustomKeyInput);
+      if (!ok) return setStatus("Couldn't rename. Try again.");
+      await deleteKey(keyItem.id);
+      void syncVaultKeyChange({ name: blockedRename, nextAudience: audience, targetOrgId: scopeInput.organizationId, mode: "update" });
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ask = async () => {
+    const ownerUserId = notice.kind === "ask-or-rename" ? notice.ownerUserId : blockedBy;
+    if (!ownerUserId) return;
+    setBusy(true);
+    const ok = await askOwnerToShare({ ownerUserId, keyName: keyItem?.name ?? name });
+    setBusy(false);
+    setAsked(ok);
+    if (!ok) setStatus("Couldn't send the ask. Try again.");
   };
 
   const save = async () => {
@@ -92,6 +166,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
     if (isNew && keys.some((k) => k.name.toUpperCase() === name.toUpperCase() && k.vaultOrigin === "shared")) {
       return setStatus(`${name} is already shared with you by a teammate.`);
     }
+    if (sharingBlocked) return setStatus(`Pick another name to share it, or keep it to yourself.`);
     setBusy(true);
     setStatus(null);
     try {
@@ -175,8 +250,10 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
       title={
         isNew ? (
           <input
-            className="cx-in"
+            className={`cx-in${duplicateOwn || notice.kind === "use-theirs" ? " cx-in--bad" : ""}`}
             aria-label="Key name"
+            aria-invalid={duplicateOwn || notice.kind === "use-theirs"}
+            aria-describedby={notice.kind !== "none" ? "key-name-note" : undefined}
             placeholder="KEY_NAME"
             autoFocus
             value={name}
@@ -200,7 +277,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
             {status && <span className="cx-grow" role="status">{status}</span>}
             <div className="cx-fbtns">
               <Btn onClick={onClose}>Cancel</Btn>
-              <Btn kind="primary" disabled={busy || (isNew && (!name || !value))} onClick={() => void save()}>
+              <Btn kind="primary" disabled={busy || duplicateOwn || sharingBlocked || (isNew && (!name || !value))} onClick={() => void save()}>
                 {busy ? "Saving…" : "Save"}
               </Btn>
             </div>
@@ -208,6 +285,49 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
         )
       }
     >
+      {isNew && notice.kind === "yours" && (
+        <div className="cx-note cx-note--bad" role="status" id="key-name-note">
+          <b>You already have {name}.</b> Saving here would replace its value. Open it to change the value or who can use
+          it, or pick another name.
+          <div className="cx-note__btns">
+            {ctx.openKey && <Btn kind="primary" onClick={() => ctx.openKey!(notice.keyId)}>Open {name}</Btn>}
+            <Btn onClick={() => setName(suggestFreeName(name, keys.map((k) => k.name)))}>Rename to {suggestFreeName(name, keys.map((k) => k.name))}</Btn>
+          </div>
+        </div>
+      )}
+      {isNew && notice.kind === "use-theirs" && (
+        <div className="cx-note" role="status" id="key-name-note">
+          <b>{name} is already in your team's vault.</b> {notice.owner} shares it with you, so you can use it now.
+          <div className="cx-note__btns">
+            {notice.keyId && ctx.openKey && (
+              <Btn kind="primary" onClick={() => ctx.openKey!(notice.keyId!)}>Use {notice.owner}'s key</Btn>
+            )}
+            <Btn onClick={() => setName("")}>Use a different name</Btn>
+          </div>
+        </div>
+      )}
+      {isNew && notice.kind === "ask-or-rename" && (
+        <div className="cx-note cx-note--warn" role="status" id="key-name-note">
+          <b>{notice.owner} owns {name} in this org.</b>{" "}
+          {asked ? `Asked ${notice.owner} to share it. You'll see it here once they do.` : `Ask them to share it, or give yours a different name.`}
+          {audience === "user" && !asked && <> You can still keep yours private.</>}
+          <div className="cx-note__btns">
+            {!asked && <Btn kind="primary" disabled={busy} onClick={() => void ask()}>Ask {notice.owner} to share</Btn>}
+            <Btn onClick={() => setName(notice.suggestion)}>Rename to {notice.suggestion}</Btn>
+          </div>
+        </div>
+      )}
+      {blockedBy !== undefined && keyItem && (
+        <div className="cx-note cx-note--warn" role="status">
+          <b>{ownerOf(blockedBy)} owns {keyItem.name} in this org,</b> so yours isn't shared.{" "}
+          {asked ? `Asked ${ownerOf(blockedBy)} to share theirs.` : `Ask them to share theirs, or rename yours to share it.`} Yours still works for
+          you on this Mac.
+          <div className="cx-note__btns">
+            {!asked && blockedBy && <Btn kind="primary" disabled={busy} onClick={() => void ask()}>Ask {ownerOf(blockedBy)} to share</Btn>}
+            <Btn disabled={busy} onClick={() => void renameBlocked()}>Rename to {blockedRename}</Btn>
+          </div>
+        </div>
+      )}
       <Pills items={[["plain", "API key"], shared && ["team", `Shared by ${owner ?? "a teammate"}`]]} />
       <p className="cx-p" style={{ marginTop: 10 }}>
         Pen hands this value to jobs and app backends. It can't see what a script does with it, so only "who can use it"
@@ -237,7 +357,10 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
 
       <h4>Who can use it</h4>
       <AccessCard>
-        <AccessRow label="Shared with" hint={VAULT_AUDIENCE_LABELS[audience].hint}>
+        <AccessRow
+          label="Shared with"
+          hint={sharingBlocked ? `${notice.kind !== "none" ? notice.owner : "A teammate"} already shares a key by this name. Rename yours to share it.` : VAULT_AUDIENCE_LABELS[audience].hint}
+        >
           <AccessSelect label="Shared with" value={audience} options={audOpts} onChange={setAudience} disabled={lock} />
         </AccessRow>
         {audience === "members" && !lock && (
