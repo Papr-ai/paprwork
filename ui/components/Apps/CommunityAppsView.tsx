@@ -121,6 +121,8 @@ export interface CommunityAppsViewProps {
   onOpenInChat?: (appId: string, title: string) => void;
   /** Skip the big "App of the week" banner (the new chat screen shows just the cards). */
   hideFeatured?: boolean;
+  /** Cards only: no "Community apps" label and no category pills (the new chat's tabs already say what this is). */
+  bare?: boolean;
 }
 
 function defaultLoadingLabel(scope: CommunityCatalogScope): string {
@@ -258,6 +260,7 @@ export function CommunityAppsView({
   onGetInChat,
   onOpenInChat,
   hideFeatured = false,
+  bare = false,
 }: CommunityAppsViewProps) {
   const [catalog, setCatalog] = useState<CommunityCatalog | null>(null);
   const [loading, setLoading] = useState(true);
@@ -935,7 +938,7 @@ export function CommunityAppsView({
           </section>
         ) : null
       ) : hideToolbar ? (
-        !loading && !error ? (
+        !bare && !loading && !error ? (
           <div className="apps-view__library-toolbar">
             <div className="apps-view__library-toolbar-leading">
               <span className="apps-view__section-label">
@@ -1042,7 +1045,7 @@ export function CommunityAppsView({
         </div>
       )}
 
-      {resultsHeading ? null : (
+      {resultsHeading || bare ? null : (
         <CategoryPills
           keys={filteredEntries.map(catKey)}
           byKey={entryCats}

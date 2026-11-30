@@ -11,7 +11,8 @@ import { InputBar, InputBarRef } from "./InputBar";
 import { QueuedMessages, type QueuedMessage } from "./QueuedMessages";
 import { JobPermissionBanner } from "./JobPermissionBanner";
 import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "./NewChatHome";
-import { useNewChatGet } from "./useNewChatGet";
+import { addAppToContext, useNewChatGet } from "./useNewChatGet";
+import { ChatAppsMenu } from "./ChatAppsMenu";
 import { openAppBesideChat } from "../../utils/newChatGet";
 import { resolveEmptyChatPaneReason } from "../../utils/emptyChatPaneReason";
 import { useAgent } from "../../hooks/useAgent";
@@ -1307,6 +1308,14 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     resolveEmptyChatPaneReason({ historyLoadFailed, knownMessageCount }) === "new-chat";
   const home = useNewChatHome();
   const get = useNewChatGet(chatId, inputBarRef);
+  /** Picking one of your apps opens it beside the chat and puts it in the message as a pill. */
+  const openAppInContext = useCallback(
+    (id: string, title: string) => {
+      openAppBesideChat(chatId, id, title);
+      addAppToContext(inputBarRef, id);
+    },
+    [chatId],
+  );
 
   const handleDismissProviderNotice = useCallback(() => {
     setError(null);
@@ -1411,8 +1420,6 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         }
       />}
 
-      {get.chip}
-
       <InputBar
         ref={inputBarRef}
         chatId={chatId}
@@ -1454,9 +1461,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         isResumingStream={isResumingStream}
         onResumeStream={() => void handleResumeStream()}
         onDismissProviderNotice={handleDismissProviderNotice}
+        contextLead={get.pill}
+        contextNotice={get.error}
+        appsMenu={<ChatAppsMenu onGet={get.onGet} onOpenApp={openAppInContext} />}
       />
 
-      {isHome ? <NewChatHomeBottom home={home} onGet={get.onGet} onOpenApp={(id, title) => openAppBesideChat(chatId, id, title)} /> : null}
+      {isHome ? <NewChatHomeBottom home={home} onGet={get.onGet} onOpenApp={openAppInContext} /> : null}
 
       {contextInfo !== null ? (
         <ContextInspectorModal

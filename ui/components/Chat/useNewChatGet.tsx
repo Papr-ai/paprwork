@@ -1,20 +1,20 @@
 /**
  * Get from the new chat (paprwork#1179).
  *
- *   onGet(entry)       installed already -> open it beside this chat
- *                      otherwise -> "Get {app}" chip + editable prompt in the input
+ *   onGet(entry)       installed already -> open it beside this chat, its pill in the input
+ *                      otherwise -> icon + name pill in the input; send to install
  *   wrapSend(send)     while a Get is pending, sending installs the app into this chat,
  *                      opens it on the right and sends Pen the setup message
- *   chip               the chip above the input (or "Installing…", or why it failed)
+ *   pill / error       the pending Get pill for the input (or "Installing…"), and why it failed
  *
  * A failure the person must fix (sign in, plan) throws so InputBar puts their text back.
  */
 
 import { useCallback, useState, type RefObject } from "react";
-import type { Artifact } from "../../stores/artifactsStore";
+import { useArtifactsStore, type Artifact } from "../../stores/artifactsStore";
 import type { InputBarRef } from "./InputBar";
 import type { CommunityCatalogEntry } from "../../../src/core/types/communityCatalog";
-import { getPrompt } from "../../utils/newChatHome";
+import { DropGlyph } from "../Apps/HomeTiles";
 import { installForChat, openAppBesideChat, usePendingGet } from "../../utils/newChatGet";
 
 type Send = (message: string, context?: Artifact[]) => void | Promise<void>;
@@ -33,10 +33,11 @@ export function useNewChatGet(
       setError(null);
       if (localAppId) {
         openAppBesideChat(chatId, localAppId, entry.name);
+        addAppToContext(inputBarRef, localAppId);
         return;
       }
       usePendingGet.getState().set(chatId, entry);
-      inputBarRef.current?.editText(getPrompt(entry));
+      inputBarRef.current?.focus();
     },
     [chatId, inputBarRef],
   );
@@ -76,31 +77,27 @@ export function useNewChatGet(
   }, [chatId]);
 
   const name = installing ?? pending?.name;
-  const chip = name ? (
-    <div className="nch-chip-row">
-      <div className="nch-chip" data-testid="get-chip">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <rect x="3" y="3" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="2" />
-          <rect x="14" y="3" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="2" />
-          <rect x="3" y="14" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="2" />
-          <rect x="14" y="14" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="2" />
-        </svg>
-        <span>
-          {installing ? "Installing " : "Get "}
-          <b>{name}</b>
-          {installing ? "…" : ""}
-        </span>
-        {!installing && (
-          <button type="button" className="nch-chip__x" onClick={clear} aria-label="Don't install">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-            </svg>
-          </button>
-        )}
-      </div>
-      {error ? <p className="nch-chip-row__err" role="alert">{error}</p> : null}
+  // The pending Get sits with the other context pills (icon + name), so the person
+  // (and Pen, once sent) can see what's in this message.
+  const pill = name ? (
+    <div className="context-pill context-pill--get" data-testid="get-chip">
+      <span className="context-pill__icon">
+        <DropGlyph icon={pending?.icon} title={name} size={16} />
+      </span>
+      <span className="context-pill__title">{installing ? `Installing ${name}…` : name}</span>
+      {!installing && (
+        <button type="button" className="context-pill__remove" onClick={clear} aria-label="Don't install">
+          ×
+        </button>
+      )}
     </div>
   ) : null;
 
-  return { onGet, wrapSend, chip, installing: Boolean(installing) };
+  return { onGet, wrapSend, pill, error, installing: Boolean(installing) };
+}
+
+/** Put an installed app in the input as an icon + name pill, so Pen gets it as context. */
+export function addAppToContext(inputBarRef: RefObject<InputBarRef | null>, appId: string): void {
+  const app = useArtifactsStore.getState().artifacts.find((a) => a.id === appId && a.type === "app");
+  if (app) inputBarRef.current?.addContext(app);
 }

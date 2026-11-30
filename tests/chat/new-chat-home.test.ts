@@ -187,6 +187,42 @@ describe("wiring", () => {
     expect(read("ui/components/Apps/CommunityAppsView.tsx")).toContain("!hideFeatured &&");
   });
 
+  it("picking an app puts an App pill in the input, not prompt text", () => {
+    const hook = read("ui/components/Chat/useNewChatGet.tsx");
+    const bar = read("ui/components/Chat/InputBar.tsx");
+    expect(hook).not.toContain("editText(getPrompt");
+    expect(hook).toContain('className="context-pill context-pill--get"');
+    expect(hook).toContain("addAppToContext(inputBarRef, localAppId)");
+    expect(chat).toContain("contextLead={get.pill}");
+    expect(chat).toContain("addAppToContext(inputBarRef, id)");
+    expect(bar).toContain("lead={contextLead}");
+  });
+
+  it("+ (add context) sits in the footer left of Apps, not above the input", () => {
+    const bar = read("ui/components/Chat/InputBar.tsx");
+    expect(bar).toContain('data-testid="add-context"');
+    expect(bar.indexOf('data-testid="add-context"')).toBeLessThan(bar.indexOf("{appsMenu}"));
+    expect(read("ui/components/Chat/ContextPills.tsx")).not.toContain("Add context");
+  });
+
+  it("new chat: Apps sits right of + on every chat; tabs show cards only", () => {
+    expect(chat).toContain("appsMenu={<ChatAppsMenu");
+    const home = read("ui/components/Chat/NewChatHome.tsx");
+    expect(home.match(/\n\s+bare\n/g)).toHaveLength(2);
+    const view = read("ui/components/Apps/CommunityAppsView.tsx");
+    expect(view).toContain("!bare && !loading && !error");
+    expect(view).toContain("resultsHeading || bare ? null");
+  });
+
+  it("context pills: app icon, no 'App ·' label, click opens beside the chat; Apps pill shaped like model", () => {
+    const pills = read("ui/components/Chat/ContextPills.tsx");
+    expect(pills).toContain("<DropGlyph icon={artifact.icon}");
+    expect(pills).not.toContain("context-pill__kind");
+    expect(pills).toContain("openBesideChat(chatId");
+    expect(read("ui/components/Chat/useNewChatGet.tsx")).not.toContain("context-pill__kind");
+    expect(read("ui/components/Chat/InputBar.css")).toContain(".input-bar__wrapper .chat-apps__pill,");
+  });
+
   it("the old 4-starter welcome is gone", () => {
     expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/WelcomeMessage.tsx"))).toBe(false);
   });

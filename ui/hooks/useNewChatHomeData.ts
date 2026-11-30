@@ -114,16 +114,16 @@ export function useRecentApps(limit: number): Artifact[] {
 }
 
 /**
- * How many apps your team shares (not yours). The Team tab only shows when this is > 0,
- * so the new chat never opens on an empty list. Paints from cache, then refreshes.
+ * Apps your team shares (not yours), alphabetical. The Team tab only shows when there are
+ * some, so the new chat never opens on an empty list. Paints from cache, then refreshes.
  */
-export function useTeamAppCount(namespaceId: string | null | undefined): number {
-  const [n, setN] = useState(() => {
+export function useTeamEntries(namespaceId: string | null | undefined): CommunityCatalogEntry[] {
+  const [entries, setEntries] = useState<CommunityCatalogEntry[]>(() => {
     const c = namespaceId ? readCommunityCatalogCache("namespace", namespaceId, { allowStale: true }) : null;
-    return c ? teamSharedEntries(c.entries).length : 0;
+    return c ? teamSharedEntries(c.entries) : [];
   });
   useEffect(() => {
-    if (!namespaceId) return setN(0);
+    if (!namespaceId) return setEntries([]);
     let stale = false;
     gateway
       .send("bundle:fetch-community-catalog", { scope: "namespace", namespaceId }, { timeoutMs: 60_000 })
@@ -131,12 +131,16 @@ export function useTeamAppCount(namespaceId: string | null | undefined): number 
         const next = res.data as CommunityCatalog;
         if (stale || !next) return;
         writeCommunityCatalogCache("namespace", namespaceId, next);
-        setN(teamSharedEntries(next.entries ?? []).length);
+        setEntries(teamSharedEntries(next.entries ?? []));
       })
       .catch(() => undefined);
     return () => {
       stale = true;
     };
   }, [namespaceId]);
-  return n;
+  return entries;
+}
+
+export function useTeamAppCount(namespaceId: string | null | undefined): number {
+  return useTeamEntries(namespaceId).length;
 }
