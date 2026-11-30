@@ -15,6 +15,7 @@ import {
 } from "./cloudAgentRunContext.js";
 import { getCloudAgentSessionCache } from "./cloudAgentSessionCache.js";
 import { collectAppProposalChanges } from "./appAgentProposal.js";
+import { drainCloudDirectWrites } from "../cloudDirect/cloudDirectWriteLog.js";
 import type {
   CloudAgentRunRequest,
   CloudAgentRunResponse,
@@ -137,6 +138,7 @@ export class CloudAgentGatewayService {
     let syncError: string | undefined;
     let handle: Awaited<ReturnType<typeof beginCloudAgentRun>> | undefined;
 
+    drainCloudDirectWrites();
     try {
       handle = await beginCloudAgentRun(request);
       exitCode = yield* this.yieldAgentStreamChunks(request);
@@ -160,6 +162,8 @@ export class CloudAgentGatewayService {
         ...(syncError ? { error: syncError } : {}),
       });
     }
+
+    yield* this.yieldCloudDbChanged();
 
     if (syncError) {
       // phase lets the caller (iMessage, agent runs) tell the user the answer
@@ -190,6 +194,7 @@ export class CloudAgentGatewayService {
     let syncError: string | undefined;
     let handle: Awaited<ReturnType<typeof cache.acquireForTurn>> | undefined;
 
+    drainCloudDirectWrites();
     try {
       handle = await cache.acquireForTurn(request);
       exitCode = yield* this.yieldAgentStreamChunks(request);
@@ -209,6 +214,8 @@ export class CloudAgentGatewayService {
       releaseTurn();
     }
 
+    yield* this.yieldCloudDbChanged();
+
     if (syncError) {
       // phase lets the caller (iMessage, agent runs) tell the user the answer
       // stands but the live app/database didn't get the changes.
@@ -216,6 +223,16 @@ export class CloudAgentGatewayService {
     }
 
     yield { type: "done", exitCode, chatId };
+  }
+
+  /**
+   * Team databases this run wrote straight to the cloud. Memory records the
+   * change for the app owner (wakes their desktop, bumps the sync index) and
+   * strips this event before the browser (#1188).
+   */
+  private *yieldCloudDbChanged(): Generator<Record<string, unknown>> {
+    const dbs = drainCloudDirectWrites();
+    if (dbs.length > 0) yield { type: "cloud-db-changed", dbs };
   }
 
   /**
