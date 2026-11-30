@@ -129,6 +129,12 @@
   gap: 8px;
   flex-shrink: 0;
   margin-left: auto;
+  position: relative; /* the model popover opens up from the right */
+}
+
+.input-footer__actions .model-settings-popover {
+  left: auto;
+  right: 0;
 }
 
 .model-selector-pill {

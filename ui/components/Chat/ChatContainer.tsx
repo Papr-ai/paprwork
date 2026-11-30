@@ -12,6 +12,7 @@ import { QueuedMessages, type QueuedMessage } from "./QueuedMessages";
 import { JobPermissionBanner } from "./JobPermissionBanner";
 import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "./NewChatHome";
 import { useNewChatGet } from "./useNewChatGet";
+import { ChatAppsMenu } from "./ChatAppsMenu";
 import { openAppBesideChat } from "../../utils/newChatGet";
 import { resolveEmptyChatPaneReason } from "../../utils/emptyChatPaneReason";
 import { useAgent } from "../../hooks/useAgent";
@@ -1454,6 +1455,11 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         isResumingStream={isResumingStream}
         onResumeStream={() => void handleResumeStream()}
         onDismissProviderNotice={handleDismissProviderNotice}
+        appsMenu={
+          isHome ? undefined : (
+            <ChatAppsMenu onGet={get.onGet} onOpenApp={(id, title) => openAppBesideChat(chatId, id, title)} />
+          )
+        }
       />
 
       {isHome ? <NewChatHomeBottom home={home} onGet={get.onGet} onOpenApp={(id, title) => openAppBesideChat(chatId, id, title)} /> : null}

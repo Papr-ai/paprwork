@@ -19,7 +19,6 @@ import type { AIModel } from "../../constants/models";
 import { ModelSettingsButton } from "./ModelSettingsButton";
 import type { ChatModelSettings } from "../../utils/chatModelSettings";
 import type { ResolvedModelSettings } from "../../utils/buildAgentConfig";
-import { ChatMemoryScopeSelector } from "./ChatMemoryScopeSelector";
 import { ContextDropdown } from "./ContextDropdown";
 import { ContextMeter } from "./ContextMeter";
 import { ProviderErrorChip } from "./ProviderErrorChip";
@@ -101,6 +100,8 @@ interface InputBarProps {
   isResumingStream?: boolean;
   onResumeStream?: () => void;
   onDismissProviderNotice?: () => void;
+  /** Apps pill for the bottom left (once the chat has started; the new chat shows the full panel). */
+  appsMenu?: React.ReactNode;
 }
 
 export interface InputBarRef {
@@ -142,6 +143,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
       isResumingStream = false,
       onResumeStream,
       onDismissProviderNotice,
+      appsMenu,
     },
     ref,
   ) => {
@@ -674,15 +676,18 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
             ) : null}
           </div>
 
-          {/* Footer - below textarea, shown when focused */}
-          {isFocused && (
+          {/* Footer: Apps (after the first message) on the left; model and send on the right. */}
+          {(isFocused || Boolean(appsMenu)) && (
             <div className="input-footer">
               <div className="model-controls">
+                {appsMenu}
                 {!modelAvailable && (
                   <p className="model-unavailable-notice">
                     {unavailableMessage}
                   </p>
                 )}
+              </div>
+              <div className="input-footer__actions">
                 <ModelSettingsButton
                   model={currentModel}
                   resolved={modelSettings}
@@ -702,9 +707,6 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                   }}
                   onDismissed={() => textareaRef.current?.focus()}
                 />
-              </div>
-              <div className="input-footer__actions">
-                <ChatMemoryScopeSelector chatId={chatId} compact />
                 <button
                   className={`send-button ${isSending ? "send-button-stop" : message.trim() || selectedArtifacts.length > 0 ? "send-button-active" : ""}`}
                   data-testid={isSending ? "stop-button" : "send-button"}
