@@ -47,7 +47,50 @@ describe("detectJobDesktopOnly", () => {
     ).toEqual([]);
     expect(
       kinds({ type: "python", files: files({ "code/db.py": 'BASE = "http://localhost:18789"' }) }),
+    ).toEqual([]);
+  });
+
+  test("gateway DB/model routes are cloud-safe (sandbox loopback serves them)", () => {
+    expect(
+      kinds({
+        type: "python",
+        files: files({
+          "code/count_todos.py":
+            'r = requests.post("http://localhost:18789/api/db/query", json={"sql": "select 1"})\n' +
+            'requests.post(f"{GATEWAY}/api/db/write", json=w)\n' +
+            'requests.post("http://127.0.0.1:18789/api/llm/complete", json=p)',
+        }),
+      }),
+    ).toEqual([]);
+  });
+
+  test("desktop-only gateway routes are flagged, hard-coded or via env var", () => {
+    expect(
+      kinds({
+        type: "python",
+        files: files({
+          "code/a.py": "requests.post('http://localhost:18789/api/jobs/run', json={'jobId': 'x'})",
+        }),
+      }),
     ).toEqual(["desktop-gateway"]);
+    expect(
+      kinds({
+        type: "python",
+        files: files({
+          "code/cfg.py": 'GW = os.environ["PAPR_GATEWAY_URL"]',
+          "code/b.py": 'requests.post(GW + "/api/bash/run", json=cmd)',
+        }),
+      }),
+    ).toEqual(["desktop-gateway"]);
+  });
+
+  test("third-party /api/ paths in a job that never uses the gateway are ignored", () => {
+    expect(
+      kinds({
+        type: "python",
+        files: files({ "code/x.py": 'requests.get("https://api.stripe.com/v1/api/jobs/list")' }),
+      }),
+    ).toEqual([]);
   });
 
   test("comments are ignored", () => {
