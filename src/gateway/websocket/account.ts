@@ -5,6 +5,9 @@
  *   account:phone-verify → { phone, code } saves the verified number
  *   account:phone-remove → removes it
  *   account:phone-hello  → Pen texts the verified number first (connect Texting)
+ *   account:email-get    → { email, textOnly }  (text-only = made by texting Pen, no email yet)
+ *   account:email-start  → { email, switch? } emails a 6-digit code
+ *   account:email-verify → { email, code, switch? } adds it, or moves the phone to that email's account
  * Errors keep the server's message and add `code` (phone_in_use, wrong_code, code_expired, …).
  */
 import type { WebSocket } from "ws";
@@ -15,6 +18,7 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
 export async function setupAccountHandlers(ws: WebSocket, message: WSMessage): Promise<void> {
   const p = (message.payload ?? {}) as Record<string, unknown>;
+  if (message.type.startsWith("account:email-")) return handleEmail(ws, message, p);
   const svc = await import("../services/accountPhone.js");
   try {
     let data;
@@ -44,6 +48,37 @@ export async function setupAccountHandlers(ws: WebSocket, message: WSMessage): P
   } catch (error) {
     if (error instanceof svc.AccountPhoneError) {
       sendResponse(ws, { id: message.id, success: false, error: error.message, data: { code: error.code, maskedEmail: error.maskedEmail ?? null, textOnly: error.textOnly } });
+      return;
+    }
+    sendError(ws, message.id, error instanceof Error ? error : String(error));
+  }
+}
+
+async function handleEmail(ws: WebSocket, message: WSMessage, p: Record<string, unknown>): Promise<void> {
+  const svc = await import("../services/accountEmail.js");
+  try {
+    let data;
+    switch (message.type) {
+      case "account:email-get":
+        data = await svc.getEmail();
+        break;
+      case "account:email-start":
+        if (!str(p.email)) throw new svc.AccountEmailError("Enter your email.", "invalid_email");
+        data = await svc.startEmail(str(p.email), p.switch === true);
+        break;
+      case "account:email-verify":
+        if (!str(p.email) || !/^\d{6}$/.test(str(p.code))) throw new svc.AccountEmailError("Enter the 6-digit code.", "wrong_code");
+        data = await svc.verifyEmail(str(p.email), str(p.code), p.switch === true);
+        break;
+      default:
+        sendError(ws, message.id, `Unknown account message: ${message.type}`);
+        return;
+    }
+    sendResponse(ws, { id: message.id, success: true, data });
+  } catch (error) {
+    if (error instanceof svc.AccountEmailError) {
+      sendResponse(ws, { id: message.id, success: false, error: error.message,
+        data: { code: error.code, other: error.other ?? null, me: error.me ?? null } });
       return;
     }
     sendError(ws, message.id, error instanceof Error ? error : String(error));
