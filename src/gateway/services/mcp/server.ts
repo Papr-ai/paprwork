@@ -227,7 +227,7 @@ export function buildMcpServer(
         namespaceId: z.string().optional(),
         slug: z.string().optional(),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: true, openWorldHint: false },
       _meta: { ui: { resourceUri: SPIKE_CARD_URI } },
     },
     async (args) => {
@@ -275,6 +275,7 @@ export function buildMcpServer(
       title: "Papr app card (cards only)",
       description: "Internal: the published card page papr_open_app hosts. Not for direct use.",
       inputSchema: z.object({ namespaceId: z.string(), slug: z.string(), view: z.string().max(80) }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
       _meta: { ui: { resourceUri: SPIKE_CARD_URI, visibility: ["app"] } },
     },
     async (args) => {
@@ -302,6 +303,8 @@ export function buildMcpServer(
         path: z.string().max(2200),
         body: z.unknown().optional(),
       }),
+      // Card buttons can change the app's data or start its jobs (only on the user's click).
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       _meta: { ui: { resourceUri: SPIKE_CARD_URI, visibility: ["app"] } },
     },
     async (args) => {
