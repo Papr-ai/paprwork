@@ -232,7 +232,7 @@ export class DatabaseRegistryService {
 
   async initialize(): Promise<void> {
     this.bindWorkspaceWriteContext();
-    this.cache = await this.load();
+    this.cache = await this.loadAfterPendingSaves();
     await this.backfillFromAppsIfNeeded();
     // Records adopted from the cloud registry arrive with localPath "" (paths are
     // stripped before upload). Give each one this machine's standard path.
@@ -270,6 +270,28 @@ export class DatabaseRegistryService {
 
   getRegistryPath(): string {
     return this.registryPath;
+  }
+
+  /**
+   * Reload from disk in the same queue as save(). A reload that read the file
+   * while a save was still writing it got the old contents, then replaced the
+   * cache after the save finished; the next save wrote that stale copy back
+   * and silently dropped the saved change (e.g. an install's syncMode).
+   */
+  private async loadAfterPendingSaves(): Promise<DatabasesRegistryFile> {
+    const previous = this.saveLock ?? Promise.resolve();
+    let loaded: DatabasesRegistryFile = defaultRegistry();
+    const op = (async () => {
+      await previous.catch(() => {});
+      loaded = await this.load();
+    })();
+    this.saveLock = op;
+    try {
+      await op;
+    } finally {
+      if (this.saveLock === op) this.saveLock = null;
+    }
+    return loaded;
   }
 
   private async load(): Promise<DatabasesRegistryFile> {
