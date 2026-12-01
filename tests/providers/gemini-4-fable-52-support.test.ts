@@ -81,13 +81,17 @@ describe("billing", () => {
     expect(cost).toBeCloseTo(0.2, 5);
   });
 
-  it("bills Gemini 4 Argon at intro pricing", () => {
-    const cost = calculateCostWithCache(GEMINI_4, {
-      promptTokens: 1_000_000,
-      completionTokens: 1_000_000,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-    });
+  // Pinned dates: intro pricing ends 2026-11-30 (UTC). Using "now" made this
+  // test start failing the day the promo expired.
+  const ONE_M = { promptTokens: 1_000_000, completionTokens: 1_000_000, cacheReadTokens: 0, cacheWriteTokens: 0 };
+
+  it("bills Gemini 4 Argon at intro pricing through 2026-11-30", () => {
+    const cost = calculateCostWithCache(GEMINI_4, ONE_M, new Date("2026-11-30T23:59:00Z"));
     expect(cost).toBeCloseTo(12.0, 5);
+  });
+
+  it("bills Gemini 4 Argon at standard pricing after the intro ends", () => {
+    const cost = calculateCostWithCache(GEMINI_4, ONE_M, new Date("2026-12-01T00:00:00Z"));
+    expect(cost).toBeCloseTo(24.0, 5);
   });
 });
