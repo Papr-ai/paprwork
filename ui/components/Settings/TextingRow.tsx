@@ -1,51 +1,55 @@
 /**
  * Connectors › Texting: text Pen from your phone.
- * Not connected → Connect opens the same Phone field as Profile (number → code → Verify),
- * then Pen texts first so the thread is already on the phone. Connected = a verified number.
+ * Not connected → Connect opens the same Phone field as Profile (number → code → Verify).
+ * Then YOU text Pen first: "Text Pen" opens Messages with "Hi Pen" to your Pen line. iMessage lines
+ * can only reply to people who texted them, and a thread you start never lands in spam.
+ * Connected = a verified number.
  */
 import { useState } from "react";
-import { gateway } from "../../src/lib/gateway";
 import { RowButton, ServiceRow } from "./McpServiceRow";
 import { ProfilePhoneField, formatPhone, useAccountPhone, type AccountPhone } from "./ProfilePhone";
 
 const TEXTING = { name: "Texting", url: "" };
+const HELLO = "Hi Pen";
+
+/** sms: link that opens Messages to Pen's line with the first text typed in. */
+export function textPenUrl(line: string): string {
+  return `sms:${line}&body=${encodeURIComponent(HELLO)}`;
+}
+
+function openUrl(url: string) {
+  const api = (window as unknown as { electronAPI?: { system?: { invoke: (c: string, u: string) => Promise<unknown> } } }).electronAPI;
+  if (api?.system) void api.system.invoke("shell.openExternal", url);
+  else window.open(url, "_blank");
+}
 
 export function TextingRow() {
   const phone = useAccountPhone(true);
   const [open, setOpen] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [justVerified, setJustVerified] = useState(false);
   const line = phone.penLine ? formatPhone(phone.penLine) : null;
-
-  const textMe = async () => {
-    setBusy(true);
-    setNote(null);
-    try {
-      await gateway.send("account:phone-hello", {});
-      setNote(`Pen just texted ${phone.phone ? formatPhone(phone.phone) : "you"}. Reply there anytime.`);
-    } catch (e) {
-      setNote(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const verified = (p: AccountPhone) => {
     phone.set({ ...p, penLine: p.penLine ?? phone.penLine });
     if (p.verified) {
       setOpen(false);
-      void textMe();
+      setJustVerified(true);
     }
   };
 
   if (phone.verified && phone.phone && !open) {
+    const hint = line
+      ? `${justVerified ? "Last step: " : ""}text "${HELLO}" to ${line} from ${formatPhone(phone.phone)}. Pen replies there.`
+      : null;
     return (
       <ServiceRow
         server={TEXTING}
         tone="ok"
         status={`Connected · ${formatPhone(phone.phone)}${line ? ` · Text Pen at ${line}` : ""}`}
-        footer={note ? <span className="texting-row__note">{note}</span> : undefined}
-        action={<RowButton disabled={busy} onClick={() => void textMe()}>{busy ? "Sending…" : "Text me"}</RowButton>}
+        footer={hint ? <span className="texting-row__note">{hint}</span> : undefined}
+        action={phone.penLine
+          ? <RowButton primary={justVerified} onClick={() => openUrl(textPenUrl(phone.penLine!))}>Text Pen</RowButton>
+          : undefined}
       />
     );
   }
@@ -58,7 +62,7 @@ export function TextingRow() {
         <div className="texting-row__form" onClick={(e) => e.stopPropagation()}>
           <ProfilePhoneField phone={phone} onChange={verified} />
         </div>
-      ) : note ? <span className="texting-row__note">{note}</span> : undefined}
+      ) : undefined}
       action={open
         ? <RowButton onClick={() => setOpen(false)}>Not now</RowButton>
         : <RowButton primary onClick={() => setOpen(true)}>Connect</RowButton>}
