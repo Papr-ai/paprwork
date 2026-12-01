@@ -137,17 +137,6 @@
   outline-offset: 1px;
 }
 
-.papr-memory-default {
-  margin-top: 12px;
-}
-
-.papr-memory-default__note {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--text-secondary, rgba(255, 255, 255, 0.6));
-  line-height: 1.4;
-}
-
 @media (prefers-color-scheme: dark) {
   .chat-memory-scope__menu {
     background: #2c2c2e;
