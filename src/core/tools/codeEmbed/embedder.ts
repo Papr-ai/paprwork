@@ -31,7 +31,8 @@ export const MAX_QUERY_TOKENS = 512;
 export interface Embedder {
   readonly model: string;
   readonly dim: number;
-  embedQuery(text: string): Promise<Float32Array>;
+  /** instruction: the task line in "Instruct: …\nQuery:" (default: the code-search one, QUERY_INSTRUCTION). */
+  embedQuery(text: string, instruction?: string): Promise<Float32Array>;
   /** One vector per text, same order. Throws on empty text. */
   embedDocuments(texts: string[]): Promise<Float32Array[]>;
   countTokens(text: string): number;
@@ -183,9 +184,9 @@ class OnnxEmbedder implements Embedder {
     return job;
   }
 
-  async embedQuery(text: string): Promise<Float32Array> {
+  async embedQuery(text: string, instruction = QUERY_INSTRUCTION): Promise<Float32Array> {
     if (!text.trim()) throw new Error("empty query");
-    return (await this.run([this.ids(`Instruct: ${QUERY_INSTRUCTION}\nQuery:${text}`, MAX_QUERY_TOKENS)]))[0]!;
+    return (await this.run([this.ids(`Instruct: ${instruction}\nQuery:${text}`, MAX_QUERY_TOKENS)]))[0]!;
   }
 
   async embedDocuments(texts: string[]): Promise<Float32Array[]> {
@@ -398,9 +399,9 @@ export class WorkerOnnxEmbedder implements Embedder {
     return this.tok.encode(text, { add_special_tokens: false }).ids.length;
   }
 
-  async embedQuery(text: string): Promise<Float32Array> {
+  async embedQuery(text: string, instruction?: string): Promise<Float32Array> {
     if (!text.trim()) throw new Error("empty query");
-    return (await this.call("query", { text })).vecs[0];
+    return (await this.call("query", { text, ...(instruction ? { instruction } : {}) })).vecs[0];
   }
 
   async embedDocuments(texts: string[]): Promise<Float32Array[]> {

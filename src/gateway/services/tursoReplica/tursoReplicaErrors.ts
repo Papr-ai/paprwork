@@ -44,7 +44,12 @@ export function isReplicaBusyError(error: unknown): boolean {
     // fell through to "unopenable" and blocked update_job/validate_job with a
     // "restart / re-link" remediation that does not apply.
     lower.includes("failed locking file") ||
-    lower.includes("file is locked by another process")
+    lower.includes("file is locked by another process") ||
+    // The engine's tape (its change log) is mid-write by another operation:
+    // "sync engine operation failed: database tape error: database is busy".
+    // Same contention again; it cleared within seconds but read as "unopenable",
+    // so run_job refused to start with a "restart / re-link" remedy.
+    lower.includes("database is busy")
   );
 }
 
