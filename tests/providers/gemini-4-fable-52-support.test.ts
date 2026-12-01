@@ -81,13 +81,30 @@ describe("billing", () => {
     expect(cost).toBeCloseTo(0.2, 5);
   });
 
-  it("bills Gemini 4 Argon at intro pricing", () => {
-    const cost = calculateCostWithCache(GEMINI_4, {
-      promptTokens: 1_000_000,
-      completionTokens: 1_000_000,
-      cacheReadTokens: 0,
-      cacheWriteTokens: 0,
-    });
+  // Pinned dates either side of the intro cutoff (until: 2026-11-30, UTC
+  // inclusive) so this never depends on the day the suite runs.
+  const ARGON_USAGE = {
+    promptTokens: 1_000_000,
+    completionTokens: 1_000_000,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  };
+
+  it("bills Gemini 4 Argon at intro pricing through 2026-11-30", () => {
+    const cost = calculateCostWithCache(
+      GEMINI_4,
+      ARGON_USAGE,
+      new Date("2026-11-30T23:59:59Z"),
+    );
     expect(cost).toBeCloseTo(12.0, 5);
+  });
+
+  it("bills Gemini 4 Argon at standard pricing from 2026-12-01", () => {
+    const cost = calculateCostWithCache(
+      GEMINI_4,
+      ARGON_USAGE,
+      new Date("2026-12-01T00:00:00Z"),
+    );
+    expect(cost).toBeCloseTo(24.0, 5);
   });
 });
