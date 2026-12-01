@@ -8,6 +8,7 @@ const send = vi.hoisted(() => vi.fn());
 vi.mock("../src/lib/gateway", () => ({ gateway: { send: (t: string, p: unknown) => send(t, p) } }));
 
 import { TextingRow, textPenUrl } from "../components/Settings/TextingRow";
+import { qrPath, textPenQrData } from "../components/Settings/TextPenQr";
 
 const PEN = "+14155550100";
 
@@ -35,7 +36,8 @@ describe("TextingRow", () => {
     expect(verified).toBe(true);
     expect(send).not.toHaveBeenCalledWith("account:phone-hello", {});
     expect(screen.getByText(/Connected · \+1 \(415\) 555-0142 · Text Pen at \+1 \(415\) 555-0100/)).toBeTruthy();
-    expect(screen.getByText(/Last step: text "Hi Pen" to \+1 \(415\) 555-0100/)).toBeTruthy();
+    expect(screen.getByText(/Scan with your phone's camera/)).toBeTruthy();
+    expect(screen.getByLabelText(/QR code: text Hi Pen to \+14155550100/)).toBeTruthy();
   });
 
   it("already verified in Profile: shows Connected, no code step", async () => {
@@ -46,7 +48,10 @@ describe("TextingRow", () => {
     expect(screen.queryByText("Connect")).toBeNull();
     const invoke = vi.fn(async () => undefined);
     (window as any).electronAPI = { system: { invoke } };
+    expect(screen.queryByText(/Scan with your phone's camera/)).toBeNull();
     fireEvent.click(screen.getByText("Text Pen"));
+    expect(screen.getByLabelText(/QR code/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Or open Messages on this computer"));
     expect(invoke).toHaveBeenCalledWith("shell.openExternal", "sms:+14155550100&body=Hi%20Pen");
     expect(send).not.toHaveBeenCalledWith("account:phone-hello", {});
     delete (window as any).electronAPI;
@@ -64,5 +69,12 @@ describe("TextingRow", () => {
 
   it("textPenUrl prefills the first text", () => {
     expect(textPenUrl(PEN)).toBe("sms:+14155550100&body=Hi%20Pen");
+  });
+
+  it("QR holds an SMSTO with the number and first text", () => {
+    expect(textPenQrData(PEN)).toBe("SMSTO:+14155550100:Hi Pen");
+    const { size, d } = qrPath(textPenQrData(PEN));
+    expect(size).toBeGreaterThan(20);
+    expect(d.length).toBeGreaterThan(100);
   });
 });
