@@ -915,9 +915,27 @@ export function PaprLoginSection({ onApiKeyReceived, profileFields, view = "prof
         )}
 
         <div className="papr-selector papr-memory-default">
-          <label className="papr-selector__label" htmlFor="default-memory-scope">
-            Default memory sharing
-          </label>
+          <div className="papr-memory-default__head">
+            <label className="papr-selector__label" htmlFor="default-memory-scope">
+              Default memory sharing
+            </label>
+            <span className="papr-info-tip">
+              <button
+                type="button"
+                className="papr-info-tip__icon"
+                aria-label="About memory sharing"
+                aria-describedby="default-memory-scope-tip"
+              >
+                i
+              </button>
+              <span id="default-memory-scope-tip" role="tooltip" className="papr-info-tip__bubble">
+                {MEMORY_AUDIENCE_LABELS[defaultMemoryScope].description}.
+                {defaultMemoryScope !== "user" &&
+                  " Only knowledge extracted from chats is shared — never raw transcripts."}
+                {" "}Applies to new chats; change it per chat in the input bar.
+              </span>
+            </span>
+          </div>
           <select
             id="default-memory-scope"
             className="papr-selector__select"
@@ -933,15 +951,10 @@ export function PaprLoginSection({ onApiKeyReceived, profileFields, view = "prof
               ),
             )}
           </select>
-          <p className="papr-memory-default__note">
-            {MEMORY_AUDIENCE_LABELS[defaultMemoryScope].description}. Shares
-            extracted knowledge from chats — not raw transcripts. Applies to new
-            chats; override per chat in the input bar.
-          </p>
         </div>
 
         <p className="papr-section__team-link">
-          Organization, team members and seats are in 
+          Organization, team members and seats are in{" "}
           <button type="button" className="papr-section__inline-link"
             onClick={() => window.dispatchEvent(new CustomEvent("papr:open-settings", { detail: { tab: "team" } }))}>
             Team
