@@ -42,6 +42,7 @@ import { renderSpikeCardHtml } from "./spikeCard.js";
 import { HandoffError, memoryHandoff, type CreateHandoff } from "./handoff.js";
 import { memorySessionExchange, type McpSessionExchange } from "./session.js";
 import { buildInstructions } from "./routing.js";
+import { mcpClientFrom, mcpTracker, type McpTracker } from "./mcpTelemetry.js";
 import { paprIcons, registerPaprIconRoutes } from "./paprIcon.js";
 import { facadeIssuer, loadOAuthFacadeConfig, registerOAuthFacade, type OAuthFacadeConfig } from "./oauthFacade.js";
 import { allowedIn, LISTED_SUFFIX, loadListingPolicy, personalConnectorNote, splitForConnector, type ConnectorMode, type ListingPolicy } from "./listing.js";
@@ -124,8 +125,31 @@ export interface BuildDeps {
   account?: AccountApi;
   /** Data and job tools. Defaults to the loopback tunnel; null turns them off. */
   tunnel?: Tunnel | null;
+  /** Usage events (connector, tool, outcome). Absent in tests. */
+  track?: McpTracker;
   /** Build tools (Pen in Papr Cloud). */
   build?: BuildApi;
+}
+
+/** Time every tool call and report it (name, success, duration). Tool arguments are never sent. */
+function instrumentTools(server: McpServer, track: McpTracker): void {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  (server as unknown as { registerTool: (...args: unknown[]) => unknown }).registerTool = (...args: unknown[]) => {
+    const name = String(args[0]);
+    const cb = args[args.length - 1] as (...a: unknown[]) => Promise<unknown>;
+    args[args.length - 1] = async (...a: unknown[]) => {
+      const t0 = Date.now();
+      try {
+        const out = (await cb(...a)) as { isError?: boolean } | undefined;
+        track.toolCalled(name, !out?.isError, Date.now() - t0);
+        return out;
+      } catch (err) {
+        track.toolCalled(name, false, Date.now() - t0);
+        throw err;
+      }
+    };
+    return register(...args);
+  };
 }
 
 export function buildMcpServer(
@@ -144,6 +168,8 @@ export function buildMcpServer(
     { name: "papr", title: "Papr", version: "0.1.0", websiteUrl: "https://papr.ai", icons: paprIcons(cfg.resourceUrl) },
     { instructions: [buildInstructions(MCP_INSTRUCTIONS, apps, appTitle), personalNote].filter(Boolean).join("\n\n") },
   );
+
+  if (deps.track) instrumentTools(server, deps.track);
 
   registerAppResource(server, "Papr app card", SPIKE_CARD_URI, { description: "Papr app card (spike)" }, async () => ({
     // Same CSP as app cards: papr_open_app hosts the app's own card inside this one.
@@ -453,6 +479,10 @@ async function handleMcpPost(
   if (scope) apps = apps.filter((a) => a.namespaceId === scope.namespaceId && a.slug === scope.slug);
   const { shown, personalOnly } = splitForConnector(listing.mode, listing.policy, apps);
   const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}) };
+  const connector = scope ? "app" : listing.mode;
+  const track = mcpTracker(caller.userId, mcpClientFrom(req.headers["user-agent"]), connector);
+  if (isConnectNotification(req.body)) track.connected();
+  deps.track = track;
   const mismatched = legacyBodyWithModernHeader(req, req.body);
   if (mismatched) console.info(`[mcp] 2025-style request sent with protocol header ${mismatched}; serving it as ${req.headers["mcp-protocol-version"]}`);
   // One request, one handler: it classifies the era (2026-07-28 envelope vs 2025) and builds the

@@ -2792,7 +2792,9 @@ async function startGateway(): Promise<void> {
         const svc = await import("./services/brandChanges.js");
         if (req.params.action === "apply") res.json(await svc.applyStagedBrandChange(req.params.id));
         else if (req.params.action === "undo") res.json(await svc.undoStagedBrandChange(req.params.id));
-        else res.status(404).json({ error: "unknown action" });
+        else { res.status(404).json({ error: "unknown action" }); return; }
+        const { trackFeature } = await import("./services/featureTelemetry.js");
+        trackFeature("paprwork_brand_change", { action: req.params.action === "apply" ? "confirmed" : "undone", source: "chat" });
       } catch (err) { brandErr(res, err); }
     });
     app.get("/api/brand/suggestions", async (req, res) => {
@@ -2808,6 +2810,8 @@ async function startGateway(): Promise<void> {
       try {
         const svc = await import("./services/brandChanges.js");
         res.json(await svc.resolveBrandSuggestion(req.params.id, action));
+        const { trackFeature } = await import("./services/featureTelemetry.js");
+        trackFeature("paprwork_brand_change", { action: action === "apply" ? "suggestion_applied" : "suggestion_dismissed", source: "steward" });
       } catch (err) { brandErr(res, err); }
     });
 

@@ -103,6 +103,10 @@ export const suggestBrandChangeTool = createTool({
     const problem = svc.validateBrandChange(args.changes);
     if (problem) return { success: false, error: problem };
     const { suggestion, added } = await svc.addBrandSuggestion(args);
+    if (added) {
+      const { trackFeature } = await import("../../gateway/services/featureTelemetry.js");
+      trackFeature("paprwork_brand_change", { action: "suggestion_added", source: "steward", fields: Object.keys(args.changes ?? {}).length });
+    }
     return { success: true, data: { suggestionId: suggestion.id, added, status: suggestion.status } };
   },
 });
