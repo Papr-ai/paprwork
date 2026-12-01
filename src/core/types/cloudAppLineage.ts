@@ -75,6 +75,8 @@ export interface CloudAppLineageFile {
    * Edits matching it are "proposed" (waiting on the owner), not "unproposed".
    */
   proposedSnapshot?: Record<string, string>;
+  /** The change request that proposedSnapshot was sent in. */
+  proposedRequestId?: string;
   /**
    * title / description / icon / tags as this copy had them at install or
    * the last clean sync (after the install title suffix). Fields that differ

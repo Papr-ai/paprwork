@@ -15,6 +15,10 @@ export interface BriefItem {
   label?: string; current?: number; target?: number; unit?: string; context?: string; task_id?: string;
   /** A priority the brief built from a teammate's ask: Focus shows that ask's reply card. */
   mention_id?: string;
+  /** The goal this item moves (the brief writes the id here; older briefs had it in the title/why). */
+  goal_id?: string;
+  /** Set by nameBrief: the text as the brief wrote it (with goal ids), and the goal it found. */
+  _rawTitle?: string; _rawWhy?: string; _goalId?: string; _goalLabel?: string;
   _id: string; _review: Review | null; _section: string; _type: string;
 }
 export interface Section { type: SectionType; title: string; items?: BriefItem[]; content?: string }

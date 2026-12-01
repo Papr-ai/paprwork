@@ -8,12 +8,13 @@ import { focusEnv } from "./focusApi";
 import { BriefHero, LoadErrorBanner, OfflineLine, SampleBanner, StaleBanner } from "./BriefBanners";
 import { BriefSection, type OnReview } from "./BriefCards";
 import { YourThree } from "./YourThree";
-import { ReviewBanner, reviewDue } from "./WeekReview";
+import { ReviewBanner, useReviewDue } from "./WeekReview";
 import { AlsoNeeds, NeedHero, useMenu, type NeedsUi } from "./NeedsSection";
 import { GoalsEmpty, GoalsTree } from "./GoalsTree";
 import { goalFor } from "./useNeedsUi";
 import { onePlan, pickPlan, unplanned } from "./asks";
 import { MoreAsks, PlanRest, PlanTop } from "./PlanSection";
+import { ReadoutsDue } from "./Readouts";
 import type { useBrief } from "./useBrief";
 import type { FocusData } from "./useFocusData";
 import type { FocusFeed } from "../focusBridge";
@@ -26,6 +27,7 @@ interface Props {
 
 export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
   const menu = useMenu();
+  const reviewDue = useReviewDue(!!d.three.length);
   const today = b.idx === 0;
   const brief = b.brief;
   if (!brief && !b.error) return <p className="fpage-loading">Loading today&apos;s brief…</p>;
@@ -62,7 +64,8 @@ export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
           : brief?.stale && today ? <StaleBanner date={brief.date} busy={b.generating} onGenerate={() => void b.generate()} /> : null}
         {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: plan.length + blockers.length, waiting: feed.waiting.length, later: feed.later.length } : null} /> : null}
       </header>
-      {today && reviewDue(d.state) ? <div id="review"><ReviewBanner onOpen={() => open("review")} /></div> : null}
+      {today && reviewDue ? <div id="review"><ReviewBanner onOpen={() => open("review")} /></div> : null}
+      {today && !b.isSample ? <ReadoutsDue /> : null}
       {blockers.map((i) => <NeedHero key={i.key} i={i} feed={feed} ui={ui} goal={goalFor(i, d.three)} menu={menu} />)}
       {plan[0] ? <PlanTop top={plan[0]} feed={feed} ui={ui} menu={menu} onReview={onReview} /> : null}
       <PlanRest rest={plan.slice(1)} feed={feed} ui={ui} onReview={onReview} />

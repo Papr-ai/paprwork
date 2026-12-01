@@ -502,4 +502,10 @@ describe("publish bar: unpublished local edits on a live app", () => {
     });
     expect(action?.disabled).toBeFalsy();
   });
+  it("owner data change waiting in Preview keeps Publish enabled", () => {
+    const base = { state: "synced" as const, live: true, syncEnabled: true, pushing: false, pulling: false };
+    expect(resolvePublishBarPrimaryAction(base)?.disabled).toBe(true);
+    expect(resolvePublishBarPrimaryAction({ ...base, pendingDataChange: true })).toMatchObject({ kind: "publish", label: "Publish" });
+    expect(resolvePublishBarPrimaryAction({ ...base, pendingDataChange: true })?.disabled).toBeFalsy();
+  });
 });

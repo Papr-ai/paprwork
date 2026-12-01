@@ -2,6 +2,7 @@
  * MiniAppPublishBar — publish, share, preview mode controls.
  */
 
+import { getGatewayHttpBase } from "../../utils/gatewayHttpBase";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { useCloudPublish } from "../../hooks/useCloudPublish";
@@ -180,6 +181,11 @@ interface MiniAppPublishBarProps {
   onOpenFailingJob?: (jobId: string) => void;
   /** Share bar v2: open the Settings panel (code, data, jobs) at a section. */
   onOpenSettings?: (target: "jobs" | "code" | "data" | "settings") => void;
+  /** Share bar v2: the view the pill is on, so the iframe can show it. */
+  /** view = what the iframe shows; chosen = what the user clicked (Pen follows this: Live data vs Preview data). */
+  onActiveViewChange?: (view: PillView, chosen: PillView) => void;
+  /** 8d: the proposal being tried in Preview (null = your own changes). */
+  onProposalPreviewChange?: (requestId: string | null, title?: string) => void;
 }
 
 function sharePrefsOptions(cloud: CloudPublishControls): {
@@ -283,6 +289,8 @@ export function MiniAppPublishBar({
   onOpenFailingJob,
   onOpenSettings,
   onTitleChange,
+  onActiveViewChange,
+  onProposalPreviewChange,
 }: MiniAppPublishBarProps) {
   const [shareOpen, setShareOpen] = useState(false);
   /** Lets the missing-key chip open Share straight on the keys step. */
@@ -971,7 +979,11 @@ export function MiniAppPublishBar({
   // the fetch returns pending rows (errors, preparing uploads, or a cleared list
   // would otherwise remove the only entry point after we dropped auto-open).
   const showContributionsInbox = showOwnerChangeRequests;
-  const contributionsBadgeCount = incomingChanges.open.length;
+  // Reviewing from a copy: this copy's own proposals aren't "waiting for review"
+  // by you (Preview already shows them as Your changes), so they're not in the
+  // badge, the review list, or the Preview switcher.
+  const othersProposals = incomingChanges.open.filter((r) => r.installedAppId !== appId);
+  const contributionsBadgeCount = othersProposals.length;
 
   const takeOffWeb = () => {
     void cloud.unpublish();
@@ -1196,6 +1208,9 @@ export function MiniAppPublishBar({
   const publishBarAction = resolvePublishBarPrimaryAction({
     state: publishBarStatus.state,
     hasLocalChanges: webSyncStatus?.hasLocalChanges === true,
+    // Owner's data change waiting in Preview: the files are clean, but Publish
+    // is how it reaches Live and the web, so the button must not be greyed.
+    pendingDataChange: !copyBar && webSyncStatus?.pendingDataChange === true,
     live: cloud.live,
     syncEnabled: workspaceMode === "preview",
     pushing: webSyncPushing || Boolean(shareSyncNotice),
@@ -1832,20 +1847,102 @@ export function MiniAppPublishBar({
     }
   };
 
-  // ── Share bar v2 (plan step 7, behind papr.shareBarV2) ───────────────────
+  // ── Share bar v2 (plan step 7, on by default; off with papr.shareBarV2=0) ───────────────────
   const barV2 = shareBarV2Enabled();
+  // Background Accept you clicked: Live shows Publishing… until the server says
+  // live (then "<title> is live" for a few seconds) or failed (with why).
+  const [clickedPublish, setPublishingReq] = useState<{ id: string; title: string } | null>(null);
+  // Reopened the app mid-publish: the server's list still says it's running.
+  const runningRow = incomingChanges.requests.find((r) => r.publishState === "running" && r.status === "pending");
+  const publishingReq = clickedPublish ?? (runningRow ? { id: runningRow.id, title: runningRow.title } : null);
+  const publishingRow = publishingReq ? incomingChanges.requests.find((r) => r.id === publishingReq.id) : undefined;
+  const publishing = publishingReq && publishingRow?.status !== "rejected"
+    ? publishingRow?.status === "approved" || publishingRow?.publishState === "live"
+      ? { title: publishingReq.title, state: "live" as const }
+      : publishingRow?.publishState === "failed"
+        ? { title: publishingReq.title, state: "failed" as const, error: publishingRow.publishError ?? null }
+        : { title: publishingReq.title, state: "running" as const }
+    : null;
+  const publishingState = publishing?.state;
+  useEffect(() => {
+    if (publishingState !== "live") return;
+    if (reviewsAsCopy) void pullAfterAccept(appId).then(() => webSyncCheckStatus());
+    const t = setTimeout(() => setPublishingReq(null), 6000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publishingState]);
   const pill = resolveViewPill({
     copyBar,
     ownerChip: publishBarChip,
-    ownerHasUnpublished: !copyBar && webSyncStatus?.hasLocalChanges === true,
+    ownerHasUnpublished: !copyBar && (webSyncStatus?.hasLocalChanges === true || webSyncStatus?.pendingDataChange === true),
     ownerLive: cloud.live,
     publisherSlug: cloudLineage?.sourceSlug,
     failingJobName: failingJob?.name ?? null,
+    publishing,
   });
+  // 8d: try one proposal at a time in Preview (Live + only its files, test data).
+  const [trying, setTrying] = useState<{ id: string; title: string } | null>(null);
+  const [tryError, setTryError] = useState<string | null>(null);
+  const previewChoices = barV2 && othersProposals.length > 0
+    ? [
+        { id: null, label: "Your changes", sub: pill.preview.empty ? "Same as Live" : pill.preview.label },
+        ...othersProposals.map((r) => ({ id: r.id, label: r.title || "Proposal", sub: "Proposal · test copy of data" })),
+      ]
+    : [];
+  if (trying) {
+    pill.preview = {
+      label: trying.title,
+      tone: "ok",
+      hint: "This proposal on a test copy of the team's data. Nothing you do here is saved.",
+    };
+  } else if (tryError) {
+    pill.preview = { ...pill.preview, label: "Couldn't load", hint: tryError, tone: "warn", empty: false };
+  }
+  const pickPreview = async (id: string | null) => {
+    setTryError(null);
+    const prev = trying?.id;
+    if (!id) {
+      setTrying(null);
+      onProposalPreviewChange?.(null);
+    } else {
+      const title = othersProposals.find((r) => r.id === id)?.title || "Proposal";
+      const res = await fetch(`${getGatewayHttpBase()}/api/apps/${appId}/proposal-preview/${id}`, { method: "POST" }).catch(() => null);
+      const body = (await res?.json().catch(() => ({}))) as { error?: string };
+      if (!res?.ok) {
+        setTryError(body.error ?? "Couldn't load this proposal");
+        return;
+      }
+      setTrying({ id, title });
+      onProposalPreviewChange?.(id, title);
+      setPillView("preview");
+    }
+    // Leaving a proposal throws its preview away.
+    if (prev && prev !== id) void fetch(`${getGatewayHttpBase()}/api/apps/${appId}/proposal-preview/${prev}`, { method: "DELETE" }).catch(() => undefined);
+  };
   const [pillView, setPillView] = useState<PillView | null>(null);
   const activePillView = pillView ?? defaultView(pill);
+  // A new change while you're on Live: go back to following the default
+  // (Preview), so you see what just changed. A later click sticks again.
+  const previewEmpty = pill.preview.empty === true;
+  const prevPreviewEmpty = useRef(previewEmpty);
+  useEffect(() => {
+    if (prevPreviewEmpty.current && !previewEmpty) setPillView(null);
+    prevPreviewEmpty.current = previewEmpty;
+  }, [previewEmpty]);
+  // Nothing changed: Live and Preview are the same files, so the iframe keeps
+  // the folder (a lagging Live copy can't show stale code).
+  const iframeView: PillView = previewEmpty ? "preview" : activePillView;
+  useEffect(() => {
+    onActiveViewChange?.(iframeView, activePillView);
+  }, [iframeView, activePillView, onActiveViewChange]);
   const runPillVerb = (_view: PillView, st: PillStatus) => {
+    // Live "Without edits · Propose": open Preview and run its button there.
+    if (st.action === "go_preview") {
+      setPillView("preview");
+      return runPillVerb("preview", pill.preview);
+    }
     if (st.action === "owner_chip") return handlePublishStatusChipClick();
+    if (st.action === "see_publish") return setContributionsOpen(true);
     if (st.action === "propose") return void handleCollaboratorPropose();
     if (st.action === "publish" && !copyBar) return handlePublishStatusChipClick();
     runCopyChipAction(st.action ?? null);
@@ -2062,6 +2159,9 @@ export function MiniAppPublishBar({
               onView={setPillView}
               onVerb={runPillVerb}
               onSettings={openSettings}
+              previews={previewChoices}
+              activePreview={trying?.id ?? null}
+              onPickPreview={(id) => void pickPreview(id)}
             />
           </div>
         ) : workspaceMode === "preview" ? (
@@ -2535,10 +2635,14 @@ export function MiniAppPublishBar({
               appPublished={cloud.live}
               showHeader={false}
               requests={incomingChanges.requests}
-              pending={incomingChanges.open}
+              pending={othersProposals}
               loading={incomingChanges.loading}
               error={incomingChanges.error}
               onReload={incomingChanges.reload}
+              checksAppId={barV2 ? appId : undefined}
+              onOpenChat={() => setContributionsOpen(false)}
+              onTry={barV2 ? (id) => { setContributionsOpen(false); void pickPreview(id); } : undefined}
+              onPublishing={barV2 ? (r) => { setPublishingReq({ id: r.id, title: r.title }); setContributionsOpen(false); setPillView("live"); } : undefined}
               onAccepted={
                 reviewsAsCopy
                   ? () => void pullAfterAccept(appId).then(() => webSyncCheckStatus())

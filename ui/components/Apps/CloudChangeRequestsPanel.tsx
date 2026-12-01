@@ -31,6 +31,7 @@ import {
   type OptimisticChangeRequestResolution,
 } from "../../utils/changeRequestDisplay";
 import { formatChangeRequestWhen } from "../../utils/formatChangeRequestWhen";
+import { ProposalChecksBlock, useProposalChecks } from "./ProposalChecks";
 import type { ShareAudience } from "../../utils/shareAudienceModel";
 
 interface CloudChangeRequestsPanelProps {
@@ -48,6 +49,17 @@ interface CloudChangeRequestsPanelProps {
   onReload: () => Promise<void>;
   /** After an Accept (e.g. a Maintainer's copy pulls the merged app now). */
   onAccepted?: () => void;
+  /** Review sheet v2: open this proposal in Preview (8d). Shows "Try it" when set. */
+  onTry?: (requestId: string) => void;
+  /** Review sheet v2: app whose checks to load (plain-language Checks + destructive confirm). */
+  checksAppId?: string;
+  /** Ask Pen / Merge with Pen opened a chat: close the sheet so it's visible. */
+  onOpenChat?: () => void;
+  /**
+   * Accept in the background: returns at once and the server publishes
+   * (Live shows Publishing…). Called after the server took it.
+   */
+  onPublishing?: (req: CloudChangeRequest) => void;
 }
 
 export function CloudChangeRequestsPanel({
@@ -62,12 +74,18 @@ export function CloudChangeRequestsPanel({
   error,
   onReload,
   onAccepted,
+  onTry,
+  checksAppId,
+  onOpenChat,
+  onPublishing,
 }: CloudChangeRequestsPanelProps) {
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   // Accept answered "this can delete or rewrite the team's data": hold the list
   // until the owner confirms or cancels (step 6). Keyed by request id.
   const [destructive, setDestructive] = useState<{ id: string; changes: string[] } | null>(null);
+  const reviewChecks = useProposalChecks(checksAppId, requests);
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
   const [pastOpen, setPastOpen] = useState(false);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [optimisticResolved, setOptimisticResolved] =
@@ -107,7 +125,13 @@ export function CloudChangeRequestsPanel({
     setSuccessNotice(null);
     setDestructive(null);
     try {
-      await resolveCloudChangeRequest(req.id, action, { confirmDestructive });
+      const background = action === "approve" && !!onPublishing;
+      const out = await resolveCloudChangeRequest(req.id, action, { confirmDestructive, background });
+      if (background && out?.publishState === "running") {
+        onPublishing?.({ ...req, ...out });
+        await onReload();
+        return;
+      }
       if (action === "approve") onAccepted?.();
       setOptimisticResolved((prev) => {
         const next = new Map(prev);
@@ -181,7 +205,7 @@ export function CloudChangeRequestsPanel({
                 const proposedBy = changeRequestProposedByLine(req, audienceKind);
                 const when = formatChangeRequestWhen(req.createdAt);
                 const summary = buildChangeRequestSummaryParts(req);
-                const working = resolvingId === req.id;
+                const working = resolvingId === req.id || req.publishState === "running";
                 return (
                   <li key={req.id} className="share-sheet__changes-item">
                     <div className="share-sheet__changes-head">
@@ -192,6 +216,17 @@ export function CloudChangeRequestsPanel({
                     </div>
                     {proposedBy ? (
                       <p className="share-sheet__changes-contributor">{proposedBy}</p>
+                    ) : null}
+                    {req.publishState === "running" ? (
+                      <p className="share-sheet__footnote" role="status">
+                        <span className="share-sheet__changes-upload-spinner" aria-hidden="true" />
+                        Publishing… updating the team’s data, then the app.
+                      </p>
+                    ) : req.publishState === "failed" ? (
+                      <p className="share-sheet__error" role="status">
+                        Couldn’t publish{req.publishError ? `: ${req.publishError}` : "."} Nothing
+                        changed for the team. Accept again to retry, or decline.
+                      </p>
                     ) : null}
                     {changeRequestNeedsUpdate(req) ? (
                       <p className="share-sheet__error" role="status">
@@ -233,6 +268,17 @@ export function CloudChangeRequestsPanel({
                         ) : null}
                       </p>
                     </div>
+                    {checksAppId ? (
+                      <ProposalChecksBlock
+                        state={reviewChecks.get(req.id)}
+                        ticked={ticked.has(req.id)}
+                        onTick={(on) => setTicked((prev) => {
+                          const next = new Set(prev);
+                          if (on) next.add(req.id); else next.delete(req.id);
+                          return next;
+                        })}
+                      />
+                    ) : null}
                     {destructive?.id === req.id ? (
                       <div className="share-sheet__changes-destructive" role="alert">
                         <p className="share-sheet__changes-destructive-title">
@@ -281,19 +327,34 @@ export function CloudChangeRequestsPanel({
                               branch: req.branch,
                               headSha: req.headSha,
                               stagedPaths: changeRequestStagedPaths(req),
+                              checks: reviewChecks.get(req.id)?.data?.checks,
+                              confirm: reviewChecks.get(req.id)?.data?.confirm,
                             }),
+                            checksAppId ? { send: true, title: `Review: ${req.title}`.slice(0, 40) } : {},
                           );
+                          onOpenChat?.();
                         }}
                       >
-                        Review with agent
+                        {checksAppId ? "Ask Pen" : "Review with agent"}
                       </button>
+                      {onTry && !changeRequestNeedsUpdate(req) ? (
+                        <button
+                          type="button"
+                          className="share-sheet__secondary-btn"
+                          disabled={busy || working}
+                          title="Open this proposal in Preview, on a test copy of the team's data"
+                          onClick={() => onTry(req.id)}
+                        >
+                          Try it
+                        </button>
+                      ) : null}
                       {changeRequestNeedsUpdate(req) ? (
                         <button
                           type="button"
                           className="share-sheet__primary-btn"
                           disabled={busy || working}
                           title="It overlaps changes you accepted since. The agent drafts a combined version for you to approve."
-                          onClick={() =>
+                          onClick={() => {
                             openCloudSyncAgentChat(
                               buildProposalConflictMergeAgentPrompt({
                                 sourceAppId: req.sourceAppId,
@@ -302,20 +363,22 @@ export function CloudChangeRequestsPanel({
                                 description: req.description,
                                 stagedPaths: changeRequestStagedPaths(req),
                               }),
-                            )
-                          }
+                              checksAppId ? { send: true, title: `Merge: ${req.title}`.slice(0, 40) } : {},
+                            );
+                            onOpenChat?.();
+                          }}
                         >
-                          Merge with agent
+                          {checksAppId ? "Merge with Pen" : "Merge with agent"}
                         </button>
                       ) : (
                         <button
                           type="button"
-                          className="share-sheet__primary-btn"
-                          disabled={busy || working}
+                          className={`share-sheet__primary-btn${reviewChecks.get(req.id)?.data?.confirm ? " share-sheet__primary-btn--danger" : ""}`}
                           title="Merge this proposal into your app"
-                          onClick={() => void resolve(req, "approve")}
+                          disabled={busy || working || (!!reviewChecks.get(req.id)?.data?.confirm && !ticked.has(req.id))}
+                          onClick={() => void resolve(req, "approve", !!reviewChecks.get(req.id)?.data?.confirm && ticked.has(req.id))}
                         >
-                          {working ? "Accepting…" : "Accept"}
+                          {working ? "Accepting…" : checksAppId ? "Accept and publish" : "Accept"}
                         </button>
                       )}
                       <button

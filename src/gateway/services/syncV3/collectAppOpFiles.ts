@@ -239,6 +239,30 @@ async function readSchemaOwnerRecords(
   }
 }
 
+/**
+ * The file publish really sends for an app-relative path, when the app folder
+ * only holds a copy: jobs/{id}/… → Jobs/{id}/…, and a schema-owned
+ * databases/{slug}/migrations/… → data/databases/{slug}/migrations/… (the walk
+ * never reads those copies). Null when the app folder's file is the real one.
+ */
+export async function ownedRealPathFor(
+  paprDir: string,
+  appId: string,
+  repoPath: string,
+): Promise<string | null> {
+  const parts = repoPath.split("/");
+  if (parts[0] === "jobs" && parts.length >= 3) {
+    if (!resolveAppDependentJobIds(paprDir, appId).includes(parts[1]!)) return null;
+    return path.join(paprDir, "Jobs", ...parts.slice(1));
+  }
+  if (parts[0] === "databases" && parts.length === 4 && parts[2] === "migrations") {
+    const owned = await readSchemaOwnerRecords(paprDir, appId);
+    if (!owned.some((r) => registrySlugFromLocalPath(r.localPath) === parts[1])) return null;
+    return path.join(paprDir, "data", "databases", parts[1]!, "migrations", parts[3]!);
+  }
+  return null;
+}
+
 async function collectSchemaOwnerMigrationCandidates(
   paprDir: string,
   appId: string,

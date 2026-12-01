@@ -20,6 +20,7 @@ function fakeVault() {
 let server: Server;
 let base = "";
 let vault: ReturnType<typeof fakeVault> | null;
+let askShare: ReturnType<typeof vi.fn>;
 
 async function call(method: "GET" | "POST", path: string, body?: unknown) {
   const res = await fetch(base + path, {
@@ -34,7 +35,8 @@ beforeEach(async () => {
   vault = fakeVault();
   const app = express();
   app.use(express.json());
-  registerVaultRoutes(app, () => vault as never);
+  askShare = vi.fn(async () => undefined);
+  registerVaultRoutes(app, () => vault as never, askShare as never);
   server = await new Promise<Server>((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -120,5 +122,26 @@ describe("key change → vault push wiring", () => {
     expect(() => fire("K")).not.toThrow();
     await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("[Gateway] Vault key push failed:", "offline"));
     warn.mockRestore();
+  });
+});
+
+describe("POST /api/vault/ask-share", () => {
+  it("asks the key's owner to share it (upper-cased name)", async () => {
+    const r = await call("POST", "/api/vault/ask-share", { ownerUserId: "amir", keyName: "amplitude_api_key" });
+    expect(r).toEqual({ status: 200, json: { success: true } });
+    expect(askShare).toHaveBeenCalledWith({ ownerUserId: "amir", keyName: "AMPLITUDE_API_KEY" });
+  });
+
+  it.each([{}, { ownerUserId: "amir" }, { keyName: "K" }, { ownerUserId: "amir", keyName: "bad name!" }])(
+    "400 without an owner and a valid key name: %j", async (body) => {
+      expect((await call("POST", "/api/vault/ask-share", body)).status).toBe(400);
+      expect(askShare).not.toHaveBeenCalled();
+    });
+
+  it("502 when the ask can't be sent", async () => {
+    askShare.mockRejectedValueOnce(new Error("not signed in"));
+    expect(await call("POST", "/api/vault/ask-share", { ownerUserId: "amir", keyName: "K" })).toEqual({
+      status: 502, json: { error: "not signed in" },
+    });
   });
 });

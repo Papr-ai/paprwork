@@ -61,12 +61,14 @@ export interface FocusPick {
   scope?: string;
 }
 
-interface FocusFile {
+export interface FocusFile {
   version: 1;
   source: "pen" | "user";
   pickedAt: string;
   confirmedAt?: string | null;
   picks: FocusPick[];
+  /** Pen's picks before its last weekly refresh (shown as "Pen swapped X for Y"). */
+  previous?: string[];
 }
 
 export interface FocusState {
@@ -86,6 +88,28 @@ export interface FocusState {
 
 const MAX_PICKS = 3;
 const DAY = 86_400_000;
+/** Pen's own picks (never confirmed by you) are refreshed from this week's evidence at most this often. */
+const PEN_REPICK_DAYS = 7;
+
+/**
+ * Pen picked the three and you never confirmed them: they're Pen's best guess, so they follow where your
+ * time actually goes. Once a week, swap a pick for a goal that now ranks clearly higher. Your own picks
+ * (or confirmed ones) never move; you change those, or Pen suggests a swap in the weekly review.
+ */
+export function refreshPenPicks(file: FocusFile, top: FocusGoal[], ranked: FocusGoal[], now: number): FocusFile | null {
+  if (file.source !== "pen" || file.confirmedAt) return null;
+  if (now - Date.parse(file.pickedAt) < PEN_REPICK_DAYS * DAY) return null;
+  const want = top.map((g) => g.id);
+  const have = file.picks.map((p) => p.goalId ?? p.id);
+  const score = new Map(ranked.map((g) => [g.id, g]));
+  // Keep a current pick that is still in the top, or still active and close behind it.
+  const floor = Math.min(...top.map((g) => g.score));
+  const keep = have.filter((id) => want.includes(id) || ((score.get(id)?.score ?? -Infinity) >= floor - 0.5 && !score.get(id)?.signals.stale));
+  const next = [...keep];
+  for (const id of want) if (next.length < MAX_PICKS && !next.includes(id)) next.push(id);
+  const picks = next.slice(0, MAX_PICKS).map((id) => file.picks.find((p) => (p.goalId ?? p.id) === id) ?? { id, goalId: id });
+  return { ...file, pickedAt: new Date(now).toISOString(), picks, previous: have.join(",") === next.join(",") ? file.previous : have };
+}
 
 function focusPath(): string {
   return path.join(getPaprWorkspaceDir(), "goals", "focus.json");
@@ -444,6 +468,8 @@ export async function getFocus(now = Date.now()): Promise<FocusState> {
     };
     dirty = file.picks.length > 0;
   }
+  const refreshed = refreshPenPicks(file, scored.top, scored.ranked, now);
+  if (refreshed) { file = refreshed; dirty = true; }
   const three: FocusGoal[] = [];
   const keptPicks: FocusPick[] = [];
   for (const pick of file.picks.slice(0, MAX_PICKS)) {

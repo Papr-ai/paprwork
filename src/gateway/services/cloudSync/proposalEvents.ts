@@ -25,6 +25,10 @@ export type ProposalEventType =
   | "proposal.needs_update"
   /** A Maintainer/Admin merged into your app (accepted or published directly). */
   | "proposal.merged"
+  /** Your background Accept finished: the change is live for everyone. */
+  | "proposal.published"
+  /** Your background Accept stopped; nothing was published (detail.reason). */
+  | "proposal.publish_failed"
   | "connection.requested"
   | "connection.approved"
   | "connection.declined";
@@ -121,6 +125,19 @@ export function noticeForEvent(e: ProposalEvent): ProposalNotice | null {
     }
     return null;
   }
+  if (e.role === "owner" && e.type === "proposal.published") {
+    return { title: `${e.title?.trim() || "The change"} is live`, body: `Everyone has it now${app}.`, appId, requestId };
+  }
+  if (e.role === "owner" && e.type === "proposal.publish_failed") {
+    const why = typeof e.detail?.reason === "string" && e.detail.reason ? ` ${e.detail.reason}` : "";
+    return {
+      title: `Couldn't publish ${quoted(e.title)}`,
+      level: "priority",
+      body: `Nothing was published; it's still waiting for review.${why}`,
+      appId,
+      requestId,
+    };
+  }
   // v9: no notification for a Maintainer's merge. The copy pulls it and the
   // chip's status dialog says who published what (see lastMerge.ts).
   if (e.role === "owner" && e.type === "proposal.merged") return null;
@@ -157,7 +174,10 @@ export function latestMerges(events: ProposalEvent[]): LastMerge[] {
 export function mergedSourceAppIds(events: ProposalEvent[]): string[] {
   const ids = new Set<string>();
   for (const e of events) {
-    if (e.role === "owner" && e.type === "proposal.merged" && e.sourceAppId) ids.add(e.sourceAppId);
+    // proposal.published: your own background Accept merged; pull it like a teammate's merge.
+    if (e.role === "owner" && (e.type === "proposal.merged" || e.type === "proposal.published") && e.sourceAppId) {
+      ids.add(e.sourceAppId);
+    }
   }
   return [...ids];
 }
@@ -230,8 +250,10 @@ export interface PollDeps {
   onCollab?: (events: ProposalEvent[]) => Promise<void>;
   /** Your proposal was accepted or declined: settle schema holds now, not on the next 5-min pull. */
   onDecided?: () => Promise<unknown>;
+  /** Every event in the batch, after it was handled (fast poll after a background Accept). */
+  onSeen?: (events: ProposalEvent[]) => void;
   /** Your proposal was merged: catch those copies up so their base is the merged version (audit D). */
-  onOwnAccepted?: (installedAppIds: string[]) => Promise<unknown>;
+  onOwnAccepted?: (installedAppIds: string[], requestIds?: Map<string, string>) => Promise<unknown>;
 }
 
 /** Your copies whose proposal was just accepted (merged into the publisher's app). */
@@ -243,6 +265,17 @@ export function ownAcceptedCopies(events: ProposalEvent[]): string[] {
   return [...ids];
 }
 
+/** Copy → the accepted request id (latest in the batch). */
+export function ownAcceptedRequestIds(events: ProposalEvent[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of events) {
+    if (e.role === "contributor" && e.type === "proposal.accepted" && e.installedAppId && e.requestId) {
+      out.set(e.installedAppId, e.requestId);
+    }
+  }
+  return out;
+}
+
 /**
  * Pull the merged version into each copy (three-way: newer local edits are
  * kept). The pull advances the copy's base commit, so the next proposal diffs
@@ -250,7 +283,10 @@ export function ownAcceptedCopies(events: ProposalEvent[]): string[] {
  * pre-propose check can't catch this: it compares the built app, and a
  * migration-only merge doesn't change it.
  */
-async function defaultOwnAccepted(installedAppIds: string[]): Promise<void> {
+async function defaultOwnAccepted(
+  installedAppIds: string[],
+  requestIds: Map<string, string> = new Map(),
+): Promise<void> {
   const { getPaprAppsRoot } = await import("../../../core/utils/paprRoot.js");
   const { getCloudAppTrackSyncService } = await import("../CloudAppTrackSyncService.js");
   for (const id of installedAppIds) {
@@ -260,7 +296,13 @@ async function defaultOwnAccepted(installedAppIds: string[]): Promise<void> {
       continue; // copy isn't on this machine
     }
     try {
-      const r = await getCloudAppTrackSyncService().syncTrackApp(id);
+      // Files still as sent take the accepted version, so a hand merge
+      // (Merge with Pen) replaces the contributor's side instead of conflicting.
+      const requestId = requestIds.get(id);
+      const r = await getCloudAppTrackSyncService().syncTrackApp(
+        id,
+        requestId ? { settleProposedRequestId: requestId } : {},
+      );
       console.info(
         `[ProposalAccepted] ${id}: caught up to the merged version` +
           (r.conflictFiles.length ? ` (base kept: ${r.conflictFiles.length} conflict(s))` : ""),
@@ -447,7 +489,9 @@ export async function pollProposalEvents(
       // After the settle: the copy's schema now matches the team's, so the pull's DB step is clean.
       const accepted = ownAcceptedCopies(page.events);
       if (accepted.length > 0) {
-        await (deps.onOwnAccepted ?? defaultOwnAccepted)(accepted).catch(() => undefined);
+        await (deps.onOwnAccepted ?? defaultOwnAccepted)(accepted, ownAcceptedRequestIds(page.events)).catch(
+          () => undefined,
+        );
       }
       const merged = mergedSourceAppIds(page.events);
       if (merged.length > 0) {
@@ -460,6 +504,8 @@ export async function pollProposalEvents(
     if (page.cursor && page.cursor !== since) {
       await writeCursor(paprDir, userKey, page.cursor);
     }
+    noteSettledPublishes(page.events);
+    deps.onSeen?.(page.events);
     return page.events.length;
   } catch (err) {
     console.warn(
@@ -470,4 +516,48 @@ export async function pollProposalEvents(
   } finally {
     inFlight = false;
   }
+}
+
+/** True once a background Accept for one of these requests has finished (live or failed). */
+export function publishSettled(events: ProposalEvent[], requestId: string): boolean {
+  return events.some(
+    (e) => e.requestId === requestId && (e.type === "proposal.published" || e.type === "proposal.publish_failed"),
+  );
+}
+
+/** Requests whose background Accept finished, seen by any poll (heartbeat or fast). */
+const settledPublishes = new Set<string>();
+export function noteSettledPublishes(events: ProposalEvent[]): void {
+  for (const e of events) {
+    if (e.requestId && (e.type === "proposal.published" || e.type === "proposal.publish_failed")) {
+      settledPublishes.add(e.requestId);
+    }
+  }
+}
+
+const fastPolls = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * After a background Accept: read the feed every few seconds until the
+ * outcome arrives (or `forMs` passes), so Live flips from Publishing… within
+ * seconds instead of on the next minute's heartbeat.
+ */
+export function pollUntilPublished(
+  paprDir: string,
+  userKey: string,
+  requestId: string,
+  opts: { everyMs?: number; forMs?: number; poll?: (dir: string, user: string) => Promise<unknown> } = {},
+): void {
+  const everyMs = opts.everyMs ?? 4_000;
+  const until = Date.now() + (opts.forMs ?? 5 * 60_000);
+  const prev = fastPolls.get(requestId);
+  if (prev) clearTimeout(prev);
+  settledPublishes.delete(requestId);
+  const tick = async (): Promise<void> => {
+    fastPolls.delete(requestId);
+    await (opts.poll ?? pollProposalEvents)(paprDir, userKey).catch(() => undefined);
+    if (settledPublishes.has(requestId) || Date.now() >= until) return;
+    fastPolls.set(requestId, setTimeout(() => void tick(), everyMs));
+  };
+  fastPolls.set(requestId, setTimeout(() => void tick(), everyMs));
 }

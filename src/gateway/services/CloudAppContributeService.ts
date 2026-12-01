@@ -546,7 +546,11 @@ async function buildContributeStaging(
     appId: forkAppId,
     paprRoot: paprDir,
     includeLinked: true,
+    pruneDeleted: true,
   });
+  if (mirrored.removed && mirrored.removed.length > 0) {
+    console.info(`[CloudContribute] dropped draft migrations deleted from the app folder: ${mirrored.removed.join(", ")}`);
+  }
   if (mirrored.copied.length > 0) {
     console.info(`[CloudContribute] mirrored app-folder migrations before proposing: ${mirrored.copied.join(", ")}`);
   }
@@ -1094,7 +1098,7 @@ export class CloudAppContributeService {
       const { getCloudAppTrackSyncService } = await import(
         "./CloudAppTrackSyncService.js"
       );
-      await getCloudAppTrackSyncService().recordProposed(input.installedAppId);
+      await getCloudAppTrackSyncService().recordProposed(input.installedAppId, submitted.id);
       if (submitted.publishedDirectly) {
         // Our edits are now the app's latest. Catch this copy up to it so the
         // chip doesn't report the publisher as ahead (nothing to merge).

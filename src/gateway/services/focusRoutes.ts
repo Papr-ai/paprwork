@@ -85,6 +85,11 @@ export function registerFocusRoutes(app: Express): void {
          ON CONFLICT(item_key) DO UPDATE SET status = excluded.status, note = excluded.note, task_id = excluded.task_id, updated_at = datetime('now')`,
         [String(req.params.key), str(b.briefDate), str(b.section), str(b.itemType), str(b.title), status, str(b.note) || null, str(b.taskId) || null],
       );
+      // Done on a goal's item: snapshot the goal's number so the brief can say in 14 days whether it moved.
+      const readouts = await import("./focusReadouts.js");
+      const goalId = status === "complete" ? (/^G\d+$/.test(str(b.goalId)) ? str(b.goalId) : readouts.goalIdOf(str(b.title), str(b.why))) : null;
+      if (goalId) await readouts.startReadout({ key: String(req.params.key), goalId, title: str(b.title) }).catch(() => null);
+      else await readouts.cancelReadout(String(req.params.key)).catch(() => undefined);
       void changed("reviews");
       return { ok: true };
     });
@@ -95,6 +100,8 @@ export function registerFocusRoutes(app: Express): void {
     void run(res, async () => {
       const { focusWrite } = await import("./focusDb.js");
       await focusWrite("DELETE FROM brief_reviews WHERE item_key = ?", [String(req.params.key)]);
+      const { cancelReadout } = await import("./focusReadouts.js");
+      await cancelReadout(String(req.params.key)).catch(() => undefined);
       void changed("reviews");
       return { ok: true };
     });
@@ -112,6 +119,34 @@ export function registerFocusRoutes(app: Express): void {
         [`-${days} days`],
       ).catch(() => []);
       return { rows };
+    });
+  });
+
+  // Did it work? Readouts due now (the brief's first line), or one goal's history with ?goal=G3.
+  app.get("/api/focus/readouts", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const { dueReadouts, goalReadouts } = await import("./focusReadouts.js");
+      const goal = typeof req.query.goal === "string" ? req.query.goal : "";
+      return { rows: goal ? await goalReadouts(goal) : await dueReadouts() };
+    });
+  });
+
+  // Weekly review: Pen's prepared numbers (GET), your cadence (PUT settings), finish or skip (POST).
+  app.get("/api/focus/review", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => (await import("./focusWeeklyReview.js")).getReview());
+  });
+  app.put("/api/focus/review/settings", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => (await import("./focusWeeklyReview.js")).setReviewSettings((req.body ?? {}) as never));
+  });
+  app.post("/api/focus/review/done", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const out = await (await import("./focusWeeklyReview.js")).finishReview((req.body ?? {}) as never);
+      void changed("reviews");
+      return out;
     });
   });
 

@@ -67,6 +67,24 @@ async function call<T>(path: string, init?: RequestInit & { json?: unknown }): P
   return data;
 }
 
+/** Did it work? A done item's goal number when it was checked off vs now (focusReadouts.ts). */
+export interface Readout {
+  key: string; goalId: string; title: string; label: string; before: number; doneOn: string; dueOn: string;
+  after?: number | null; verdict?: "up" | "down" | "flat" | "no_data";
+}
+
+/** The weekly review, prepared by the gateway (focusWeeklyReview.ts). */
+export type SelfReport = "yes" | "no" | "unsure";
+export interface PreparedReview {
+  cadence: "weekly" | "biweekly" | "monthly" | "off"; day: number; calendar?: "offered" | "added" | "declined";
+  due: boolean; lastOn: string | null; nextOn: string | null; quiet: boolean;
+  moved: { goalId: string; title: string; hours7: number; done: number }[];
+  results: Readout[];
+  unmeasured: { goalId: string; title: string; hours7: number; done: number }[];
+  stuck: { goalId: string; title: string; why: string }[];
+  fresh: { goalId: string; title: string; hours7: number }[];
+}
+
 export const focusApi = {
   today: () => call<{ briefs: BriefRow[]; reviews: ReviewRow[] }>("/api/focus/today"),
   state: () => call<FocusState>("/api/workspace/focus"),
@@ -77,10 +95,15 @@ export const focusApi = {
   saveThree: (picks: FocusPick[]) => call<FocusState>("/api/workspace/focus", { method: "PUT", json: { picks, confirm: true } }),
   repick: () => call<FocusState>("/api/workspace/focus/repick", { method: "POST" }),
   startTracker: (goalId: string) => call("/api/workspace/focus/tracker", { method: "POST", json: { goalId } }),
-  review: (key: string, body: { briefDate: string; section: string; itemType: string; title: string; status: string; note?: string; taskId?: string }) =>
+  review: (key: string, body: { briefDate: string; section: string; itemType: string; title: string; status: string; note?: string; taskId?: string; why?: string; goalId?: string }) =>
     call(`/api/focus/reviews/${encodeURIComponent(key)}`, { method: "PUT", json: body }),
   unreview: (key: string, briefDate?: string) =>
     call(`/api/focus/reviews/${encodeURIComponent(key)}${briefDate ? `?date=${encodeURIComponent(briefDate)}` : ""}`, { method: "DELETE" }),
+  readouts: (goal?: string) => call<{ rows: Readout[] }>(`/api/focus/readouts${goal ? `?goal=${encodeURIComponent(goal)}` : ""}`),
+  weekReview: () => call<PreparedReview>("/api/focus/review"),
+  reviewSettings: (body: { cadence?: string; day?: number; calendar?: string }) => call("/api/focus/review/settings", { method: "PUT", json: body }),
+  finishReview: (body: { kept: string[]; closed: string[]; selfReports: Record<string, SelfReport>; skipped?: boolean }) =>
+    call("/api/focus/review/done", { method: "POST", json: body }),
   briefJob: () => call<{ jobId: string }>("/api/focus/brief-job", { method: "POST" }),
   runJob: (jobId: string) => call("/api/jobs/run", { method: "POST", json: { jobId, wait: false } }),
 };
