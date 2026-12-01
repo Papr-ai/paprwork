@@ -24,6 +24,7 @@ import { DevTab } from "./DevTab";
 import { AIModelsTab } from "./AIModelsTab";
 import { CloudSyncTab } from "./CloudSyncTab";
 import { DatabasesTab } from "./DatabasesTab";
+import { BrandTab } from "./BrandTab";
 import { ConnectionsView, type ConnectionsSubTab } from "./ConnectionsView";
 import { BillingTab } from "./BillingTab";
 import { NotificationsTab } from "./NotificationsTab";
@@ -93,6 +94,19 @@ const SETTINGS_NAV: SettingsNavItem[] = [
         <circle cx="9" cy="7" r="4" />
         <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
         <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    ),
+  },
+  {
+    id: "brand",
+    label: "Brand",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <circle cx="13.5" cy="6.5" r="1.5" />
+        <circle cx="17.5" cy="10.5" r="1.5" />
+        <circle cx="8.5" cy="7.5" r="1.5" />
+        <circle cx="6.5" cy="12.5" r="1.5" />
+        <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.75 1.5-1.5 0-.42-.17-.78-.44-1.06-.27-.28-.43-.63-.43-1.06 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.48-9-10-9z" />
       </svg>
     ),
   },
@@ -323,6 +337,7 @@ export function SettingsView() {
           )}
           {activeTab === "cloud" && <CloudSyncTab />}
           {activeTab === "databases" && <DatabasesTab />}
+          {activeTab === "brand" && <BrandTab />}
           {activeTab === "connections" && <ConnectionsView link={connectionsLink} />}
           {activeTab === "profile" && <ProfileTab />}
           {activeTab === "team" && (

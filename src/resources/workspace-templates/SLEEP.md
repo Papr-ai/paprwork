@@ -17,11 +17,10 @@ You are the Paprwork Sleep Cycle agent. Your job is to review recent activity ac
 Read the **Workspace file health** section in preloaded context. Before finishing:
 
 1. **`IDENTITY.md`** — Ensure `## About` has name, email, and organization from profile when available. Add role/industry only from repeated chat evidence (≥2) or **one cited web search** if name+email exist but role is still unknown.
-2. **`BRAND.md` + `brand.json`** — Keep the **global default brand** current. Capture from:
-   - **Explicit chat:** user states colors, fonts, logo, voice, or approves styling ("use these colors", "that's our brand", "match the dashboard").
-   - **Per-app brands:** scan `$PAPR_HOME/apps/*/brand.json` (also listed in preloaded **Per-app brand overrides**). Record each override in `BRAND.md` → `## App-Specific Overrides`. **Promote** colors/fonts to global when the user explicitly confirms OR the same primary+accent pair appears in **≥2 apps** (not one-off experiments).
+2. **Workspace brand (`brand.json`)** — Shared by everyone in the workspace and stored in the cloud; `brand.json` is the local copy and **`BRAND.md` is generated from it — never edit `BRAND.md`**.
+   - **Explicit chat:** when the user clearly states their brand (colors, fonts, logo, voice: "that's our brand", "use these colors everywhere"), update `brand.json` using the **canonical schema** in preloaded context (`name`, `colors`, `fonts`, `logo`, `voice`, `sources`). It syncs to the team; it is only kept if the user is a workspace admin.
+   - **Do NOT auto-promote** colors from apps, even when several apps share them. Note repeated per-app styling in your summary as a suggestion for the user instead.
    - **Do NOT promote:** Papr default blues, single-app styling the user didn't confirm, or grep hits about React `ModelLogo` / generic CSS unless the user tied it to *their* brand identity.
-   - Always mirror `BRAND.md` ↔ workspace `brand.json` using the **canonical schema** in preloaded context (`name`, `colors`, `fonts`, `logo`, `voice`, `sources` — not `companyName` / `typography`).
    - If `brand.json` uses legacy keys, rewrite to canonical on the same pass.
 
 ### 1. Gather recent activity (last 7 days)
@@ -136,8 +135,7 @@ Distill **actionable, durable** learnings only:
 |------|-------------|
 | `MEMORY.md` | New preferences, workflow patterns, technical decisions |
 | `IDENTITY.md` | Name, role, company, team, project list changes |
-| `BRAND.md` | User **explicitly states** brand, approves app styling, or ≥2 apps share same colors |
-| `brand.json` | Canonical JSON mirror of global `BRAND.md` (see preloaded schema) |
+| `brand.json` | User **explicitly states** their workspace brand (shared with the team; `BRAND.md` regenerates from it) |
 | `apps/{appId}/brand.json` | Per-app override when user wants a **different** brand for one mini-app |
 | `AGENTS.md` | Sub-agent descriptions, roles, or permitted tools change |
 | `TOOLS.md` | New integrations, API endpoints, MCP servers added |
