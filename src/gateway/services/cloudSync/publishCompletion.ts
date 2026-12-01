@@ -39,10 +39,13 @@ export async function markPublishComplete(
 
     const { appliedSchemaHeadsForApp } = await import("./publishSchemaSnapshots.js");
     const dbSchema = await appliedSchemaHeadsForApp(appId).catch(() => ({}));
+    // What the app can do, so Claude/ChatGPT list it without reading its repo.
+    const { buildAppCapabilities } = await import("./appCapabilities.js");
+    const capabilities = await buildAppCapabilities(appId, paprDir).catch(() => null);
 
     const response = await cloudApiFetch(
       `/v1/cloud/apps/publish/${encodeURIComponent(appId)}/complete`,
-      { method: "POST", timeoutMs: 20_000, body: { commit, dbSchema } },
+      { method: "POST", timeoutMs: 20_000, body: { commit, dbSchema, ...(capabilities ? { capabilities } : {}) } },
     );
     if (!response.ok) {
       // 404: not published, or a memory server without the endpoint yet.
