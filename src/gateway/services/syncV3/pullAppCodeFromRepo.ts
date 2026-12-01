@@ -615,6 +615,11 @@ export async function pullAppCodeFromRepo(
     // so the user never runs half of someone else's change.
     if (unresolved.length > 0 && resolution === "hold") {
       timer.logIfSlow(`PullAppCode held app=${trimmed}`, 200);
+      const heldJobs = planned.filter((f) => f.startsWith("jobs/")).length;
+      if (heldJobs && !options.dryRun) {
+        const { trackFeature } = await import("../featureTelemetry.js");
+        trackFeature("paprwork_app_pull_jobs", { job_files_written: 0, job_conflicts: heldJobs, held: true });
+      }
       return {
         ...empty,
         commitSha: head.commitSha,
@@ -703,6 +708,15 @@ export async function pullAppCodeFromRepo(
         (item.action === "merge" ? mergedFiles : updatedFiles).push(item.filePath);
       } else {
         skippedFiles.push(item.filePath);
+      }
+    }
+
+    {
+      const jobWritten = [...updatedFiles, ...mergedFiles].filter((f) => linkedJobPaths.has(f)).length;
+      const jobConflicts = conflictFiles.filter((f) => f.startsWith("jobs/")).length;
+      if (jobWritten || jobConflicts) {
+        const { trackFeature } = await import("../featureTelemetry.js");
+        trackFeature("paprwork_app_pull_jobs", { job_files_written: jobWritten, job_conflicts: jobConflicts });
       }
     }
 

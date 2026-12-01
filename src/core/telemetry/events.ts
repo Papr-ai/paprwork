@@ -125,6 +125,24 @@ export const TelemetryEvents = {
 
   // Plan A: the @tursodatabase/sync worker child died (native panic). Gateway survived.
   TURSO_SYNC_WORKER_CRASH: "paprwork_turso_sync_worker_crash",
+
+  // Features since v2.7.10 (counts and labels only: no message text, phone numbers or names)
+  /** Claude / ChatGPT connector: a session started (cloud app host). */
+  MCP_CONNECTED: "paprwork_mcp_connected",
+  /** Claude / ChatGPT connector: one tool call, with client, tool and outcome. */
+  MCP_TOOL_CALLED: "paprwork_mcp_tool_called",
+  /** Settings › Connectors › Texting: connect opened, verified, QR shown, Messages opened. */
+  TEXTING_STEP: "paprwork_texting_step",
+  /** papr.notify from an app (to you or to teammates). */
+  APP_NOTIFY_SENT: "paprwork_app_notify_sent",
+  /** A notification was clicked, muted, or an app action button pressed. */
+  NOTIFICATION_ACTION: "paprwork_notification_action",
+  /** New chat screen: Connect tools pill, Apps pill, Discover/Your apps/Team cards. */
+  NEW_CHAT_HOME_ACTION: "paprwork_new_chat_home_action",
+  /** Brand: a change confirmed, undone or dismissed; a steward suggestion added or resolved. */
+  BRAND_CHANGE: "paprwork_brand_change",
+  /** Get updates wrote linked-job files (or held them as conflicts). */
+  APP_PULL_JOBS: "paprwork_app_pull_jobs",
 } as const;
 
 // ============================================
