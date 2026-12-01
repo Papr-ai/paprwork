@@ -34,10 +34,20 @@ export class JobsScheduler {
   private static readonly WAKE_MIN_MS = 250;
   /** Below setTimeout's 2^31-1 ms limit. */
   private static readonly WAKE_MAX_MS = 24 * 60 * 60 * 1000;
+  private static readonly LEASE_BACKOFF_BASE_MS = 30_000;
+  private static readonly LEASE_BACKOFF_MAX_MS = 5 * 60_000;
 
   private backupTimer: ReturnType<typeof setInterval> | null = null;
   private wakeTimer: ReturnType<typeof setTimeout> | null = null;
   private runningLeases: Set<string> = new Set();
+  /**
+   * Jobs whose last lease call got no answer (429, 5xx, offline), keyed by job
+   * id and tied to the slot (dueAt) it was for, so the next slot starts fresh.
+   */
+  private leaseBackoff: Map<string, { dueAt: string; until: number; failures: number }> =
+    new Map();
+  /** After a 429 the server asked every caller to wait: no lease calls until then. */
+  private leasePausedUntil = 0;
   private stopped = false;
   private inflightTicks: Set<Promise<void>> = new Set();
 
@@ -88,6 +98,51 @@ export class JobsScheduler {
       this.wakeTimer = null;
     }
     console.log("[JobsScheduler] Stopped");
+  }
+
+  /** When this job may next ask for a lease, if it is waiting. */
+  private earliestLeaseAttemptAt(jobId: string): number | undefined {
+    const until = Math.max(this.leasePausedUntil, this.leaseBackoff.get(jobId)?.until ?? 0);
+    return until > 0 ? until : undefined;
+  }
+
+  /** No answer from the lease service: wait 30s, 60s, ... up to 5 min for this slot. */
+  private backOffLease(jobId: string, dueAt: string, retryAfterMs?: number): void {
+    const prev = this.leaseBackoff.get(jobId);
+    const failures = prev && prev.dueAt === dueAt ? prev.failures + 1 : 1;
+    const delay = Math.min(
+      JobsScheduler.LEASE_BACKOFF_BASE_MS * 2 ** (failures - 1),
+      JobsScheduler.LEASE_BACKOFF_MAX_MS,
+    );
+    const now = Date.now();
+    this.leaseBackoff.set(jobId, {
+      dueAt,
+      failures,
+      until: now + Math.max(delay, retryAfterMs ?? 0),
+    });
+    if (retryAfterMs) {
+      this.leasePausedUntil = Math.max(this.leasePausedUntil, now + retryAfterMs);
+    }
+  }
+
+  /** Move past a slot another runner holds, without recording a local trigger. */
+  private async skipSlotHeldElsewhere(jobId: string, dueAt: string): Promise<void> {
+    const jobsService = getJobsService();
+    try {
+      const latest = await jobsService.getJob(jobId);
+      if (
+        latest?.schedule?.enabled &&
+        latest.schedule &&
+        latest.scheduleState?.nextRunAt === dueAt
+      ) {
+        await this.patchNextRun(latest, latest.schedule, dueAt, new Date().toISOString(), {
+          lastTriggeredAt: latest.scheduleState?.lastTriggeredAt,
+        });
+      }
+    } catch (error) {
+      console.error(`[JobsScheduler] Failed to skip slot held elsewhere for ${jobId}:`, error);
+      this.backOffLease(jobId, dueAt);
+    }
   }
 
   private getLeaseKey(jobId: string): string {
@@ -170,6 +225,7 @@ export class JobsScheduler {
       nowMs,
       this.runningLeases,
       (job) => isJobDeferredToCloudScheduler(job, cloudSchedulerAuthoritative),
+      (job) => this.earliestLeaseAttemptAt(job.id),
     );
     if (ms === null) {
       return;
@@ -229,6 +285,7 @@ export class JobsScheduler {
     let skippedRunning = 0;
     let skippedCloudPreferred = 0;
     let skippedRunLease = 0;
+    let skippedLeaseBackoff = 0;
     const cloudSchedulerAuthoritative = await isCloudSchedulerAuthoritative();
     timer.mark("cloudSchedulerAuth");
 
@@ -259,6 +316,19 @@ export class JobsScheduler {
       if (this.runningLeases.has(leaseKey)) {
         continue;
       }
+      // Waiting out a lease call that got no answer. Without this the job stays
+      // due, the wake timer re-arms at its 250ms floor, and the desktop asks the
+      // memory server about the same slot several times a second.
+      const attemptNowMs = Date.now();
+      if (this.leasePausedUntil > attemptNowMs) {
+        skippedLeaseBackoff++;
+        continue;
+      }
+      const backoff = this.leaseBackoff.get(job.id);
+      if (backoff && backoff.dueAt === dueAt && backoff.until > attemptNowMs) {
+        skippedLeaseBackoff++;
+        continue;
+      }
       // Reserve before the network await. tick() runs concurrently (backup poll,
       // wake timer, requestReschedule — and several pile up behind
       // waitForWorkspaceReady after sleep). Checking has() before the await and
@@ -277,8 +347,20 @@ export class JobsScheduler {
       } else if (!runLease.acquired) {
         this.runningLeases.delete(leaseKey);
         skippedRunLease++;
+        if (runLease.unavailable) {
+          // No answer: we don't know who has the slot, so keep it due but wait
+          // before asking again (and honour Retry-After on a 429).
+          this.backOffLease(job.id, dueAt, runLease.retryAfterMs);
+        } else {
+          // A definite "no": another runner (the cloud scheduler, or this
+          // account's other desktop) holds this slot and runs it. The slot is
+          // handled, so move to the next one instead of asking again forever.
+          this.leaseBackoff.delete(job.id);
+          await this.skipSlotHeldElsewhere(job.id, dueAt);
+        }
         continue;
       }
+      this.leaseBackoff.delete(job.id);
 
       launchedCount.value += 1;
       const launch = (async () => {
@@ -426,7 +508,7 @@ export class JobsScheduler {
     console.log(
       `[JobsScheduler] Tick completed in ${elapsed}ms - ` +
         `enabled: ${enabledCount}, due: ${dueCount}, launched: ${launchedCount.value}, ` +
-        `skipped: ${skippedRunning}, cloud_deferred: ${skippedCloudPreferred}, lease_contention: ${skippedRunLease}`,
+        `skipped: ${skippedRunning}, cloud_deferred: ${skippedCloudPreferred}, lease_contention: ${skippedRunLease}, lease_backoff: ${skippedLeaseBackoff}`,
     );
     if (elapsed >= 100) {
       timer.log("JobsScheduler phases");
