@@ -101,6 +101,16 @@ export interface TurnMetrics {
   toolTrimCutRecoveries: number;
   toolTrimNeededIds: number;
   toolTrimKeptIds: number;
+  /** Why the provider loop ended (PiTurnEndReason), null when no loop ran. */
+  loopEndReason: string | null;
+  /** The model's last finish reason: stop | length | tool-calls. */
+  modelFinishReason: string | null;
+  /** Provider response id from the last step, for support tickets. */
+  modelResponseId: string | null;
+  /** Error text the provider streamed, even when the turn carried on. */
+  providerError: string | null;
+  /** The model returned no text, no reasoning and no tool calls. */
+  emptyCompletion: boolean;
 }
 
 export function recordAutoRoute(
@@ -272,7 +282,51 @@ export function createTurnMetrics(): TurnMetrics {
     toolTrimCutRecoveries: 0,
     toolTrimNeededIds: 0,
     toolTrimKeptIds: 0,
+    loopEndReason: null,
+    modelFinishReason: null,
+    modelResponseId: null,
+    providerError: null,
+    emptyCompletion: false,
   };
+}
+
+/**
+ * How the provider loop ended. A turn can finish "cleanly" (model_stop) with
+ * nothing in it; without this, a 0-step turn reported no reason at all.
+ */
+export function recordLoopEnd(
+  metrics: TurnMetrics | null | undefined,
+  rec: { reason: string; modelFinishReason?: string | null; responseId?: string | null },
+): void {
+  if (!metrics) return;
+  metrics.loopEndReason = rec.reason;
+  metrics.modelFinishReason = rec.modelFinishReason ?? null;
+  if (rec.responseId) metrics.modelResponseId = rec.responseId;
+}
+
+/** Keep the first provider error of the turn; later ones are usually echoes. */
+export function recordProviderError(
+  metrics: TurnMetrics | null | undefined,
+  error: unknown,
+): void {
+  if (!metrics || metrics.providerError) return;
+  metrics.providerError = describeProviderError(error);
+}
+
+export function describeProviderError(error: unknown): string {
+  if (typeof error === "string") return error.slice(0, 300);
+  if (error && typeof error === "object") {
+    const e = error as { errorMessage?: unknown; message?: unknown; error?: unknown };
+    if (typeof e.errorMessage === "string") return e.errorMessage.slice(0, 300);
+    if (typeof e.message === "string") return e.message.slice(0, 300);
+    if (e.error !== undefined && e.error !== error) return describeProviderError(e.error);
+    try {
+      return JSON.stringify(error).slice(0, 300);
+    } catch {
+      return "unserializable error";
+    }
+  }
+  return String(error).slice(0, 300);
 }
 
 /**
@@ -519,6 +573,11 @@ export interface TurnMetricsSummary {
   toolTrimCutRecoveries: number;
   toolTrimNeededIds: number;
   toolTrimKeptIds: number;
+  loopEndReason: string | null;
+  modelFinishReason: string | null;
+  modelResponseId: string | null;
+  providerError: string | null;
+  emptyCompletion: boolean;
 }
 
 export function summarizeTurnMetrics(
@@ -593,6 +652,11 @@ export function summarizeTurnMetrics(
     toolTrimCutRecoveries: metrics.toolTrimCutRecoveries,
     toolTrimNeededIds: metrics.toolTrimNeededIds,
     toolTrimKeptIds: metrics.toolTrimKeptIds,
+    loopEndReason: metrics.loopEndReason,
+    modelFinishReason: metrics.modelFinishReason,
+    modelResponseId: metrics.modelResponseId,
+    providerError: metrics.providerError,
+    emptyCompletion: metrics.emptyCompletion,
   };
 }
 

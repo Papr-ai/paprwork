@@ -28,8 +28,10 @@ import {
 } from "../../../core/tools/index.js";
 import type { MidTurnTrimOpts } from "../agent/midTurnContextTrim.js";
 import {
+  recordLoopEnd,
   recordLoopSteps,
   recordObservedContext,
+  recordProviderError,
   recordWidthNudge,
   type TurnMetrics,
 } from "../agent/turnMetrics.js";
@@ -587,6 +589,7 @@ export async function* createPiCodexStreamWithToolLoop(
 
   let turnEndLogged = false;
   let lastModelFinishReason: string | null = null;
+  let lastResponseId: string | null = null;
   let streamedTextChars = 0;
 
   /** Text streamed during the current step — i.e. after the previous step's tools. */
@@ -617,6 +620,11 @@ export async function* createPiCodexStreamWithToolLoop(
       steps: step,
       estimatedTokens: initialEstimatedTokens,
       historyTokenBudget: historyTrimBounds?.maxTokens,
+    });
+    recordLoopEnd(toolContext?.turnMetrics, {
+      reason,
+      modelFinishReason: lastModelFinishReason,
+      responseId: lastResponseId,
     });
     logPiTurnEnd({
       chatId: toolContext?.chatId,
@@ -823,6 +831,7 @@ export async function* createPiCodexStreamWithToolLoop(
           );
         } catch (err) {
           requestFailed = true; requestTrace.error(err);
+          recordProviderError(toolContext?.turnMetrics, err);
           const quotaChunk = quotaExhaustedChunk(err, activeCredential);
           if (quotaChunk) {
             yield quotaChunk;
@@ -871,7 +880,11 @@ export async function* createPiCodexStreamWithToolLoop(
           for await (const event of piStream!) {
             if (event.type === "done") requestCompleted = true;
             if (["text_delta", "thinking_delta", "toolcall_delta"].includes(event.type)) requestTrace.event(event.type === "text_delta");
-            if (event.type === "error") { requestFailed = true; requestTrace.error(event.error); }
+            if (event.type === "error") {
+              requestFailed = true;
+              requestTrace.error(event.error);
+              recordProviderError(toolContext?.turnMetrics, event.error);
+            }
             if (event.type === "error") {
               const apiError =
                 (event as { error?: unknown }).error ?? event;
@@ -917,6 +930,9 @@ export async function* createPiCodexStreamWithToolLoop(
                     : "stop";
               lastModelFinishReason = lastFinishReason;
               finalMessage = event.message;
+              lastResponseId =
+                (event.message as { responseId?: string } | undefined)?.responseId ??
+                lastResponseId;
 
               const stepUsage = extractPiAiUsageFromDoneEvent(event);
               if (step === 1 && event.message?.usage) {
@@ -1028,6 +1044,7 @@ export async function* createPiCodexStreamWithToolLoop(
         }
       } catch (err) {
         requestFailed = true; requestTrace.error(err);
+        recordProviderError(toolContext?.turnMetrics, err);
         if (
           !authRetried &&
           isOAuthTokenRejection(err) &&
