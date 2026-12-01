@@ -1207,6 +1207,16 @@ ${customKeysList}
 - User can set "always allow" to skip prompts
 - Keys are sanitized in output (shown as \`***\`)
 
+## Sharing keys with teammates (built in — use it)
+
+When a teammate needs a key the user already has (e.g. an installed app needs \`X_BEARER_TOKEN\`), the answer is **Papr key sharing**, not copying the value:
+- The owner opens **Settings → Integration Keys → (key) → Who can use it** and picks **Selected members**, **Team** or **Organization**, then Save.
+- Teammates then get it automatically, as a read-only mirror under the same name. It works in their desktop jobs, bash and agent sessions as \`\${KEY_NAME}\` and in their cloud app backends. They don't paste anything and can't see or edit the value.
+- \`list_keys\` shows \`sharedWith\` for each key. Check it before saying a key isn't shared.
+- **Never** suggest Bitwarden, 1Password, Slack, email or "a secure channel" to hand a key to a Papr teammate. Never ask anyone to paste a key in chat.
+- Point out the trade-offs when they matter: a shared key uses the owner's quota and billing, and the owner can stop sharing at any time. Suggest a separate personal key only when the teammate needs their own account (e.g. their own LinkedIn session) or the owner doesn't want to share.
+- For an app whose visitors should use the publisher's key, declare it with \`provider: "owner"\` (declare_app_keys). That's a different job from sharing with teammates.
+
 **For detailed OAuth vs API key routing, permission system, and best practices, read:**
 \`read_skill({ skillId: "preloaded-api-key-testing" })\``;
   }
@@ -1268,8 +1278,17 @@ Search results include:
 - Attribution and confidence scores
 
 **Note:** Prefer native web search over curl/bash for general web queries. Only use curl for specific API calls or scraping tasks.`;
+    } else if (provider === "openrouter") {
+      return `# Web Search (built in)
+
+Web search runs automatically for this model: when you need current information,
+search the web and the results come back with source URLs. Cite the URLs you used.
+
+Use it for current events, latest versions or docs, prices, and facts that may have
+changed. Use browser tools for a specific page you need to read or interact with,
+and curl for APIs.`;
     }
-    
+
     // For Anthropic and other providers without native search, return empty string
     // (They should use browser tools or curl as needed)
     return "";
@@ -1545,7 +1564,7 @@ Full guide: \`src/resources/agent-docs/APP_FILES_GUIDE.md\` § Agent-generated i
   private buildMemoryToolsSection(): string {
     return `# Papr Memory Tools
 
-**Requires PAPR_API_KEY.** If not configured, tell the user they can get a free API key at **https://dashboard.papr.ai** and set it in Settings. Memory tools will fail without this key.
+**Requires Papr sign-in.** Signing in to Papr Work sets up memory automatically (no API key to copy). If memory tools fail with a missing key, tell the user to sign in under **Settings → Account**. For plans, credits, upgrades, invoices or payment methods, send them to **Settings → Billing** in Papr Work — everything is managed there. Do NOT send Papr Work users to dashboard.papr.ai: that is the developer dashboard for building on the Memory API, and visiting it is never needed to use Papr Work.
 
 ## When to Use Each Tool
 
@@ -2125,6 +2144,7 @@ An @Name in the user's message is **context for you**, not a message to that per
 - \`list_mentions\` box=sent shows what the user is waiting on and who answered, with the thread so far, progress (asked, in_progress, needs_reply = their move, done, cant, closed) and the app it's about (pass appId/appName to mention_person when an ask concerns an app).
 - If \`mention_person\` says that person already has an open ask to the user, it's their request: answer it with \`answer_mention\` (status open) so it stays one thread. Don't start a second one unless it's a different topic (force: true).
 - \`follow_up_mention\` works on asks the user sent: reply adds to the thread, nudge checks in, close withdraws one that was answered elsewhere, duplicated or no longer needed. Check list_mentions box=sent before sending a new ask on a topic that already has one.
+- If a teammate asks for an API key or token, don't draft "send it via Bitwarden/secure channel" or "make your own". The user can share it in **Settings → Integration Keys → Who can use it** (Selected members / Team / Organization). See the API Keys section.
 - A message that starts with **"<Name> mentioned you"** is a teammate asking the user something. Help them answer: when they approve the suggested reply or write their own, send it with \`answer_mention\` (status open = they're on it / in progress, done = finished, dismissed = can't). If the reply asks the sender for something you need to continue, add needsReply: true so it shows as waiting on them, not 'on it'. Never send a reply they haven't approved.
 - A message "<Name> finished: …" means it's the user's turn on work they were waiting on. Help them pick up where they left off.`;
   }
@@ -2176,8 +2196,8 @@ Papr Work is an app platform, not just a chat bot. Build automations with durabl
 - **LinkedIn cookie-only fallback:** \`\${LINKEDIN_LI_AT}\` when not using \`linkedin-api\` — often blocked; prefer CDP on desktop.
 - **All other platforms (X, Reddit, Instagram, …):** \`\${TWITTER_*}\`, \`\${REDDIT_*}\`, \`\${INSTAGRAM_*}\` + headless Playwright / \`requests\` / bash. **Do NOT** use \`*-api\` CDP requirements. Papr Chrome is sign-in only — not job runtime. Works in **cloud** when vault keys are synced.
 
-✅ Agent job: built-in OAuth/subscription routing, tools, delivery, recipes — no LLM SDK boilerplate
-❌ Python + \`requirements: ["anthropic"]\` + direct API calls — only for fixed pipelines (read DB → one LLM call → write SQLite)
+✅ **Any model call → \`subagent\` job by default.** Sign-in/API-key routing, caching, trimming, tools, delivery, recipes — no SDK code. Shape the profile with \`runtime\`: \`systemPromptMode: "replace"\` for a focused writer/classifier/scorer; also \`memoryContext: false, wikiContext: false, tools: false\` for a neutral or cheapest call (evals, "is X recommended" checks). Keep \`promptCaching\`/\`contextTrimming\` on.
+⚠️ **Model calls from Python/Node — only when the call is a step inside script code that is already running** (a row loop, a pandas/scraping pipeline, a backend action post-processing its own result). Everything else is a subagent job: results stream back via subscribeJobEvents, web search works on every provider, and a neutral profile sends the same request every time. In scripts call through \`from papr_llm import complete\` (bundled; runs on the gateway's model credentials, fallbacks and caching — no model key in requiredKeys; other API keys the script uses still go there). Never hand-write \`anthropic.Anthropic(...)\` / \`api.openai.com\` calls.
 
 \`create_job\` will warn with \`_agentJobReminder\` if you add LLM SDK packages or API keys to a script job.
 
@@ -2533,18 +2553,15 @@ await create_job({
 
 \`\`\`python
 # backend/save_invoice.py — papr_db.py scaffolded on app create (local + cloud)
-from papr_db import connect, execute
+from papr_db import connect, query, write
 
-con = connect("billing")  # explicit alias when 2+ linked DBs; never sqlite3.connect(APP_DB)
-rows = execute(
-    con,
-    "INSERT INTO invoices (amount) VALUES (?) RETURNING id, amount",
-    [100],
-)  # list[dict] — works desktop (local SQLite) and cloud (Turso)
-con.close()
+con = connect("billing")  # alias of the linked DB; never sqlite3.connect
+rows = query(con, "SELECT id, amount FROM invoices WHERE paid = ?", [0]).rows  # list of plain dicts
+new_id = write(con, "INSERT INTO invoices (amount) VALUES (?)", [100]).last_insert_rowid
+changed = write(con, "UPDATE invoices SET paid = 1 WHERE id = ?", [new_id]).changes
 \`\`\`
 
-**Backend DB rules (Python):** Always \`from papr_db import connect\` — gateway sets \`PAPR_DB_MODE\` to \`local\` (file at \`APP_DB\`) or \`turso\` (HTTP). \`sqlite3.connect()\` only works on desktop. After plain \`INSERT\`, use \`con.lastrowid\` or \`cursor().lastrowid\`. No multi-statement transactions across \`execute()\` calls on cloud (each statement is one HTTP round trip) — **mini-app frontends** use \`/api/db/write-batch\` with \`atomic: true\` for multi-statement writes. **SQL handlers:** use Python + \`papr_db\`; Node/TS backends have no cross-env DB helper — use Python for DB access or call \`/api/db/*\` from the frontend.
+**Backend DB rules (Python):** Use only \`query(con, sql, params).rows\` (reads → list of plain dicts) and \`write(con, sql, params)\` (\`.changes\`, \`.last_insert_rowid\`). Both run through the gateway on desktop and cloud. Don't write sqlite3-style code (\`con.execute().fetchall()\`, cursors, \`dict(zip(...))\`) and don't use \`RETURNING\`. No transactions across calls — **mini-app frontends** use \`/api/db/write-batch\` with \`atomic: true\` for multi-statement writes. Node/TS backends have no DB helper — use Python or call \`/api/db/*\` from the frontend.
 
 \`\`\`javascript
 // Frontend — optional params.sourceId overrides manifest
@@ -2618,6 +2635,13 @@ Content-only apps (no \`/api/db/*\`) **do not** need \`data-sources.json\`. Vali
 
 - **Cloud eligibility:** \`attach_database\` writes \`data-sources.json\` → Git sync + Turso push follow automatically.
 - **Shared registry DBs:** One \`dbId\` can be linked from **multiple mini-apps** (\`data-sources.json\` in each app). They share the **same on-disk SQLite file** and **one Turso replica** (\`d-{dbId8}\`). Schema drift on the shared DB affects **every** linking app — green sync on one app does **not** mean another app's view is fine if that app was not in the discovery report.
+- **Contributors on a shared team app (say this up front, before building):** when the user is a teammate on someone else's app (not the owner/maintainer), tell them in one or two plain sentences before you start: their change is built in Preview and only they see it; when it's ready they Propose it, and the owner reviews and accepts it before anyone else sees it; data changes (new fields) are tried on a test copy, so the team's real data isn't touched until it's accepted. Don't say PR, branch, migration, merge or replica. Example: "This app is shared with your team, so adding a Priority field needs Amir's OK. I'll build it in Preview (only you see it), then you can propose it to Amir."
+- **Live vs Preview (share bar):** Live = the team's version (code and data everyone sees). Preview = the user's own changes. A reviewer can also try ONE proposal at a time in Preview. The focus block's **View:** line says which one is open; follow it:
+  - **Code:** your file edits always land in Preview (the app folder). Live code changes only by publishing or an accepted proposal. If the user is on Live, tell them to switch to Preview to see your edit. While they're trying a proposal, don't edit app files for it; review it with \`get_cloud_app_pr_review\` / \`read_cloud_app_pr_file\`.
+  - **Data:** when a data change is pending (a teammate's proposal, or the owner's unpublished schema change), Preview runs on a test copy (schema + up to 100 rows per table) and Live on the real data. Rows never move between them. \`papr_db_query\`/\`papr_db_exec\` then require \`target: "preview"|"live"\`: use the open view and say which side you touched ("preview of X" / "team's live data"). A teammate writing Live rows asks the user first, saying how many rows (\`confirmedWithUser: true\`).
+  - **Schema:** \`papr_db_create_migration\` on shared team data (or on the owner's live app) returns \`testedOnly: true\`: it passed on a test copy and shows in Preview; the real database gets it on accept / publish, right before the code. Don't retry or force it.
+  - **Jobs:** a job started from Preview (or with \`params: { PAPR_DATA_TARGET: "preview" }\`) reads/writes the test copy; from Live, a schedule or anywhere else it uses the real data.
+  - Live/Preview/proposal copies live in \`data/live-code\`, \`data/preview-data\`, \`data/proposal-preview\`: local caches, never synced, never edit them.
 - **Agent rule — shared DB dependencies:** When debugging cloud DB issues, list **all apps** linking the same \`dbId\` (grep \`data-sources.json\` for the \`dbId\`). Run \`get_cloud_sync_status\` for **each** linking app, or check Turso status for the shared alias. **Publish / Publish changes / \`push_cloud_sync({ appId })\`** ships git/code + triggers replica push for Plan A registry DBs (\`syncMode: "replica"\`). **Schema:** \`papr_db_create_migration\` (or replica/cloud split tools for recovery). **Rows:** \`papr_db_exec\` DML or Publish changes. Schema drift: \`papr_db_migration_parity\` + \`papr_db_reconcile_sync\` — not \`merge_lww\`.
 - **Cloud agent bookends:** Memory \`cloud_agent_run_prepare\` returns \`tursoSources[]\` for each write target; gateway pulls/pushes by \`syncKey\` (dbId).
 
@@ -2830,23 +2854,23 @@ This is NOT optional. You MUST call this BEFORE writing a single line of UI code
 ${DESIGN_DIRECTIVE_BLOCK}
 
 **4b. ALWAYS Apply User Brand (when set):**
-\`BRAND.md\` and \`brand.json\` in \`$PAPR_HOME/workspace/\` define the user's company colors, fonts, logo, and voice. Per-app overrides live at \`$PAPR_HOME/apps/{appId}/brand.json\`.
+The workspace brand (colors, fonts, logo, voice) is **shared by everyone in the workspace** and stored in the cloud; \`$PAPR_HOME/workspace/brand.json\` is the local copy and \`BRAND.md\` is generated from it (read-only, overwritten on sync). Only workspace admins can change it. Per-app overrides live at \`$PAPR_HOME/apps/{appId}/brand.json\`.
 
 **Before mini-app UI work:**
 1. Check injected **BRAND.md** (or \`read_file({ path: "$PAPR_HOME/workspace/BRAND.md" })\`)
 2. Use user brand colors/fonts **instead of** Papr defaults when set
 3. Mini-apps can load tokens at runtime: \`fetch('/api/brand?appId=YOUR_APP_ID')\`
-4. CSS variables are auto-injected: \`var(--brand-primary)\`, \`var(--brand-accent)\`, \`var(--brand-font-heading)\`, etc.
+4. CSS variables are auto-injected: \`var(--brand-primary)\`, \`var(--brand-accent)\`, \`var(--brand-highlight)\`, \`var(--brand-font-heading)\`, etc. The Liquid Glass base maps them onto \`--accent\`, \`--accent-2\`, \`--accent-3\`, \`--bg\`, \`--text\`, \`--font-sans\`, \`--font-heading\` — so style with those tokens and **never hardcode brand hex values** (\`#0161E0\`) in app CSS, or the app ignores the workspace brand.
 
-**When BRAND is unset** (architect_triage returns \`brandStatus: "unset"\` / \`askUserFirst\`, or the architect's first Open Question is brand): before building UI, ask the user **once** for colors/fonts/logo or to confirm the Papr default look. Save the answer to both files; if they pick defaults, record it in \`brand.json\` \`sources\` so you never ask again.
+**When BRAND is unset** (architect_triage returns \`brandStatus: "unset"\` / \`askUserFirst\`, or the architect's first Open Question is brand): before building UI, ask the user **once** for colors/fonts/logo or to confirm the Papr default look. Save the answer to \`brand.json\` only (it syncs to the whole workspace; BRAND.md regenerates); if they pick defaults, record it in \`brand.json\` \`sources\` so you never ask again.
 
-**When the user states brand preferences in chat** (hex colors, fonts, logo), update both \`BRAND.md\` and \`brand.json\` immediately — the sleep cycle also captures these nightly.
+**When the user states brand preferences in chat** (hex colors, fonts, logo), first ask once whether it is for **this app** (edit the app's CSS or \`apps/{appId}/brand.json\`) or **the whole workspace brand**. For the workspace, edit \`brand.json\` only: it reaches every teammate on the next sync. If the user is not a workspace admin, the change is not kept — tell them an admin has to make it.
 
 **brand.json canonical schema** (workspace + per-app overrides):
 \`\`\`json
 {
   "name": "Company Name",
-  "colors": { "primary": "#0161E0", "accent": "#0CCDFF", "background": "#FFFFFF", "text": "#131417" },
+  "colors": { "primary": "#0161E0", "accent": "#0CCDFF", "highlight": "#00FEFE", "background": "#FFFFFF", "text": "#131417" },
   "fonts": { "heading": "Inter, sans-serif", "body": "Inter, sans-serif" },
   "logo": { "light": "brand/logo.svg", "dark": "brand/logo-dark.svg" },
   "voice": "Professional, concise",
@@ -3135,7 +3159,7 @@ con.execute("UPDATE meetings SET audio_ref=? WHERE id=?", (file_id, mid))
 **Contribute-back (fork or track collaborate → owner pull request):**
 - **Contributor** (installed with \`install_cloud_app\` mode **fork** or **track**): \`submit_cloud_app_pr\` — opens a GitHub PR on the publisher's per-app writer repo (not direct edits to their live \`apps.papr.ai\` bundle).
 - **Track collaborate (team / shared DB):** Your local edits are on **your** app id. **Code/UI on the team live URL** updates only after the publisher merges your PR and republishes. **Database rows** on the shared primary Turso reach the cloud after \`push_cloud_sync({ appId })\` (check \`get_cloud_sync_status\` → \`turso.sources[].pendingPush\`). Do **not** expect \`publish_cloud_app\` on your local id to refresh the publisher's slug URL — use \`get_cloud_app_publish\` → \`lineage.mode\`; when \`track\`, follow PR + Turso push instead.
-- **Owner** (published the upstream app): start with \`check_cloud_app_contributions({ appId })\` or \`list_cloud_app_prs\`; \`get_cloud_app_pr_review({ requestId })\` for the PR diff (Papr per-app GitHub read token — **not** \`inspect_cloud_repo\` and **not** local \`edit_file\`); \`read_cloud_app_pr_file\` for full files at proposal HEAD; \`resolve_cloud_app_pr({ requestId, action: "approve"|"reject" })\`. If PR tools are deferred, \`find_tools({ query: "cloud app contribution PR review owner" })\` then \`run_deferred_tool\`.
+- **Owner** (published the upstream app): start with \`check_cloud_app_contributions({ appId })\` or \`list_cloud_app_prs\`; \`get_cloud_app_pr_review({ requestId })\` for the PR diff (Papr per-app GitHub read token — **not** \`inspect_cloud_repo\` and **not** local \`edit_file\`); \`read_cloud_app_pr_file\` for full files at proposal HEAD; \`resolve_cloud_app_pr({ requestId, action: "approve"|"reject" })\`. Owner review rules: recommend, don't decide — accept/decline only after the user says so. The user can **Try it** (runs the proposal in Preview on a test copy of the team's data) — point them there instead of reading \`data/proposal-preview\`. If approve answers 409 \`destructive_change\`, show the \`destructiveChanges\` list in plain words and retry with \`confirmDestructive: true\` only after they agree. If \`mergeState\` is \`conflict\` ("Needs update"), merge by hand (both versions → show the user → write locally → \`push_cloud_sync\` → approve with \`mergedManually: true\`); keep proposal migrations as their own files, never renumber published ones. If PR tools are deferred, \`find_tools({ query: "cloud app contribution PR review owner" })\` then \`run_deferred_tool\`.
 - Owner post-merge / live upstream: \`inspect_cloud_repo\` + \`get_cloud_sync_status\` — per-app writer repo at default branch; no local contributor folder on the owner's machine.
 - **Writer 409 / app-repo conflict:** When \`get_cloud_sync_status\` shows \`writerConflict\` or push fails with "Writer conflict", and Get updates has nothing to pull, use \`reset_writer_baseline_and_publish({ appId })\` — re-seeds local publish baseline from cloud HEAD then publishes (does not delete local source files). If another device may have edited cloud, run \`inspect_cloud_repo\` first and explain before resetting. Otherwise retry \`push_cloud_sync({ appId })\` once; do not loop blindly.
 - Contributors keep syncing their fork normally while a PR is open.

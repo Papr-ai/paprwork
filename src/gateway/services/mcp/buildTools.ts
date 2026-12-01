@@ -1,0 +1,110 @@
+/**
+ * Build tools: ask Pen in Papr Cloud to build or change an app or job, from Claude.
+ *
+ * Same engine as Pen SMS: memory's background agent runs (POST /v1/cloud/agent-runs). The run
+ * happens in Papr Cloud's sandbox (not inside this request), so it isn't cut at the request
+ * timeout; Claude checks back with papr_build_status. Runs spend the user's own credits.
+ */
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { McpCaller } from "./auth.js";
+
+export interface BuildRun {
+  runId: string;
+  chatId: string;
+  status: "running" | "needs_input" | "done" | "failed" | string;
+  message?: string;
+  error?: string | null;
+}
+
+export interface BuildApi {
+  start(prompt: string, chatId?: string): Promise<BuildRun>;
+  get(runId: string): Promise<BuildRun>;
+}
+
+export class BuildError extends Error {}
+
+export function memoryBuildApi(memoryBaseUrl: string, caller: McpCaller, fetchImpl: typeof fetch = fetch): BuildApi {
+  const base = `${memoryBaseUrl.replace(/\/$/, "")}/v1/cloud/agent-runs`;
+  const call = async (url: string, init: RequestInit = {}): Promise<BuildRun> => {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, {
+        ...init,
+        headers: { accept: "application/json", "content-type": "application/json", "X-Session-Token": caller.sessionToken },
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch {
+      throw new BuildError("Papr is unreachable right now. Try again in a moment.");
+    }
+    const body = (await res.json().catch(() => null)) as (BuildRun & { detail?: { message?: string } }) | null;
+    if (res.status === 404) throw new BuildError("No such build. Start a new one with papr_build.");
+    if (res.status === 429) throw new BuildError("Too many builds started in a minute. Wait a moment and try again.");
+    if (res.status === 401) throw new BuildError("Your Papr sign-in expired. Reconnect Papr and try again.");
+    if (!res.ok || !body) throw new BuildError(body?.detail?.message ?? `Papr returned HTTP ${res.status}.`);
+    return body;
+  };
+  return {
+    start: (prompt, chatId) => call(base, { method: "POST", body: JSON.stringify({ prompt, ...(chatId ? { chatId } : {}) }) }),
+    get: (runId) => call(`${base}/${encodeURIComponent(runId)}`),
+  };
+}
+
+const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+const fail = (e: unknown) => ({ isError: true, ...text(e instanceof Error ? e.message : "Something went wrong.") });
+
+/** What Claude reads back about a run, in plain words. */
+export function runText(r: BuildRun): string {
+  if (r.status === "running") return `Pen is still working (build ${r.runId}). Check again with papr_build_status in a minute.`;
+  if (r.status === "done") return r.message?.trim() || "Pen finished.";
+  if (r.status === "needs_input") return `${r.message?.trim() || "Pen needs more information."}\n(Reply with papr_build, passing chatId ${r.chatId}.)`;
+  return `The build didn't finish${r.error ? `: ${r.error}` : "."} You can try again with papr_build.`;
+}
+
+export function registerBuildTools(server: McpServer, api: BuildApi): void {
+  server.registerTool(
+    "papr_build",
+    {
+      title: "Build or change a Papr app",
+      description:
+        "Ask Pen, Papr's builder, to make or change a Papr app or job, e.g. \"build a CRM for my leads\" or \"add a due-date column to Tasks\". " +
+        "Pen works in Papr Cloud and publishes the app; it can take several minutes. Returns a build id right away: " +
+        "check it with papr_build_status. Uses the user's Papr credits: confirm with the user first. " +
+        "Pass chatId from an earlier build to continue that conversation.",
+      inputSchema: z.object({
+        request: z.string().min(1).max(8000).describe("What to build or change, in the user's words, with any details they gave"),
+        chatId: z.string().regex(/^claude-[A-Za-z0-9_-]{1,72}$/).optional().describe("Continue an earlier build"),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    },
+    async (args) => {
+      try {
+        const run = await api.start(args.request, args.chatId);
+        return {
+          ...text(`Pen started (build ${run.runId}). It usually takes a few minutes. Check with papr_build_status.`),
+          structuredContent: { runId: run.runId, chatId: run.chatId, status: run.status },
+        };
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "papr_build_status",
+    {
+      title: "Papr build status",
+      description: "Check a build started with papr_build. When it's done this returns Pen's answer, with the app's link.",
+      inputSchema: z.object({ runId: z.string().regex(/^[a-f0-9]{32}$/) }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      try {
+        const run = await api.get(args.runId);
+        return { ...text(runText(run)), structuredContent: { ...run } };
+      } catch (e) {
+        return fail(e);
+      }
+    },
+  );
+}

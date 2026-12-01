@@ -77,6 +77,7 @@ export async function connectTursoReplica(
     remoteWritesExperimental: options.remoteWritesExperimental ?? false,
     pushOperationsThreshold: resolvePushOperationsThreshold(),
     fetch: retryTransientTursoStatus,
+    ...(options.transform ? { transform: options.transform as DatabaseOpts["transform"] } : {}),
   };
 
   let lastError: unknown;

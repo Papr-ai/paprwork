@@ -94,10 +94,18 @@ export class CommandJobExecutor implements IJobExecutor {
     const jobDbPath = path.join(params.jobDir, "data", "data.db");
     const [shellPath, shellArgs] = getShellCommand(finalCommand);
 
-    const writeTargets = await requireJobWriteTargets(params.job);
     const linkedAppId = (params.job.appIds ?? []).find(
       (id) => id !== STANDALONE_APP_ID,
     );
+    // Started from Preview: write the test copy Preview shows, not the team's data.
+    const { applyJobDataTarget } = await import("../../previewData/jobPreviewTargets.js");
+    const dataTarget = await applyJobDataTarget(
+      await requireJobWriteTargets(params.job),
+      linkedAppId,
+      params.runtimeParams,
+    );
+    const writeTargets = dataTarget.targets;
+    if (dataTarget.note) await params.appendLog(dataTarget.note);
 
     const nvmEnv = this.getNvmEnv();
 
@@ -278,6 +286,13 @@ export class CommandJobExecutor implements IJobExecutor {
           `Run from chat or use an app with permission prompts. Or change keys to "Always allow" in Settings → API Keys.`,
       );
     }
+
+    // The stored OPENAI_/ANTHROPIC_API_KEY can lag the user's live sign-in (or
+    // hold an API key they saved, then switched away from). Use the credential
+    // chat uses: the live OAuth token whenever the user is on OAuth.
+    const { applyLiveProviderAuth } =
+      await import("../../../utils/scriptProviderCredential.js");
+    await applyLiveProviderAuth(customKeys);
 
     for (const keyName of requiredKeys) {
       if (!customKeys[keyName]) {

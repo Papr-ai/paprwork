@@ -52,8 +52,16 @@ const APP_TYPES: NoticeTypeDef[] = [{ id: "app.notification", label: "Notificati
 
 export const appSourceId = (appId: string) => `app:${appId}`;
 
-export function sourceDef(id: string, appName = "App"): NoticeSourceDef | undefined {
-  if (id.startsWith("app:")) return { id, name: appName, desc: "Mini-app", types: APP_TYPES };
+/** An app's chips: one per kind it declares (Priority kinds wait on you, FYI ones are updates).
+ *  An app that declares none keeps the single "Notifications" chip. */
+export interface AppKindDef { id: string; label: string; level: "fyi" | "priority" }
+export function appTypes(kinds: AppKindDef[] = []): NoticeTypeDef[] {
+  if (!kinds.length) return APP_TYPES;
+  return kinds.map((k) => ({ id: k.id, label: k.label, chip: k.label, cat: k.level === "priority" ? "needs" : "done" }));
+}
+
+export function sourceDef(id: string, appName = "App", kinds?: AppKindDef[]): NoticeSourceDef | undefined {
+  if (id.startsWith("app:")) return { id, name: appName, desc: "Mini-app", types: appTypes(kinds) };
   return PAPR_SOURCES.find((s) => s.id === id);
 }
 

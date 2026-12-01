@@ -31,7 +31,7 @@ const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().
 export const BRAND_ASK_USER_INSTRUCTION =
   "BRAND UNSET — before designing UI, ask the user ONE short question in chat: " +
   "\"Do you have brand colors, fonts, or a logo I should use? (Or I'll use the clean Papr default look.)\" " +
-  "Then save the answer to BOTH $PAPR_HOME/workspace/BRAND.md and brand.json (canonical schema). " +
+  "Then save the answer to $PAPR_HOME/workspace/brand.json (canonical schema; it is shared with the whole workspace and BRAND.md regenerates from it). " +
   "If they choose defaults, write brand.json sources: [{ date, chat, note: \"User chose Papr default design\" }] so you never ask again. " +
   "Do not guess brand from a website unless the user asks. Do not block on this for non-UI work.";
 

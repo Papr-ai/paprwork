@@ -17,14 +17,14 @@ export function askItem(a: FeedAsk, feed: FocusFeed): FeedItem {
   if (n) return n;
   return {
     key: a.key, goal: a.goal ?? null, urgent: false, title: a.title, body: a.text, from: a.fromName, reason: "Asked of you", action: "Reply",
-    menu: { source: "People", type: "mentions", focus: false, laterWhen: "" },
+    menu: { source: "People", type: "mentions", focus: false, laterWhen: "" }, app: null,
     mention: { itemId: a.id, ready: true, took: a.took, draft: a.draft, when: a.due ? `due ${a.due}` : "" },
   };
 }
 
 function BriefHeroCard({ i, onReview }: { i: BriefItem; onReview: OnReview }) {
   return (
-    <section className="hfocus"><header><small>Do this first</small></header>
+    <section className="hfocus"><header><small>Do this first</small>{i._goalLabel ? <em className="hchip" title={`Moves ${i._goalLabel}`}>{i._goalLabel}</em> : null}</header>
       <h3>{i.title}</h3>{i.why ? <p>{i.why}</p> : null}
       <div className="hfocus-acts">
         <button type="button" className="hfocus-primary" onClick={() => openChat(agentPrompt(i))}>Start in chat <ArrowIcon /></button>

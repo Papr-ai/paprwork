@@ -94,7 +94,7 @@ export function NeedHero({ i, feed, ui, goal, menu, why }: { i: FeedItem; feed: 
         {web ? null : <Menu i={i} run={ui.run} openKey={menu.openKey} setOpen={menu.setOpen} />}</header>
       <h3>{i.title}</h3>
       {kind || (!m && !fromDup) ? (
-        <span className="hneed-from"><b>{kind}</b>{m ? <><Pill name={i.from} feed={feed} />{m.when ? <span>{m.when}</span> : null}</> : <span>{i.from}</span>}</span>
+        <span className="hneed-from"><b>{kind}</b>{m ? <><Pill name={i.from} feed={feed} />{m.when ? <span>{m.when}</span> : null}</> : <span>{i.from}</span>}{i.app?.when ? <span>{i.app.when}</span> : null}</span>
       ) : null}
       {!m?.took && i.body ? <p>{m ? <Pills text={i.body} feed={feed} /> : i.body}</p> : null}
       {why ? <p className="hpen hneed-why"><i className="hpen-mk"><AgentIcon /></i><span>{why}</span></p> : null}
@@ -106,6 +106,8 @@ export function NeedHero({ i, feed, ui, goal, menu, why }: { i: FeedItem; feed: 
       <div className="hfocus-acts">
         {m?.took ? <>{P("Done", () => answer("done"), busy)}{Q("Can't", () => answer("dismissed"), busy)}</>
           : m ? <>{P(busy ? "Sending…" : "I'm on it", () => answer("open"), busy || !m.ready)}{Q("Can't", () => answer("dismissed"), busy || !m.ready)}{web ? null : Q("Later", later)}</>
+          : i.app ? <>{i.app.buttons.length ? i.app.buttons.map((b, k) => (k === 0 ? P : Q)(b.label, () => void ui.run(i.key, "app-action", { key: i.key, action: b.id }), busy))
+              : P("Open", open)}{Q("Done", () => void ui.run(i.key, "app-action", { key: i.key, action: "done" }), busy)}{web ? null : Q("Later", later)}</>
           : <>{P(i.action, open)}{i.urgent || web ? null : Q("Later", later)}</>}
         {m ? Q("Open chat", open) : null}
       </div>
@@ -133,14 +135,17 @@ export function AlsoNeeds({ items, feed, ui, goalOf, menu }: { items: FeedItem[]
                   title={openKeys.has(i.key) ? undefined : [i.title, draft ? `Reply drafted: “${draft}”` : i.body].filter(Boolean).join("\n\n")}
                   onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, textarea")) toggle(i.key); }}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(i.key); } }}>
-                  <span className="hcard-meta"><b>{i.reason || i.menu.source}</b>{m ? <Pill name={i.from} feed={feed} /> : <span>{i.from}</span>}{g ? <em className="hchip" title={`Moves ${g}`}>{g}</em> : null}</span>
+                  <span className="hcard-meta"><b>{i.reason || i.menu.source}</b>{m ? <Pill name={i.from} feed={feed} /> : <span>{i.from}</span>}{i.app?.when ? <span>{i.app.when}</span> : null}{g ? <em className="hchip" title={`Moves ${g}`}>{g}</em> : null}</span>
                   <h5>{i.title}</h5>
                   {draft ? <p className="hpen"><i className="hpen-mk"><AgentIcon /></i><span>Reply drafted: “{draft}”</span></p>
                     : i.body ? <p className="hcard-body">{m ? <Pills text={i.body} feed={feed} /> : i.body}</p> : null}
                   {openKeys.has(i.key) && draft && i.body ? <p className="hcard-body">{m ? <Pills text={i.body} feed={feed} /> : i.body}</p> : null}
                 </div>
                 <div className="hcard-a">
-                  <button type="button" className="hgo" onClick={() => void ui.run(i.key, "open", { key: i.key })}>{m ? "Reply" : i.action}</button>
+                  {/* Every button the app sent: the first is primary, the rest quiet (same as the hero row). */}
+                  {i.app?.buttons.length ? i.app.buttons.map((b, k) => <button key={b.id} type="button" className={k === 0 ? "hgo" : "hquiet"} onClick={() => void ui.run(i.key, "app-action", { key: i.key, action: b.id })}>{b.label}</button>)
+                    : <button type="button" className="hgo" onClick={() => void ui.run(i.key, "open", { key: i.key })}>{m ? "Reply" : i.action}</button>}
+                  {i.app ? <button type="button" className="hquiet" onClick={() => void ui.run(i.key, "app-action", { key: i.key, action: "done" })}>Done</button> : null}
                   {i.urgent || focusEnv.web ? null : <button type="button" className="hquiet" onClick={() => void ui.run(i.key, "later", { key: i.key })}>Later</button>}
                   {focusEnv.web ? null : <Menu i={i} run={ui.run} openKey={menu.openKey} setOpen={menu.setOpen} />}
                 </div>

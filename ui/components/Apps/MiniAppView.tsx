@@ -1,5 +1,5 @@
 import { useMemo, useEffect, useRef, useState, useCallback } from "react";
-import { noticeFromApp } from "../../stores/noticeOs";
+import { appNotify, appPeople, appResolve, noticeFromApp } from "../../stores/noticeOs";
 import { useApp } from "../../hooks/useApp";
 import { useCloudPublish } from "../../hooks/useCloudPublish";
 import { useGatewaySupervisorStatus } from "../../hooks/useGatewaySupervisorStatus";
@@ -13,6 +13,9 @@ import {
 } from "./MiniAppPublishBar";
 import { onOpenAppTable } from "../../utils/openAppTable";
 import { AppSidePanel, type AppSideTab } from "./AppSidePanel";
+import { AppSettingsPage, type SettingsSection } from "./AppSettingsPage";
+import { usesSharedData } from "../../utils/copyState";
+import { shareBarV2Enabled } from "../../utils/viewPill";
 import type { AppWorkspaceMode, AppWorkspacePanel } from "../../hooks/useAppWorkspace";
 import { useAppLinkedJobCount } from "../../stores/jobsStore";
 import { useTabs } from "../../hooks/useTabs";
@@ -81,6 +84,10 @@ export function MiniAppView({
   const { reloadKey, triggerReload } = useApp(appId);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [appTitle, setAppTitle] = useState("Mini-app");
+  // The invoke handler below only re-binds on appId, so read the title through a ref:
+  // otherwise notices from the app carry the "Mini-app" placeholder instead of its name.
+  const appTitleRef = useRef(appTitle);
+  appTitleRef.current = appTitle;
   const [cloudLineage, setCloudLineage] = useState<ArtifactCloudLineage | null>(null);
   const [viewMode, setViewMode] = useState<AppPreviewMode>("local");
   // The app is always on screen now; Data & code opens beside it (sideTab).
@@ -89,6 +96,16 @@ export function MiniAppView({
   // Data & code panel: opens beside the app; null = closed.
   const [sideTab, setSideTab] = useState<AppSideTab | null>(null);
   const [sideWide, setSideWide] = useState(false);
+  // Share bar v2: Settings is one full page (null = closed).
+  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const barV2 = shareBarV2Enabled();
+  // Share bar v2: Live serves the web's code (/@live/), Preview your folder.
+  const [pillView, setPillView] = useState<"live" | "preview">("preview");
+  // What the user clicked. With no edits the iframe stays on Preview (same
+  // files), but Pen must still treat Live as Live: its data is the team's (#1126).
+  const [chosenView, setChosenView] = useState<"live" | "preview">("preview");
+  const [tryingProposal, setTryingProposal] = useState<string | null>(null);
+  const [tryingProposalTitle, setTryingProposalTitle] = useState<string | null>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
   const linkedJobCount = useAppLinkedJobCount(appId);
   const [previewShellLoaded, setPreviewShellLoaded] = useState(false);
@@ -119,6 +136,7 @@ export function MiniAppView({
     setWorkspacePanel("code");
     setSideTab(null);
     setSideWide(false);
+    setSettingsSection(null);
   }, [appId]);
 
   // Share sheet table pill: show that table in this app's DB panel.
@@ -127,7 +145,8 @@ export function MiniAppView({
   useEffect(
     () =>
       onOpenAppTable(appId, ({ db, table }) => {
-        setSideTab("data");
+        if (shareBarV2Enabled()) setSettingsSection("data");
+        else setSideTab("data");
         setPendingTable({ db, table });
       }),
     [appId],
@@ -177,6 +196,17 @@ export function MiniAppView({
       (cloud.live && !!cloud.publishedWebUrl));
 
   useCloudPreviewChatBridge(isPublishedPreview);
+
+  // Tell Pen which view is open (Live / Preview / a proposal).
+  useEffect(() => {
+    const { setPillView: setAgentPillView } = useAppViewSurfaceStore.getState();
+    if (!barV2) return;
+    setAgentPillView(appId, {
+      view: chosenView,
+      ...(tryingProposal ? { proposal: { id: tryingProposal, title: tryingProposalTitle ?? "Proposal" } } : {}),
+    });
+    return () => setAgentPillView(appId, null);
+  }, [appId, barV2, chosenView, tryingProposal, tryingProposalTitle]);
 
   useEffect(() => {
     const { setSurface } = useAppViewSurfaceStore.getState();
@@ -234,9 +264,17 @@ export function MiniAppView({
       url.searchParams.set("_r", String(iframeLoadKey));
       return url.toString();
     }
-    const url = new URL(localSrc);
+    const url = new URL(
+      barV2 && pillView === "live"
+        ? localSrc.replace(/index\.html$/, "@live/index.html")
+        : barV2 && tryingProposal
+          ? localSrc.replace(/index\.html$/, `@pr-${tryingProposal}/index.html`)
+          : localSrc,
+    );
     url.searchParams.set("_r", String(reloadKey));
     url.searchParams.set("_lk", String(iframeLoadKey));
+    // Preview reads/writes a test copy while your data change is pending (8c).
+    if (barV2 && pillView === "preview") url.searchParams.set("pv", "1");
     return url.toString();
   }, [
     localSrc,
@@ -244,6 +282,9 @@ export function MiniAppView({
     iframeLoadKey,
     isPublishedPreview,
     publishedIframeBaseUrl,
+    barV2,
+    pillView,
+    tryingProposal,
   ]);
 
   usePreviewTabLifecycle(iframeRef, previewTabVisible, appId, iframeSrc);
@@ -827,8 +868,14 @@ export function MiniAppView({
         // OS notifications go through notify(): this app is the source, capped at Priority, deduped.
         const result =
           method === "notification.show"
-            ? await noticeFromApp(appId, appTitle, (Array.isArray(args) ? args[0] : args) ?? {})
-            : await window.electronAPI.system.invoke(method, args);
+            ? await noticeFromApp(appId, appTitleRef.current, (Array.isArray(args) ? args[0] : args) ?? {})
+            : method === "papr.notify"
+              ? await appNotify(appId, appTitleRef.current, (Array.isArray(args) ? args[0] : args) ?? {})
+              : method === "papr.people"
+                ? await appPeople()
+              : method === "papr.notify.resolve"
+                ? await appResolve(appId, Array.isArray(args) ? args[0] : args)
+                : await window.electronAPI.system.invoke(method, args);
         iframeRef.current?.contentWindow?.postMessage(
           { type: "papr-invoke-response", id, result },
           "*",
@@ -908,10 +955,11 @@ export function MiniAppView({
             } else {
               setSideTab(null);
               setSideWide(false);
+              setSettingsSection(null);
             }
           }}
           workspacePanel={workspacePanel}
-          dataPanelOpen={sideTab !== null}
+          dataPanelOpen={barV2 ? settingsSection !== null : sideTab !== null}
           onWorkspacePanelChange={setWorkspacePanel}
           linkedJobCount={linkedJobCount}
           onTrackPullComplete={() => void refreshAppMetadata()}
@@ -921,8 +969,18 @@ export function MiniAppView({
           previewShellLoaded={previewShellLoaded}
           onOpenFailingJob={(jobId) => {
             setFocusJobId(jobId);
-            setSideTab("jobs");
+            if (barV2) setSettingsSection("jobs");
+            else setSideTab("jobs");
           }}
+          onActiveViewChange={(view, chosen) => {
+            setPillView(view);
+            setChosenView(chosen);
+          }}
+          onProposalPreviewChange={(id, title) => {
+            setTryingProposal(id);
+            setTryingProposalTitle(title ?? null);
+          }}
+          onOpenSettings={(target) => (barV2 ? setSettingsSection(target === "settings" ? (cloudLineage?.mode === "track" ? "code" : "general") : target) : setSideTab(target === "settings" ? "data" : target))}
           onOpenDependencyApp={(dependencyAppId, title) => {
             const tabId = createTab("app", dependencyAppId, title ?? "App");
             switchToTab(tabId);
@@ -930,7 +988,7 @@ export function MiniAppView({
         />
       ) : null}
       <div
-        className={`mini-app-view__stage${sideTab && sideWide ? " mini-app-view__stage--wide" : ""}`}
+        className={`mini-app-view__stage${(sideTab && sideWide) || (barV2 && settingsSection) ? " mini-app-view__stage--wide" : ""}`}
       >
         <div className="mini-app-view__frame-wrap">
           {waitingForGateway ? (
@@ -1074,7 +1132,25 @@ export function MiniAppView({
             </div>
           ) : null}
         </div>
-        {!embedded && sideTab ? (
+        {!embedded && barV2 && settingsSection ? (
+          <AppSettingsPage
+            appId={appId}
+            section={settingsSection}
+            onSectionChange={setSettingsSection}
+            focusJobId={focusJobId}
+            openTable={pendingTable}
+            onTableOpened={clearPendingTable}
+            ctx={{
+              collaborator: cloudLineage?.mode === "track",
+              live: cloud.live,
+              onTeamData: usesSharedData(cloudLineage),
+              loggedIn: true,
+              liveRunsOn: viewMode,
+              onLiveRunsOnChange: handleViewModeChange,
+            }}
+          />
+        ) : null}
+        {!embedded && !barV2 && sideTab ? (
           <AppSidePanel
             appId={appId}
             tab={sideTab}

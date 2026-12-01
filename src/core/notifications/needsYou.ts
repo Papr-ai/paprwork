@@ -10,7 +10,8 @@
  *   FYI is never in it; it stays a green dot.
  *   Later:   hidden from the list and the count until laterUntil. The dot stays on the thing.
  *   Muted:   a source muted for an hour leaves the list and the count. Urgent ignores mute.
- * Order: Urgent first, then newest.
+ *   App action items (papr.notify needsAction): addressed to you, so in now ("Needs your action").
+ * Order: Urgent first, then soonest due, then newest.
  */
 import type { Notice } from "../types/notices.js";
 import { effectiveLevel } from "./level.js";
@@ -56,6 +57,10 @@ export function mutedSources(p: NoticePrefs, now = Date.now()): { id: string; un
   return Object.keys(p.sources).flatMap((id) => { const until = mutedUntil(p, id, now); return until ? [{ id, until }] : []; });
 }
 
+/** papr.notify({ needsAction }): an app's open item for you, cleared by the app or by you. */
+export const isAppAction = (n: Notice) => n.source.type === "app" && n.type === "condition" && !!n.resolveGroup?.includes(":item:");
+const dueDay = (n: Notice) => n.due ?? "9999-12-31";
+
 export const isLater = (n: Notice, now = Date.now()) => !!n.laterUntil && Date.parse(n.laterUntil) > now;
 
 /** Owned notices waiting this long get promoted into Focus. */
@@ -74,6 +79,8 @@ export function focusReason(n: Notice, prefs: NoticePrefs, now = Date.now()): st
   if (mode === "never") return null;
   // A person asked you directly: that's worth your time now, not tomorrow.
   if (sourceOf(n) === "people") return n.kind === "mention.done" ? "Your turn" : n.kind === "mention.due" ? "Due" : "Asked of you";
+  // An app action item (papr.notify needsAction) is addressed to you: in now, like an ask.
+  if (isAppAction(n)) return "Needs your action";
   return now - Date.parse(n.createdAt) >= PROMOTE_AFTER_MS ? "Waiting since yesterday" : null;
 }
 
@@ -81,7 +88,7 @@ export function focusReason(n: Notice, prefs: NoticePrefs, now = Date.now()): st
 export function needsYou(notices: Notice[], prefs: NoticePrefs, now = Date.now()): Notice[] {
   return notices
     .filter((n) => waiting(n) && !isLater(n, now) && (isUrgent(n) || !mutedUntil(prefs, sourceOf(n), now)) && focusReason(n, prefs, now) !== null)
-    .sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || b.updatedAt.localeCompare(a.updatedAt));
+    .sort((a, b) => Number(isUrgent(b)) - Number(isUrgent(a)) || dueDay(a).localeCompare(dueDay(b)) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
 /** Put off with Later and not back yet, soonest first. */

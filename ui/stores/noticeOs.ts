@@ -90,6 +90,24 @@ export function noticeFromApp(appId: string, appName: string, opts: { title?: un
     .then(() => ({ success: true }));
 }
 
+/** papr.notify from a mini-app: the gateway checks the kind against the app's metadata.json. */
+export async function appNotify(appId: string, appName: string, opts: Record<string, unknown>): Promise<unknown> {
+  const res = await gateway.send("notifications:app-notify", { ...opts, appId, appName });
+  return res.data;
+}
+
+/** papr.notify.resolve(key): the app handled an action item (here and for every teammate it reached). */
+export async function appResolve(appId: string, key: unknown): Promise<unknown> {
+  const res = await gateway.send("notifications:app-resolve", { appId, key });
+  return res.data;
+}
+
+/** papr.people() from a mini-app: teammates it can notify. */
+export async function appPeople(): Promise<unknown> {
+  const res = await gateway.send("notifications:app-people", {});
+  return res.data;
+}
+
 /** Call once at app root. */
 export function initNoticeOs(): void {
   window.addEventListener("gateway-broadcast", (event: Event) => {

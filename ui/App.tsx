@@ -102,7 +102,7 @@ export function App() {
   // Check this FIRST before loading anything else
   const [isAuthenticated, setIsAuthenticated] = useState(!REQUIRE_PAPR_AUTH);
   const [authChecked, setAuthChecked] = useState(false);
-  /** Papr signed out, or signed in but pre-app connect/recommend not finished. */
+  /** Papr signed out, or signed in but pre-app setup (org / connect) not finished. */
   const [needsAuthFlow, setNeedsAuthFlow] = useState(REQUIRE_PAPR_AUTH);
   const [authFlowResume, setAuthFlowResume] = useState<
     { initialStage: AuthFlowStage; paprSignedIn: boolean } | undefined
@@ -598,8 +598,10 @@ export function App() {
 
         const chatId = await createChat();
         if (!chatId) return;
-        const tabId = createTab("chat", chatId, detail.title?.trim() || "New Chat");
+        // An explicit "open a chat with this prompt" click: never fold into an
+        // existing blank tab, or the prompt lands on a chat nobody is looking at.
         const msg = detail.message?.trim();
+        const tabId = createTab("chat", chatId, detail.title?.trim() || "New Chat", {}, { forceNew: Boolean(msg) });
         const modelId = detail.model?.trim();
         if (modelId) {
           useChatStore.getState().setLastSelectedModel(chatId, modelId);
@@ -648,9 +650,6 @@ export function App() {
   if (REQUIRE_PAPR_AUTH && needsAuthFlow) {
     return (
       <>
-      {/* Onboarding's Recommend step installs apps while gated — show the same
-          install progress modal Team/Community use, or nothing looks like it's happening. */}
-      <CloudAppInstallOverlay />
       <AuthFlow
         resume={authFlowResume}
         onComplete={() => {

@@ -41,6 +41,8 @@ export interface AppSyncV3Report {
   inflightWriterOps: number;
   deadLetterWriterOps: number;
   hasLocalChanges: boolean;
+  /** Owner Preview data: a schema change waiting to publish (never auto-uploaded). */
+  pendingDataChange?: boolean;
   queuedForUpload: boolean;
 }
 
@@ -168,6 +170,11 @@ export async function buildAppSyncV3Report(
   // Dirty flag: set by the app watcher when an edit really differs from the
   // last upload, cleared by a successful publish. O(1) once reconciled.
   const hasLocalChanges = await isAppDirty(paprDir, appId, stateManager);
+  // Owner Preview data (#1125): a migration waiting to publish. Kept separate from
+  // hasLocalChanges so it never triggers auto-upload (that would apply it to Live).
+  const pendingDataChange = await import("../previewData/ownerPreviewData.js")
+    .then((m) => m.ownerHasPendingDataChange(paprDir, appId))
+    .catch(() => false);
   const autoUpload = shouldAutoUploadApp(appId, paprDir);
   const manualUploadHold = !autoUpload && hasLocalChanges;
 
@@ -279,6 +286,7 @@ export async function buildAppSyncV3Report(
     inflightWriterOps,
     deadLetterWriterOps,
     hasLocalChanges,
+    pendingDataChange,
     queuedForUpload,
   };
 }

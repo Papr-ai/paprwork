@@ -36,6 +36,7 @@ import {
   type CloudAppInstallInput,
 } from "./CloudAppInstallService.js";
 import { getAppService } from "./AppService.js";
+import { isUnlinkedDatabaseMigrationPath } from "./syncV3/syncPulledSchemaOwnerMigrations.js";
 import { isLocallyRebuiltAppPath } from "./syncV3/platformGeneratedAppPaths.js";
 import { decideTrackPullAction } from "./cloudSync/trackPullOnPublishLogic.js";
 import type { InstallDeniedReason } from "./CloudAppInstallService.js";
@@ -199,7 +200,12 @@ export function listLocalEditsAgainstSnapshot(
     if (base === undefined || base !== hash) edited.push(rel);
   }
   for (const rel of Object.keys(snapshot)) {
-    if (!localHashes.has(rel)) edited.push(rel);
+    if (localHashes.has(rel)) continue;
+    // Migrations are append-only and live in the database's own folder
+    // (data/databases/{slug}/migrations), not the app folder. One missing here
+    // is not a deletion and Propose never sends it as one (contributeChangeSet).
+    if (/(^|\/)migrations\//.test(rel)) continue;
+    edited.push(rel);
   }
   return edited.sort();
 }
@@ -292,7 +298,7 @@ export class CloudAppTrackSyncService {
     return { detached: true };
   }
 
-  async recordProposed(appId: string): Promise<void> {
+  async recordProposed(appId: string, requestId?: string): Promise<void> {
     const lineage = await readLineageFile(appId, this.appsDir);
     if (!lineage || lineage.mode !== "track") return;
     const local = await collectLocalFiles(path.join(this.appsDir, appId));
@@ -311,7 +317,11 @@ export class CloudAppTrackSyncService {
     if (hasMetadataChanges(metaChanges)) {
       proposedSnapshot[METADATA_PROPOSAL_KEY] = proposableMetadataHash(metaChanges);
     }
-    await writeLineageFile(appId, this.appsDir, { ...lineage, proposedSnapshot });
+    await writeLineageFile(appId, this.appsDir, {
+      ...lineage,
+      proposedSnapshot,
+      ...(requestId ? { proposedRequestId: requestId } : {}),
+    });
   }
 
   /**
@@ -327,6 +337,12 @@ export class CloudAppTrackSyncService {
       fileResolutions?: Record<string, "mine" | "theirs">;
       /** Classify only — report what Get updates would do, write nothing. */
       dryRun?: boolean;
+      /**
+       * This copy's proposal was accepted (maybe merged by hand). Files still
+       * exactly as sent in it are settled: take the accepted version. Only
+       * when it is the last proposal this copy sent; newer edits are kept.
+       */
+      settleProposedRequestId?: string;
     } = {},
   ): Promise<TrackSyncResult> {
     const lineage = await readLineageFile(appId, this.appsDir);
@@ -468,6 +484,11 @@ export class CloudAppTrackSyncService {
       const updatedFiles: string[] = [];
       const conflictFiles: string[] = [];
       const skippedFiles: string[] = [];
+      const settleSent =
+        options.settleProposedRequestId &&
+        lineage.proposedRequestId === options.settleProposedRequestId
+          ? (lineage.proposedSnapshot ?? {})
+          : null;
 
       let nextMetadataBaseline: MetadataBaseline | undefined = lineage.metadataBaseline;
       let nextMetadataUpstream: MetadataBaseline | undefined =
@@ -534,6 +555,13 @@ export class CloudAppTrackSyncService {
             continue;
           }
         } else if (!localUnchanged && localHash !== upstreamHash && !options.discardLocal) {
+          if (settleSent && localHash !== null && settleSent[filename] === localHash) {
+            // Sent in the accepted proposal and not edited since: the owner's
+            // accepted version (possibly a hand merge) replaces it.
+            const written = await write(filename, upstreamContent);
+            (written ? takenTheirsFiles : failedFiles).push(filename);
+            continue;
+          }
           const baseContent = baseFiles.get(filename);
           if (localContent !== undefined && baseContent !== undefined) {
             const merged = await mergeFileContents(localContent, baseContent, upstreamContent);
@@ -553,6 +581,12 @@ export class CloudAppTrackSyncService {
             continue;
           }
           conflictFiles.push(filename);
+          continue;
+        }
+
+        // A database this copy doesn't link: nothing to write it to. Skip, don't fail.
+        if (await isUnlinkedDatabaseMigrationPath(appId, filename)) {
+          skippedFiles.push(filename);
           continue;
         }
 
@@ -623,13 +657,37 @@ export class CloudAppTrackSyncService {
             ? { baseCommit: base.sha }
             : {}),
         ...(upstreamRevision ? { upstreamRevision } : {}),
+        // The team's databases move with the base: an accepted proposal that
+        // added one makes it team data here too (and the draft token goes).
+        ...(onTeamData(lineage) && conflictFiles.length === 0 && failedFiles.length === 0 && upstreamHead
+          ? { teamDbIds: (await import("./sharedPrimaryTursoResolve.js")).dbIdsInDataSources(upstreamFiles.get("data-sources.json")) }
+          : {}),
         ...(nextMetadataBaseline ? { metadataBaseline: nextMetadataBaseline } : {}),
         ...(nextMetadataUpstream ? { metadataUpstreamBaseline: nextMetadataUpstream } : {}),
+        // Settled: nothing sent is waiting any more.
+        ...(settleSent && conflictFiles.length === 0 && failedFiles.length === 0
+          ? { proposedSnapshot: undefined, proposedRequestId: undefined }
+          : {}),
       });
+
+      // Live = the publisher's version (ids already translated for this copy).
+      // Awaited: upstreamDir is cleaned up when the sync ends.
+      {
+        const live = await import("./liveCode/liveCodeCopy.js");
+        await live.writeLiveCode(appId, upstreamFiles).catch((err: unknown) => {
+          console.warn(`[TrackSync] ${appId}: Live copy not updated:`, err instanceof Error ? err.message : err);
+        });
+      }
 
       // Linked-job install replaces job folders wholesale with the publisher's
       // copy. Remember the collaborator's job code first so edits survive.
       const paprRoot = getPaprRoot();
+      if (!dryRun) {
+        // Migrations deleted on the web stay here (history): move aside any an
+        // older build filed under the wrong database, or it is pending forever.
+        const { quarantineMisfiledForApp } = await import("./jobs/misfiledMigrations.js");
+        await quarantineMisfiledForApp(paprRoot, appId).catch(() => []);
+      }
       const jobIdsBefore = resolveAppDependentJobIds(paprRoot, appId);
       const localJobFiles = new Map<string, Map<string, string>>();
       if (!options.discardLocal) {

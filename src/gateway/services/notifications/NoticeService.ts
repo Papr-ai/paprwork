@@ -137,6 +137,7 @@ export class NoticeService {
       owner_kind: input.owner.kind, owner_id: input.owner.id, owner_name: input.owner.name,
       owner_section: input.owner.section ?? null, resolve_group: input.resolveGroup ?? null,
       actions: input.actions?.length ? JSON.stringify(input.actions) : null,
+      due: input.due && /^\d{4}-\d{2}-\d{2}$/.test(input.due) ? input.due : null,
       now, expires_at: expiresAt,
     };
     const existing = this.openByKey(input.key);
@@ -155,13 +156,13 @@ export class NoticeService {
       this.db.prepare(`UPDATE notices SET kind=@kind, type=@type, level=@level, mark=@mark, title=@title, body=@body,
         source_type=@source_type, source_id=@source_id, source_name=@source_name, owner_kind=@owner_kind,
         owner_id=@owner_id, owner_name=@owner_name, owner_section=@owner_section, resolve_group=@resolve_group,
-        actions=@actions, count=count+1, updated_at=@now, seen_at=NULL, expires_at=@expires_at WHERE id=@id`)
+        actions=@actions, due=@due, count=count+1, updated_at=@now, seen_at=NULL, expires_at=@expires_at WHERE id=@id`)
         .run({ ...values, id: existing.id });
     } else {
       this.db.prepare(`INSERT INTO notices (id, key, kind, type, level, mark, title, body, source_type, source_id,
-        source_name, owner_kind, owner_id, owner_name, owner_section, resolve_group, actions, count, created_at,
+        source_name, owner_kind, owner_id, owner_name, owner_section, resolve_group, actions, due, count, created_at,
         updated_at, expires_at) VALUES (@id, @key, @kind, @type, @level, @mark, @title, @body, @source_type,
-        @source_id, @source_name, @owner_kind, @owner_id, @owner_name, @owner_section, @resolve_group, @actions, 1,
+        @source_id, @source_name, @owner_kind, @owner_id, @owner_name, @owner_section, @resolve_group, @actions, @due, 1,
         @now, @now, @expires_at)`).run({ ...values, id: randomUUID() });
     }
     this.changed();
@@ -186,7 +187,7 @@ export class NoticeService {
     }
     const owner = local && local.owner.kind === "chat" && r.owner.kind !== "chat" ? local.owner : r.owner;
     const newer = !local || (r.updatedAt ?? "") > local.updatedAt;
-    if (newer && (!local || r.state === "open")) this.notify({ ...r, owner }, { silent: opts.silent || !!local });
+    if (newer && (!local || r.state === "open")) this.notify({ ...r, owner, forYou: true } as RoutedNotice, { silent: opts.silent || !!local });
     const later = r.state === "later" ? r.laterUntil ?? null : null;
     const seen = r.state === "seen" ? new Date().toISOString() : null;
     const res = this.db.prepare(`UPDATE notices SET later_until=@later,
@@ -306,8 +307,10 @@ export class NoticeService {
 
   /** Clear every open notice in a group, e.g. all requests for one key name across chats. */
   resolveGroup(group: string): boolean {
+    const keys = (this.db.prepare("SELECT key FROM notices WHERE resolve_group=? AND resolved_at IS NULL").all(group) as { key: string }[]).map((x) => x.key);
     const r = this.db.prepare("UPDATE notices SET resolved_at=? WHERE resolve_group=? AND resolved_at IS NULL")
       .run(new Date().toISOString(), group);
+    if (r.changes && keys.length) emitMark({ keys, state: "done" });
     return this.changedIf(r.changes);
   }
 

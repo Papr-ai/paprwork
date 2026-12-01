@@ -56,7 +56,7 @@ const AGENT_HINTS: Record<string, Pick<MiniAppSdkModule, "summary" | "exports">>
   {
     "papr-sdk.ts": {
       summary: "Unified SDK entry — prefer this single import",
-      exports: "papr.dialog.*, papr.jobs.*, papr.files.*, papr.connect.*, papr.search.*, papr.onHandoff, papr.preview.*",
+      exports: "papr.dialog.*, papr.jobs.*, papr.files.*, papr.connect.*, papr.search.*, papr.notify, papr.notify.resolve, papr.onNotificationAction, papr.people, papr.onHandoff, papr.preview.*",
     },
     "papr-dialog.ts": {
       summary: "Modal text input / confirm / alert (legacy direct import)",
@@ -81,6 +81,14 @@ const AGENT_HINTS: Record<string, Pick<MiniAppSdkModule, "summary" | "exports">>
     "papr-handoff.ts": {
       summary: "Claude/web hand-off into an already-open app: move to the view the card named",
       exports: "papr.onHandoff(({ view, source }) => …) (prefer papr-sdk import)",
+    },
+    "papr-notify.ts": {
+      summary: "Send notifications of kinds declared in metadata.json notifications.kinds (users can turn each kind off)",
+      exports: "papr.notify({ kind, title, body?, key?, level?, forYou?, to?, needsAction?, due?, actions? }), papr.notify.resolve(key), papr.onNotificationAction(fn), papr.people() (prefer papr-sdk import)",
+    },
+    "papr-notifications.ts": {
+      summary: "<papr-notifications> bell for published apps: the signed-in visitor's notices from this app with your buttons (hidden inside Papr Work)",
+      exports: "<papr-notifications></papr-notifications> (registered by papr-sdk import)",
     },
     "papr-search.ts": {
       summary: "Index app items in Papr Memory and search them by meaning (Claude finds them via papr_search)",

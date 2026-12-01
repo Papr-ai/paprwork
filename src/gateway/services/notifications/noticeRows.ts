@@ -34,7 +34,8 @@ export const NOTICES_SCHEMA = `
     seen_at TEXT,
     resolved_at TEXT,
     expires_at TEXT,
-    later_until TEXT
+    later_until TEXT,
+    due TEXT
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_notices_open_key ON notices(key) WHERE resolved_at IS NULL;
   CREATE INDEX IF NOT EXISTS idx_notices_open_owner ON notices(owner_kind, owner_id) WHERE resolved_at IS NULL;
@@ -66,6 +67,7 @@ export interface NoticeRow {
   resolved_at: string | null;
   expires_at: string | null;
   later_until?: string | null;
+  due?: string | null;
 }
 
 function parseActions(raw: string | null): NoticeAction[] | undefined {
@@ -104,6 +106,7 @@ export function rowToNotice(r: NoticeRow): Notice {
     ...(r.resolved_at ? { resolvedAt: r.resolved_at } : {}),
     ...(r.expires_at ? { expiresAt: r.expires_at } : {}),
     ...(r.later_until ? { laterUntil: r.later_until } : {}),
+    ...(r.due ? { due: r.due } : {}),
   };
 }
 
@@ -111,4 +114,5 @@ export function rowToNotice(r: NoticeRow): Notice {
 export function migrateNotices(db: { prepare: (sql: string) => { all: () => unknown[] }; exec: (sql: string) => void }): void {
   const cols = (db.prepare("PRAGMA table_info(notices)").all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes("later_until")) db.exec("ALTER TABLE notices ADD COLUMN later_until TEXT");
+  if (!cols.includes("due")) db.exec("ALTER TABLE notices ADD COLUMN due TEXT");
 }

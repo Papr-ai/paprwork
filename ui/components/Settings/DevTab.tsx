@@ -13,7 +13,7 @@
 import { useState } from "react";
 import { AuthFlow, type AuthFlowStage } from "../Auth/AuthFlow";
 import { ConnectAIStep } from "../Auth/ConnectAIStep";
-import { RecommendStep } from "../Auth/RecommendStep";
+import { PlanStep } from "../Auth/PlanStep";
 import type { OrgNamespaceSetupRequest } from "../Auth/OrgNamespaceSetup";
 import {
   getOnboardingState,
@@ -97,7 +97,7 @@ const FAKE_ORG_REQUEST: OrgNamespaceSetupRequest = {
 type DevAuthPreview =
   | { kind: "flow"; stage: AuthFlowStage }
   | { kind: "claude-setup" }
-  | { kind: "recommend" };
+  | { kind: "plan" };
 
 const STAGES: Array<{ id: AuthFlowStage; label: string; note: string }> = [
   {
@@ -117,8 +117,8 @@ const STAGES: Array<{ id: AuthFlowStage; label: string; note: string }> = [
   },
   {
     id: "recommend",
-    label: "4 — Recommended apps",
-    note: "Final gated stage. Picking a card runs a REAL install and closes the preview — the gate must release before tabs can open.",
+    label: "4 — Finish → new chat",
+    note: "Holds until the gateway is ready, then closes the preview and opens a new chat. Does not write onboarding state in preview.",
   },
 ];
 
@@ -148,8 +148,8 @@ export function DevTab() {
     const previewLabel =
       preview.kind === "claude-setup"
         ? "Claude guided setup (recover / stepper)"
-        : preview.kind === "recommend"
-          ? "Recommended apps — live catalog, real install"
+        : preview.kind === "plan"
+          ? "Pick your plan (after a new org) — never opens checkout"
           : `AuthFlow — starting at "${preview.stage}"`;
 
     return (
@@ -167,10 +167,8 @@ export function DevTab() {
           </button>
         </div>
         <div className="dev-preview__stage">
-          {preview.kind === "recommend" ? (
-            // The real gated screen, not the bare card list. previewMode stops
-            // it from writing onboarding state; installs still run for real.
-            <RecommendStep onComplete={() => setPreview(null)} previewMode />
+          {preview.kind === "plan" ? (
+            <PlanStep onDone={() => setPreview(null)} previewMode />
           ) : preview.kind === "claude-setup" ? (
             <ConnectAIStep
               onDone={() => setPreview(null)}
@@ -282,6 +280,18 @@ export function DevTab() {
             className="dev-tab__btn"
             onClick={() => setPreview(CLAUDE_SETUP_PREVIEW)}
           >
+            Launch
+          </button>
+        </div>
+        <div className="dev-tab__row">
+          <div className="dev-tab__row-text">
+            <span className="dev-tab__row-label">2b — Pick your plan</span>
+            <span className="dev-tab__row-note">
+              Shown once after someone creates a new org. Preselects a plan picked on
+              papr.ai. Preview never opens checkout.
+            </span>
+          </div>
+          <button type="button" className="dev-tab__btn" onClick={() => setPreview({ kind: "plan" })}>
             Launch
           </button>
         </div>

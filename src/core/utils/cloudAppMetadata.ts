@@ -25,13 +25,15 @@ export interface CloudAppMetadataFile {
   tags?: string[];
   /** Claude cards (MCP Apps). Authored in the file; see gateway/services/mcp/cardContract.ts. */
   claude?: Record<string, unknown>;
+  /** Notification kinds the app declares (papr.notify). See core/notifications/appKinds.ts. */
+  notifications?: Record<string, unknown>;
 }
 
 /**
  * Keys the app author owns in metadata.json. The registry never stores them, so a
  * registry-driven rewrite must carry them over from the file on disk or they vanish.
  */
-export const AUTHOR_OWNED_METADATA_KEYS = ["claude"] as const;
+export const AUTHOR_OWNED_METADATA_KEYS = ["claude", "notifications"] as const;
 
 export function carryAuthorOwnedMetadata(
   next: CloudAppMetadataFile,

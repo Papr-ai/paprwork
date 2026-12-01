@@ -48,6 +48,10 @@ export interface CloudChangeRequest {
   mergeState?: "clean" | "conflict" | "unknown" | string | null;
   /** Set when a newer proposal from the same copy replaced this one. */
   supersededBy?: string | null;
+  /** Background Accept: running while the server publishes, then live or failed. */
+  publishState?: "running" | "live" | "failed" | string | null;
+  /** Why a background Accept stopped (nothing was published). */
+  publishError?: string | null;
   [key: string]: unknown;
 }
 
@@ -290,12 +294,38 @@ export async function fetchIncomingCloudChangeRequests(): Promise<
   return enrichRequestsWithWorkspaceMembers(normalized);
 }
 
+/** Accept refused until the approver confirms: the change can delete or rewrite the team's data. */
+export class DestructiveChangeError extends Error {
+  constructor(
+    message: string,
+    readonly changes: string[],
+  ) {
+    super(message);
+    this.name = "DestructiveChangeError";
+  }
+}
+
+function destructiveChangesFrom(body: unknown): string[] | null {
+  if (!body || typeof body !== "object") return null;
+  const d = (body as Record<string, unknown>).detail;
+  if (!d || typeof d !== "object") return null;
+  const rec = d as Record<string, unknown>;
+  if (rec.code !== "destructive_change" || !Array.isArray(rec.destructiveChanges)) return null;
+  return rec.destructiveChanges.filter((c): c is string => typeof c === "string");
+}
+
 export async function resolveCloudChangeRequest(
   requestId: string,
   action: "approve" | "reject",
-): Promise<void> {
+  opts: { confirmDestructive?: boolean; background?: boolean } = {},
+): Promise<CloudChangeRequest | null> {
+  const params = new URLSearchParams();
+  if (action === "approve" && opts.confirmDestructive) params.set("confirmDestructive", "true");
+  // Accept returns at once; the server publishes and reports back (Live shows Publishing…).
+  if (action === "approve" && opts.background) params.set("background", "true");
+  const qs = params.size ? `?${params.toString()}` : "";
   const res = await fetch(
-    `${GATEWAY}/api/cloud/apps/changes/${encodeURIComponent(requestId)}/${action}`,
+    `${GATEWAY}/api/cloud/apps/changes/${encodeURIComponent(requestId)}/${action}${qs}`,
     { method: "POST" },
   );
   let body: unknown;
@@ -305,6 +335,8 @@ export async function resolveCloudChangeRequest(
     body = null;
   }
   if (!res.ok) {
+    const changes = destructiveChangesFrom(body);
+    if (changes) throw new DestructiveChangeError(parseErrorMessage(body, res.status), changes);
     throw new Error(parseErrorMessage(body, res.status));
   }
   if (typeof window !== "undefined") {
@@ -330,4 +362,5 @@ export async function resolveCloudChangeRequest(
       );
     }
   }
+  return body && typeof body === "object" ? (body as CloudChangeRequest) : null;
 }

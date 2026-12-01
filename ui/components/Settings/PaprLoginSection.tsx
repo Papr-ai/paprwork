@@ -18,6 +18,8 @@ import { useCloudMemoryStatusStore } from "../../stores/cloudMemoryStatusStore";
 import { formatPaprLoginStatusLine } from "../../utils/cloudMemoryStatus";
 import { openPaprPlanSettings } from "../../utils/paprCloudFeatureUi";
 import { ProfileAiConnections } from "./ProfileAiConnections";
+import { ProfilePhoneField, ProfilePhoneLine, useAccountPhone } from "./ProfilePhone";
+import { ProfileEmailField, ProfileEmailNote, useAccountEmail } from "./ProfileEmail";
 import { formatNamespaceOptionLabel } from "./formatNamespaceOptionLabel";
 import {
   OrgNamespaceSetup,
@@ -876,6 +878,7 @@ export function PaprLoginSection({ onApiKeyReceived, profileFields, view = "prof
               isLoggedIn
               userEmail={userEmail}
               onLogout={() => void handleLogout()}
+              onSwitchAccount={() => void (async () => { await handleLogout(); await handleLogin("login"); })()}
             />
             <ProfileAiConnections />
           </>
@@ -1104,16 +1107,22 @@ function ProfileIdentitySection({
   isLoggedIn,
   userEmail,
   onLogout,
+  onSwitchAccount,
 }: ProfileFieldsBinding & {
   isLoggedIn: boolean;
   userEmail: string | null;
   onLogout?: () => void;
+  /** A text-only account picked its email's account as main: sign in to that one. */
+  onSwitchAccount?: () => void;
 }) {
   const hasProfileInfo = name.trim().length > 0 || email.trim().length > 0;
   const [isEditing, setIsEditing] = useState(() => !hasProfileInfo);
   const editSnapshotRef = useRef({ name, email });
   const cloudStatus = useCloudMemoryStatusStore((state) => state.status);
   const loginStatus = formatPaprLoginStatusLine({ connectedSince, cloudStatus });
+  const accountPhone = useAccountPhone(isLoggedIn);
+  const accountEmail = useAccountEmail(isLoggedIn);
+  const textOnly = isLoggedIn && Boolean(accountEmail.textOnly);
 
   const displayEmail = email.trim() || userEmail || "";
   const displayName = name.trim() || "Add your name";
@@ -1186,6 +1195,8 @@ function ProfileIdentitySection({
             {displayEmail && (
               <div className="profile-merged__display-email">{displayEmail}</div>
             )}
+            {isLoggedIn && <ProfilePhoneLine phone={accountPhone} onAdd={startEditing} />}
+            {textOnly && <ProfileEmailNote onAdd={startEditing} />}
             {isLoggedIn && (
               <div className="profile-merged__display-status">
                 <span className="profile-merged__display-status-text">{loginStatus.text}</span>
@@ -1290,6 +1301,12 @@ function ProfileIdentitySection({
             />
           </div>
 
+          {textOnly ? (
+            <ProfileEmailField
+              onChange={(e) => { accountEmail.set(e); if (e.email) onEmailChange(e.email); }}
+              onSwitched={() => onSwitchAccount?.()}
+            />
+          ) : (
           <div className="form-group form-group--compact">
             <label className="form-label" htmlFor="profile-email">
               Email <span className="form-label__optional">(optional)</span>
@@ -1303,6 +1320,9 @@ function ProfileIdentitySection({
               onChange={(event) => onEmailChange(event.target.value)}
             />
           </div>
+          )}
+
+          {isLoggedIn && <ProfilePhoneField phone={accountPhone} onChange={accountPhone.set} />}
 
           {isLoggedIn && onSyncFromPapr && (
             <button

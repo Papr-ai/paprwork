@@ -27,7 +27,7 @@ import {
 } from "./jobEventsPubSubSubscriber.js";
 import { registerAppAgentChatRoutes } from "../appAgentChat/registerAppAgentChatRoutes.js";
 import { getMemoryAppAgentChatSessionStore } from "../appAgentChat/AppAgentChatSessionStore.js";
-import { registerPaprMiniAppSdkRoutes } from "../../utils/registerPaprMiniAppSdkRoutes.js";
+import { injectSdkImportMap, registerPaprMiniAppSdkRoutes, versionedSdkUrl } from "../../utils/registerPaprMiniAppSdkRoutes.js";
 import {
   publishJobOutputProgress,
   publishJobStatusChanged,
@@ -40,6 +40,7 @@ import {
 import { coalesceBatchSourceId, type AppDataSourcesFile } from "../appDataSources.js";
 import { resolveDbEventTarget } from "../../utils/resolveDbEventTarget.js";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
+import { getPublishedBrandStyleTag, injectBrandStyleTag } from "./cloudAppBrand.js";
 import {
   fetchRuntimeDbToken,
   fetchRuntimeFileUrl,
@@ -56,6 +57,7 @@ import {
   runtimeFetch,
 } from "./memoryRuntimeClient.js";
 import { CloudAppBackendService } from "./CloudAppBackendService.js";
+import { isRuntimeWaitTimeout, trackRuntimeJobUntilDone } from "./trackRuntimeJob.js";
 import { createCloudBackendDbProxyRouter, type BackendDbProxySession } from "./backendDbProxy.js";
 import {
   MINI_APP_BASH_DISABLED_CODE,
@@ -144,6 +146,7 @@ import {
 } from "./CloudAppPreviewService.js";
 import { rasterizePreviewIconForOpenGraph } from "../../utils/openGraphIconRaster.js";
 import { registerDiscoverRoutes } from "./cloudAppDiscoverPage.js";
+import { registerNotifyRoutes, type NotifyCaller } from "./cloudAppNotifyRoutes.js";
 import {
   PAPR_APP_META_RELATIVE_PATH,
   readCloudAppMetaFromContent,
@@ -484,6 +487,8 @@ export class CloudAppHostService {
 
     app.get("/api/access", (req, res) => void this.handleAccess(req, res));
     app.get("/api/members", (req, res) => void this.handleMembers(req, res));
+    // papr.notify in the published app: the signed-in visitor's notifications for this app.
+    registerNotifyRoutes(app, { caller: (req) => this.notifyCaller(req), people: (c) => this.notifyPeople(c) });
     app.get("/api/db/schema", (req, res) => this.handleSchema(req, res));
     app.post("/api/db/query", (req, res) => this.handleQuery(req, res));
     const handleBatchQueryRoute = (req: Request, res: Response): void => {
@@ -1453,6 +1458,28 @@ export class CloudAppHostService {
     }
   }
 
+  /** papr.notify on the web: who is asking, for which app, and its published metadata.json (declared kinds). */
+  private async notifyCaller(req: Request): Promise<NotifyCaller | "signed-out" | null> {
+    const runtimeAuth = this.buildRuntimeAuth(req);
+    const token = this.auth.getSessionToken(req);
+    if (!runtimeAuth) return null;
+    if (!token) return "signed-out";
+    const access = await this.resolveAccess(req);
+    if (!access?.canRead || !access.appId) return null;
+    const meta = await fetchCachedRuntimeRepoFile(runtimeAuth, "metadata.json").catch(() => null);
+    let appName = runtimeAuth.slug;
+    try { const t = (JSON.parse(meta?.content ?? "{}") as { title?: unknown }).title; if (typeof t === "string" && t.trim()) appName = t.trim(); } catch { /* keep slug */ }
+    // The app's workspace key, so the notice lands in the app's org (the one its Papr Work pulls).
+    const apiKey = (await enrichRuntimeAuthWithPaprApiKey(runtimeAuth).catch(() => null))?.paprApiKey;
+    return { token, userId: this.auth.getExternalUserId(req), appId: access.appId, appName, metadata: meta?.content ?? null,
+      namespaceId: access.namespaceId ?? runtimeAuth.namespaceId, ...(apiKey ? { apiKey } : {}) };
+  }
+
+  private async notifyPeople(c: NotifyCaller): Promise<{ userId: string; name: string; email: string }[]> {
+    const r = await listMiniAppMembers({ sessionToken: c.token, namespaceId: c.namespaceId });
+    return r.members.map((m) => ({ userId: m.userId, name: m.displayName ?? m.email ?? m.userId, email: m.email ?? "" }));
+  }
+
   private async handleMembers(req: Request, res: Response): Promise<void> {
     try {
       const requestedAppId = req.query["appId"] as string | undefined;
@@ -2331,6 +2358,7 @@ export class CloudAppHostService {
       timeoutMs?: number;
     },
   ): void {
+    const startedAt = new Date().toISOString();
     void runRuntimeJob(runtimeAuth, {
       jobId: input.jobId,
       params: input.params,
@@ -2343,6 +2371,34 @@ export class CloudAppHostService {
       .catch((err: unknown) => {
         if (err instanceof RuntimeDesktopRequiredError) {
           publishJobStatusChanged({ jobId: input.jobId, status: "failed", error: err.body.message });
+          return;
+        }
+        if (isRuntimeWaitTimeout(err)) {
+          // The run is still going on the memory server (e.g. a sandbox node is
+          // starting). Follow it by status rather than report a false failure.
+          console.warn(`[CloudAppHost] /api/jobs/run still running after wait, tracking ${input.jobId}`);
+          void trackRuntimeJobUntilDone({
+            jobId: input.jobId,
+            startedAt,
+            getStatus: async () => {
+              const job = await getRuntimeJobStatus(runtimeAuth, input.jobId);
+              return job ? { ...job, error: (job as { error?: string | null }).error } : null;
+            },
+            onDone: (job) => {
+              // Memory publishes the result itself when push is live.
+              if (this.jobEventsPush?.isActive() === true) return;
+              publishJobStatusChanged({
+                jobId: input.jobId,
+                name: job.name,
+                status: String(job.status),
+                error: job.error ?? undefined,
+                lastOutput: job.lastOutput,
+              });
+            },
+            onGiveUp: () => {
+              console.warn(`[CloudAppHost] stopped tracking ${input.jobId}: no final status`);
+            },
+          });
           return;
         }
         const message = err instanceof Error ? err.message : String(err);
@@ -3056,6 +3112,9 @@ export class CloudAppHostService {
     bypassFresh: boolean,
   ): Promise<void> {
     const publicBaseUrl = getCloudAppPublicBaseUrl(req);
+    // Workspace brand: same --brand-* tag the desktop adds. Fetched alongside the
+    // bundle so it adds no wait; a failed lookup just means no brand tag.
+    const brandTagPromise = getPublishedBrandStyleTag(runtimeAuth.namespaceId).catch(() => "");
     const [bundle, previewMeta] = await Promise.all([
       prefetchIndexHtmlRepoFiles(runtimeAuth, { bypassFresh }),
       resolveCloudAppPreviewMeta({
@@ -3125,16 +3184,21 @@ export class CloudAppHostService {
       runtimeAuth.slug,
     );
 
+    content = injectBrandStyleTag(content, await brandTagPromise);
+
     const platformScripts = [
-      `<script src="/__papr__/papr-native-dialog-shim.js"></script>`,
-      `<script src="/__papr__/papr-auth-guard.js" defer></script>`,
-      `<script src="/__papr__/papr-version-check.js" defer></script>`,
+      `<script src="${versionedSdkUrl("/__papr__/papr-native-dialog-shim.js")}"></script>`,
+      `<script src="${versionedSdkUrl("/__papr__/papr-auth-guard.js")}" defer></script>`,
+      `<script src="${versionedSdkUrl("/__papr__/papr-version-check.js")}" defer></script>`,
     ].join("\n");
     if (content.includes("</head>")) {
       content = content.replace("</head>", `${platformScripts}\n</head>`);
     } else {
       content = platformScripts + "\n" + content;
     }
+
+    // The app's own "/__papr__/…" module imports go to a URL that changes with the SDK.
+    content = injectSdkImportMap(content);
 
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
     res.setHeader("Content-Type", "text/html; charset=utf-8");

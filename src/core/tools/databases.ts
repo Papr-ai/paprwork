@@ -61,7 +61,7 @@ export const createDatabaseTool = createTool({
   description:
     "Create an independent SQLite database (registry entry + local file). " +
     "Schema: papr_db_create_migration({ dbId, name, sql }) — names, writes and applies the migration. Never write_file/bash into migrations/ (blocked; applied migrations are immutable). " +
-    "Every synced table MUST have a PRIMARY KEY (INTEGER or TEXT) — required for cloud sync and row versioning. " +
+    "Every synced table MUST have a PRIMARY KEY — required for cloud sync and row versioning. Use a natural TEXT key (e.g. 'repo#123') or a random one (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(12))))), never INTEGER/AUTOINCREMENT: every desktop counts its own ids, so synced copies hand out the same id twice. " +
     "Next: attach_database({ appId, dbId, alias }) so the mini-app can read/write via /api/db/* with sourceId. " +
     "Jobs that fill the DB: create_job({ writeDbIds: [dbId] }). " +
     "isolation: 'shared' (default) or 'per-user' (separate Turso DB per signed-in user). " +
@@ -94,8 +94,14 @@ export const createDatabaseTool = createTool({
     const { shouldDeferRegistrySqliteFileForReplica } = await import(
       "../../gateway/utils/tursoReplicaEnabled.js"
     );
+    // Cloud agent run (any channel): the run folder is thrown away, so the
+    // database must live in Papr Cloud from the start — never a temp file.
+    const cloudRun = await import(
+      "../../gateway/services/cloudAgentGateway/cloudRunNewDatabase.js"
+    );
+    const inCloudRun = cloudRun.isCloudAgentRunSandbox();
     await ensureRegistryDatabase(localPath, {
-      deferSqliteFile: shouldDeferRegistrySqliteFileForReplica(),
+      deferSqliteFile: inCloudRun || shouldDeferRegistrySqliteFileForReplica(),
     });
 
     const registry = await initializeDatabaseRegistry();
@@ -103,7 +109,11 @@ export const createDatabaseTool = createTool({
       localPath,
       label: args.name,
       isolation: args.isolation ?? "shared",
+      ...(inCloudRun ? { syncMode: "cloud-direct" as const } : {}),
     });
+    if (inCloudRun) {
+      await cloudRun.connectNewCloudRunDatabase(record);
+    }
 
     return {
       success: true,
@@ -171,6 +181,13 @@ export const attachDatabaseTool = createTool({
       dbPath: record.localPath,
       tables: [],
     });
+
+    // Attaching makes this app the schema owner: its migration files now ship
+    // with the app. In a cloud run nothing else queues that publish.
+    const { publishSchemaOwnerAfterMigration } = await import(
+      "../../gateway/services/cloudAgentGateway/cloudRunNewDatabase.js"
+    );
+    await publishSchemaOwnerAfterMigration(registry.getById(args.dbId));
 
     return {
       success: true,

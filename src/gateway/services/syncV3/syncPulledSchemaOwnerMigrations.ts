@@ -120,6 +120,20 @@ async function resolveSchemaOwnerSlugMap(
   return schemaOwnerSlugMapForApp(appId);
 }
 
+/**
+ * The local folder for a repo database slug: the same name, or the name with a
+ * short id suffix (`{slug}-{8 hex}`) when a same-named database already existed
+ * on this machine at install. Never another database: a migration belongs to
+ * the database named in its path, or to none.
+ */
+export function registrySlugForRepoSlug(owned: Map<string, string>, slug: string): string {
+  if (owned.has(slug)) return slug;
+  const suffixed = [...owned.keys()].filter(
+    (k) => k.startsWith(`${slug}-`) && /^[0-9a-f]{8}$/.test(k.slice(slug.length + 1)),
+  );
+  return suffixed.length === 1 ? suffixed[0]! : slug;
+}
+
 export interface PersistPulledSchemaMigrationInput {
   appId: string;
   repoPath: string;
@@ -154,6 +168,8 @@ export interface MirrorSchemaMigrationToRegistryInput {
   lastSyncedOid?: string | null;
   dryRun?: boolean;
   overwrite?: boolean;
+  /** Folders this call may write (default: databases the app schema-owns). */
+  slugMap?: Map<string, string>;
 }
 
 /** Copy one migration SQL file into the registry folder (shared pull + install + write redirect). */
@@ -165,16 +181,26 @@ export async function mirrorSchemaMigrationToRegistry(
     return { kind: "not_migration" };
   }
 
-  const owned = await resolveSchemaOwnerSlugMap(input.appId, input.paprRoot);
-  const registrySlug =
-    owned.has(parsed.slug) || owned.size !== 1
-      ? parsed.slug
-      : ([...owned.keys()][0] ?? parsed.slug);
+  const owned = input.slugMap ?? (await resolveSchemaOwnerSlugMap(input.appId, input.paprRoot));
+  const registrySlug = registrySlugForRepoSlug(owned, parsed.slug);
+  const paprRoot = input.paprRoot ?? getPaprRoot();
   if (!owned.has(registrySlug)) {
+    // Another app on this machine owns the database (a second copy of the
+    // same app). If its migration is already there, byte for byte, there's
+    // nothing to write: report unchanged so a pull doesn't count it as failed
+    // and hold the copy's base commit back (audit D).
+    try {
+      const existing = await fs.readFile(
+        registryMigrationFilePath(paprRoot, parsed.slug, parsed.fileName),
+        "utf8",
+      );
+      if (fileContentHash(existing) === fileContentHash(input.content)) return { kind: "unchanged" };
+    } catch {
+      /* not there: fall through */
+    }
     return { kind: "skipped", reason: "not schema owner for slug" };
   }
 
-  const paprRoot = input.paprRoot ?? getPaprRoot();
   const registryFullPath = registryMigrationFilePath(
     paprRoot,
     registrySlug,
@@ -211,7 +237,14 @@ export async function mirrorSchemaMigrationToRegistry(
       return { kind: "conflict" };
     }
     if (existsSync(registryFullPath)) {
-      return { kind: "skipped", reason: "already on disk" };
+      // Same name, different SQL: someone edited a migration after it shipped.
+      // Keep the file that ran here and say so, instead of diverging quietly
+      // (audit I). The fix is a new migration, never an edit.
+      console.warn(
+        `[Migrations] ${parsed.fileName} changed upstream after it was written here; ` +
+          "kept the local version. Applied migrations are never edited; add a new one.",
+      );
+      return { kind: "skipped", reason: "edited upstream after it shipped (kept local)" };
     }
   }
 
@@ -274,7 +307,19 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
   appId: string;
   paprRoot?: string;
   appsRoot?: string;
-}): Promise<{ copied: string[]; skipped: string[] }> {
+  /**
+   * Also every database the app links, not only the ones it schema-owns
+   * (Propose: one migrations folder per database, so a copy that doesn't own
+   * the schema is checked and tested like the owner — audit E).
+   */
+  includeLinked?: boolean;
+  /**
+   * Propose: a draft migration mirrored here earlier and since deleted from the
+   * app folder is moved aside (never ran on the real database), so it isn't
+   * proposed again (#1105).
+   */
+  pruneDeleted?: boolean;
+}): Promise<{ copied: string[]; skipped: string[]; removed?: string[] }> {
   const paprRoot = input.paprRoot ?? getPaprRoot();
   const appDir =
     input.appsRoot !== undefined
@@ -283,6 +328,7 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
   const databasesDir = path.join(appDir, "databases");
   const copied: string[] = [];
   const skipped: string[] = [];
+  const removed: string[] = [];
 
   if (!existsSync(databasesDir)) {
     return { copied, skipped };
@@ -301,14 +347,23 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
     }
     const slug = slugEntry.name;
     const owned = await resolveSchemaOwnerSlugMap(input.appId, input.paprRoot);
-    const registrySlug =
-      owned.has(slug) || owned.size !== 1
-        ? slug
-        : ([...owned.keys()][0] ?? slug);
+    if (input.includeLinked) {
+      for (const [k, v] of await linkedSlugMapForApp(paprRoot, appDir)) if (!owned.has(k)) owned.set(k, v);
+    }
+    const registrySlug = registrySlugForRepoSlug(owned, slug);
     const migrationsDir = path.join(databasesDir, slug, "migrations");
     const sqlFiles = await listSqlFilesInDir(migrationsDir);
+    const dbPath = owned.get(registrySlug);
+    const registryDir = path.join(paprRoot, "data", "databases", registrySlug, "migrations");
+    const mirroredNow: string[] = [];
     for (const fileName of sqlFiles) {
       const repoPath = `databases/${registrySlug}/migrations/${fileName}`;
+      // A declined proposal's migration is moved to _quarantine in the real
+      // folder. The app-folder copy must not bring it back (audit C).
+      if (isQuarantined(paprRoot, owned.get(registrySlug), fileName)) {
+        skipped.push(`${repoPath} (declined; in _quarantine)`);
+        continue;
+      }
       let content: string;
       try {
         content = await fs.readFile(path.join(migrationsDir, fileName), "utf8");
@@ -321,11 +376,14 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
         repoPath,
         content,
         paprRoot,
+        slugMap: owned,
       });
       if (outcome.kind === "written") {
         copied.push(outcome.registryRelativePath);
+        mirroredNow.push(fileName);
       } else if (outcome.kind === "unchanged") {
         skipped.push(repoPath);
+        mirroredNow.push(fileName);
       } else if (outcome.kind === "skipped") {
         skipped.push(`${repoPath} (${outcome.reason})`);
       } else if (outcome.kind === "conflict") {
@@ -334,9 +392,124 @@ export async function hydrateAppFolderSchemaMigrationsToRegistry(input: {
         skipped.push(repoPath);
       }
     }
+    if (dbPath && existsSync(registryDir)) {
+      removed.push(
+        ...(await trackAppFolderMirror(registryDir, dbPath, sqlFiles, mirroredNow, input.pruneDeleted === true)),
+      );
+    }
   }
 
-  return { copied, skipped };
+  return { copied, skipped, ...(input.pruneDeleted ? { removed } : {}) };
+}
+
+/** Names this app folder mirrored into the registry folder (dotfile: never staged or applied). */
+export const APP_FOLDER_MIRROR_MANIFEST = ".app-folder-mirrored.json";
+
+async function readMirrorManifest(registryDir: string): Promise<string[]> {
+  try {
+    const raw = JSON.parse(await fs.readFile(path.join(registryDir, APP_FOLDER_MIRROR_MANIFEST), "utf8"));
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Remember which registry migrations came from the app folder. With `prune`,
+ * one that is gone from the app folder and never ran on the real database
+ * (a deleted draft) moves to _quarantine/{name}.deleted. Applied ones stay:
+ * they are history. If the ledger can't be read, nothing is moved.
+ */
+export async function trackAppFolderMirror(
+  registryDir: string,
+  dbPath: string,
+  appFolderFiles: string[],
+  mirroredNow: string[],
+  prune: boolean,
+  readApplied: (dbPath: string) => Promise<Set<string> | null> = readRealLedgerIds,
+): Promise<string[]> {
+  const before = await readMirrorManifest(registryDir);
+  const inAppFolder = new Set(appFolderFiles);
+  const keep = new Set(mirroredNow);
+  const removed: string[] = [];
+  const gone = before.filter((f) => !inAppFolder.has(f) && existsSync(path.join(registryDir, f)));
+  if (prune && gone.length > 0) {
+    const applied = await readApplied(dbPath).catch(() => null);
+    for (const f of gone) {
+      if (!applied || applied.has(f.replace(/\.sql$/, ""))) {
+        keep.add(f);
+        continue;
+      }
+      const q = path.join(registryDir, "_quarantine");
+      await fs.mkdir(q, { recursive: true });
+      await fs.rename(path.join(registryDir, f), path.join(q, `${f}.deleted`));
+      removed.push(f);
+    }
+  } else {
+    for (const f of gone) keep.add(f);
+  }
+  const next = [...keep].sort();
+  if (next.join("\n") !== [...before].sort().join("\n")) {
+    await fs.writeFile(path.join(registryDir, APP_FOLDER_MIRROR_MANIFEST), `${JSON.stringify(next)}\n`);
+  }
+  return removed;
+}
+
+/** The real database's ledger (not test copies or held proposals). */
+async function readRealLedgerIds(dbPath: string): Promise<Set<string> | null> {
+  const { queryRegistryDatabase } = await import("../jobs/registryDbSchemaReader.js");
+  const ledger = await queryRegistryDatabase({ dbPath }, "SELECT id FROM schema_migrations");
+  if (!ledger) return null;
+  return new Set(ledger.rows.map((r) => String(r.id ?? "").replace(/\.sql$/, "")));
+}
+
+function isQuarantined(paprRoot: string, dbPath: string | undefined, fileName: string): boolean {
+  const slug = dbPath ? registrySlugFromLocalPath(dbPath) : null;
+  if (!slug) return false;
+  const q = path.join(paprRoot, "data", "databases", slug, "migrations", "_quarantine");
+  return existsSync(path.join(q, fileName)) || existsSync(path.join(q, `${fileName}.rejected`));
+}
+
+/**
+ * Is a repo path a migration for a database this copy doesn't link? The
+ * publisher's repo can carry databases the copy never got (a test database, one
+ * linked later and unlinked). Those files have nowhere to go here: Get updates
+ * skips them instead of counting them as failed writes, which would hold the
+ * copy's base commit back forever.
+ */
+export async function isUnlinkedDatabaseMigrationPath(
+  appId: string,
+  repoPath: string,
+  paprRoot: string = getPaprRoot(),
+): Promise<boolean> {
+  const m = /^databases\/([^/]+)\/migrations\//.exec(repoPath);
+  if (!m) return false;
+  const appDir = path.join(getPaprAppsRoot(), appId);
+  const linked = await linkedSlugMapForApp(paprRoot, appDir);
+  for (const [k, v] of await resolveSchemaOwnerSlugMap(appId)) if (!linked.has(k)) linked.set(k, v);
+  if (linked.size === 0) return false; // can't tell: keep the old behaviour
+  return !linked.has(registrySlugForRepoSlug(linked, m[1]!));
+}
+
+/** Slugs of every registry database an app links (data-sources.json), slug → db path. */
+async function linkedSlugMapForApp(paprRoot: string, appDir: string): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  let ids: string[] = [];
+  let registry: DatabasesRegistryFile;
+  try {
+    const raw = await fs.readFile(path.join(appDir, "data-sources.json"), "utf8");
+    ids = raw.match(/db-[0-9a-f]{8}(?![0-9a-f])/g) ?? [];
+    registry = JSON.parse(await fs.readFile(path.join(paprRoot, "data", "databases.json"), "utf8")) as DatabasesRegistryFile;
+  } catch {
+    return map;
+  }
+  for (const id of new Set(ids)) {
+    const record = registry.databases?.[id];
+    if (!record || record.status !== "active") continue;
+    const slug = registrySlugFromLocalPath(record.localPath ?? "");
+    if (slug) map.set(slug, record.localPath);
+  }
+  return map;
 }
 
 /** Apply pending registry migrations for every DB this app schema-owns. */

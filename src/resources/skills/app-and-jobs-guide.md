@@ -155,7 +155,7 @@ When a backend handler must **read or write** linked SQLite/Turso databases:
 1. **Ensure sources are linked** — `create_database` → `attach_database({ alias })`
 2. **Name the DB** — `"sourceId": "billing"` on the action in `manifest.json`, or `params: { sourceId: "billing" }` from the frontend
 3. Gateway injects **every** linked source as `PAPR_DB_{KEY}*` plus `APP_DB` for the active source
-4. **Python:** `from papr_db import connect, execute` — `connect("billing")` or `connect()`; never `sqlite3.connect(APP_DB)` (cloud uses Turso). Insert id: `INSERT … RETURNING`, or `con.lastrowid` after INSERT.
+4. **Python:** `from papr_db import connect, query, write` — `connect("billing")` or `connect()`; reads `query(con, sql, params).rows` (plain dicts), writes `write(con, sql, params)` (`.changes`, `.last_insert_rowid`). No sqlite3-style `.execute().fetchall()`, no `RETURNING`, never `sqlite3.connect(APP_DB)`.
 5. **Node/TS:** No cross-env DB helper — use Python backend handlers for SQL, or `/api/db/*` from the frontend.
 
 **❌ NEVER:** parse `data-sources.json` manually, grep keychain for DB paths, or read API keys from SQLite.
@@ -366,11 +366,8 @@ await window.paprAPI.invoke('shell.openExternal', 'https://github.com/user/repo'
 // Copy to clipboard
 await window.paprAPI.invoke('clipboard.writeText', 'text to copy');
 
-// Show desktop notification
-await window.paprAPI.invoke('notification.show', {
-  title: 'Task Complete',
-  body: 'Data export finished!'
-});
+// Notifications: use papr.notify (kinds declared in metadata.json; works published too).
+// See papr-api-reference → Notifications. notification.show below is legacy.
 
 // Show file in Finder/Explorer
 await window.paprAPI.invoke('shell.showItemInFolder', '/path/to/file.csv');
@@ -391,7 +388,7 @@ await window.paprAPI.invoke('chat.open', {
 - `dialog.showSaveDialog(options)` - Save file picker
 - `dialog.showOpenDialog(options)` - Open file picker
 - `clipboard.writeText(text)` / `clipboard.readText()` - Clipboard access
-- `notification.show(options)` - Desktop notifications
+- `notification.show(options)` - Legacy desktop notification. New apps: `papr.notify` + `<papr-notifications>` (see papr-api-reference)
 - `shell.showItemInFolder(path)` - Reveal file in file manager
 - `shell.trashItem(path)` - Move file to trash
 - `dialog.showMessageBox(options)` - Show alert/confirm dialog
@@ -600,17 +597,22 @@ create_job({
 
 **Python script that calls the agent job:**
 
+> **Desktop only.** `/api/jobs/run` needs Papr Work open; cloud runs answer 501. For a model call inside a script use `papr_llm` (works in the cloud). For job → job, prefer `dependsOn` + `autoTrigger`.
+
 ```python
 # Python job that calls an agent job for LLM work
-import requests
 import json
+import os
+import requests
+
+GATEWAY = os.environ["PAPR_GATEWAY_URL"]  # set for every job run — never hard-code localhost
 
 # 1. Fetch and process data
 posts = fetch_reddit_posts()
 
 # 2. Call agent job to review each post (LLM call with OAuth/API key routing)
 for post in posts:
-    response = requests.post('http://localhost:18789/api/jobs/run', json={
+    response = requests.post(f'{GATEWAY}/api/jobs/run', json={
         'jobId': 'review-post-agent',  # The agent job we created
         'wait': True,  # Block until completion
         'params': {

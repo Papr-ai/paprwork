@@ -11,7 +11,10 @@
 /* --- Design Tokens --- */
 :root {
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
+  /* Workspace brand: the gateway injects --brand-* from Settings › Brand
+     (brand.json). Papr defaults apply when no brand is set. */
+  --font-sans: var(--brand-font-body, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif);
+  --font-heading: var(--brand-font-heading, var(--font-sans));
   --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 15px;
@@ -30,10 +33,11 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  /* Radii */
-  --r-sm: 10px;
-  --r-md: 14px;
-  --r-lg: 18px;
+  /* Radii (style preset: Settings › Brand › Style can make these sharper) */
+  --r-sm: var(--brand-radius-sm, 10px);
+  --r-md: var(--brand-radius-md, 14px);
+  --r-lg: var(--brand-radius-lg, 18px);
+  --blur: var(--brand-blur, 14px);
   --r-full: 999px;
 
   /* Timing */
@@ -42,24 +46,25 @@
   --ease: cubic-bezier(.2, .8, .2, 1);
 
   /* Brand */
-  --accent: #0161E0;
-  --accent-2: #4f46e5;
+  --accent: var(--brand-primary, #0161E0);
+  --accent-2: var(--brand-accent, #4f46e5);
+  --accent-3: var(--brand-highlight, var(--accent-2));
   --success: #10b981;
   --warning: #f59e0b;
   --error: #ef4444;
   --info: #3b82f6;
 
   /* Light theme */
-  --bg: #ffffff;
+  --bg: var(--brand-background, #ffffff);
   --bg-2: #fafbfc;
-  --text: #14161a;
+  --text: var(--brand-text, #14161a);
   --muted: #667085;
   --border: rgba(15, 23, 42, 0.10);
-  --glass: rgba(255, 255, 255, 0.65);
-  --glass-2: rgba(255, 255, 255, 0.45);
+  --glass: rgba(255, 255, 255, var(--brand-surface-alpha, 0.65));
+  --glass-2: rgba(255, 255, 255, var(--brand-surface-alpha, 0.45));
   --glass-border: rgba(15, 23, 42, 0.12);
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --shadow-2: 0 10px 30px rgba(0, 0, 0, 0.10);
+  --shadow-1: var(--brand-shadow, 0 1px 2px rgba(0, 0, 0, 0.06));
+  --shadow-2: var(--brand-shadow, 0 10px 30px rgba(0, 0, 0, 0.10));
 }
 
 @media (prefers-color-scheme: dark) {
@@ -69,11 +74,11 @@
     --text: rgba(255, 255, 255, 0.92);
     --muted: rgba(255, 255, 255, 0.55);
     --border: rgba(255, 255, 255, 0.10);
-    --glass: rgba(14, 18, 28, 0.55);
-    --glass-2: rgba(14, 18, 28, 0.35);
+    --glass: rgba(14, 18, 28, var(--brand-surface-alpha, 0.55));
+    --glass-2: rgba(14, 18, 28, var(--brand-surface-alpha, 0.35));
     --glass-border: rgba(255, 255, 255, 0.12);
-    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.40);
-    --shadow-2: 0 18px 50px rgba(0, 0, 0, 0.55);
+    --shadow-1: var(--brand-shadow, 0 1px 2px rgba(0, 0, 0, 0.40));
+    --shadow-2: var(--brand-shadow, 0 18px 50px rgba(0, 0, 0, 0.55));
   }
 }
 
@@ -102,9 +107,10 @@ body {
 
 /* --- Typography --- */
 h1, h2, h3, h4 {
-  font-weight: 700;
+  font-family: var(--font-heading);
+  font-weight: var(--brand-heading-weight, 700);
   line-height: 1.2;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--brand-heading-tracking, -0.01em);
 }
 
 h1 { font-size: var(--text-3xl); margin-bottom: var(--space-6); }
@@ -123,8 +129,8 @@ p { margin-bottom: var(--space-4); color: var(--text); }
   background: var(--glass);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-1);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
   border-radius: var(--r-md);
 }
 
@@ -132,8 +138,8 @@ p { margin-bottom: var(--space-4); color: var(--text); }
   background: var(--glass);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-1);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
   border-radius: var(--r-lg);
   padding: var(--space-6);
   transition: box-shadow var(--dur-2) var(--ease),
