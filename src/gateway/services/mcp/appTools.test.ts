@@ -126,7 +126,7 @@ describe("catalog", () => {
     expect(m!.views.ok.title).toHaveLength(80);
   });
 
-  it("keeps apps with cards, newest first, and survives one broken app", async () => {
+  it("lists every app newest first (cards or not) and survives one broken app", async () => {
     const deps = {
       listAccessibleApps: async () => [
         { appId: "1", namespaceId: "n", slug: "old", updatedAt: "2025-01-01" },
@@ -141,7 +141,8 @@ describe("catalog", () => {
       },
     };
     const apps = await loadClaudeCatalog(caller, deps);
-    expect(apps.map((a) => a.slug)).toEqual(["new", "old"]);
+    expect(apps.map((a) => a.slug)).toEqual(["new", "broken", "plain", "old"]);
+    expect(apps.filter((a) => Object.keys(a.cards.views).length).map((a) => a.slug)).toEqual(["new", "old"]);
     const capped = await loadClaudeCatalog({ ...caller, userId: "u2" }, deps, { maxApps: 1 });
     expect(capped.map((a) => a.slug)).toEqual(["new"]);
   });
