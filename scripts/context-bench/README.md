@@ -36,6 +36,27 @@ Retrieval-Loss = −log10(Hit@K) + 0.5 · p95_ms / 100 + 0.01 · tokens / 1,000
 memory search pass in seconds without running the bench. It also runs on every push to `master` and `development`; and weekly, because the memory server
 and Jev change without a paprwork PR.
 
+**Shipped path.** `src/core/tools/contextSearch/` is the arm Context Bench picked, in the product: BM25 (SQLite FTS5,
+same tokens) + on-device papr-embed 0.6B (int8 vectors), reciprocal-rank fusion, Jev rerank of the top 20, whole
+message / doc section back. It indexes chats.db (user + assistant text only) and `documents/` on the device, and
+answers `search_agent_memory` (as `onDeviceContext`, next to the cloud results) and greps of `documents/` and the
+chat export. `shipped.mts` runs that code over this dataset (not a re-implementation):
+
+```sh
+npx tsx scripts/context-bench/shipped.mts ctx/data                 # BM25 + dense
+PAPR_API_KEY=... npx tsx scripts/context-bench/shipped.mts ctx/data --jev
+```
+
+| Arm (whole message) | K=3 | K=5 | K=10 |
+|---|---|---|---|
+| run.py `bm25+dense+jev ane-0.6b` (Nov 19) | 80 | 83 | 86 |
+| shipped `searchContext` + live Jev (Nov 29) | **80** | **83** | **88** |
+| shipped, no Jev | 65 | 76 | 83 |
+| production memory search (chunk) | | 39 | |
+
+chat_full ("bring back that message"): 11 of 12 at K=5 in both. Per-arm parity with run.py: BM25 alone 79 vs 76 at
+K=5 (FTS5 BM25 is slightly better than rank_bm25), dense alone 57 vs 57, int8 vectors 57 vs 57 for float32.
+
 **Run it locally.**
 
 ```sh

@@ -1,0 +1,90 @@
+[
+ {
+  "method": "shipped searchContext (bm25+dense+jev, whole message)",
+  "K": 3,
+  "n": 94,
+  "hits": 80,
+  "tokens": 2473,
+  "p50_ms": 191,
+  "p95_ms": 286,
+  "by_cat": {
+   "chat_short": "34/40",
+   "chat_long": "13/15",
+   "chat_full": "10/12",
+   "other_chat_short": "12/12",
+   "other_chat_long": "3/3",
+   "document": "8/12"
+  },
+  "misses": [
+   "q010",
+   "q011",
+   "q013",
+   "q017",
+   "q029",
+   "q036",
+   "q045",
+   "q051",
+   "q066",
+   "q067",
+   "q090",
+   "q091",
+   "q092",
+   "q093"
+  ]
+ },
+ {
+  "method": "shipped searchContext (bm25+dense+jev, whole message)",
+  "K": 5,
+  "n": 94,
+  "hits": 83,
+  "tokens": 4081,
+  "p50_ms": 191,
+  "p95_ms": 286,
+  "by_cat": {
+   "chat_short": "35/40",
+   "chat_long": "13/15",
+   "chat_full": "11/12",
+   "other_chat_short": "12/12",
+   "other_chat_long": "3/3",
+   "document": "9/12"
+  },
+  "misses": [
+   "q010",
+   "q013",
+   "q017",
+   "q029",
+   "q036",
+   "q045",
+   "q051",
+   "q067",
+   "q090",
+   "q091",
+   "q093"
+  ]
+ },
+ {
+  "method": "shipped searchContext (bm25+dense+jev, whole message)",
+  "K": 10,
+  "n": 94,
+  "hits": 88,
+  "tokens": 7702,
+  "p50_ms": 191,
+  "p95_ms": 286,
+  "by_cat": {
+   "chat_short": "37/40",
+   "chat_long": "14/15",
+   "chat_full": "11/12",
+   "other_chat_short": "12/12",
+   "other_chat_long": "3/3",
+   "document": "11/12"
+  },
+  "misses": [
+   "q013",
+   "q017",
+   "q036",
+   "q045",
+   "q067",
+   "q091"
+  ]
+ }
+]

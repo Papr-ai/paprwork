@@ -8,7 +8,7 @@
  */
 import { EMBED_NICE, loadEmbedder, lowerPriority, type Embedder } from "./embedder.js";
 
-type Req = { id: number; op: "query" | "docs" | "count" | "close"; text?: string; texts?: string[] };
+type Req = { id: number; op: "query" | "docs" | "count" | "close"; text?: string; texts?: string[]; instruction?: string };
 
 const send = (m: unknown) => process.send?.(m);
 let emb: Embedder | null = null;
@@ -41,7 +41,7 @@ process.on("disconnect", () => process.exit(0));
       // Test hook: simulate onnxruntime's native abort (SIGTRAP) on a marked document.
       if (process.env.PAPR_EMBED_TEST_CRASH_ON && (r.texts ?? []).some((t) => t.includes(process.env.PAPR_EMBED_TEST_CRASH_ON!)))
         process.kill(process.pid, "SIGTRAP");
-      const vecs = r.op === "query" ? [await emb!.embedQuery(r.text ?? "")] : await emb!.embedDocuments(r.texts ?? []);
+      const vecs = r.op === "query" ? [await emb!.embedQuery(r.text ?? "", r.instruction)] : await emb!.embedDocuments(r.texts ?? []);
       send({ id: r.id, ok: true, vecs });
     } catch (e) {
       send({ id: r.id, ok: false, error: (e as Error)?.message ?? String(e) });

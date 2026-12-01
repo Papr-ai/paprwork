@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { TursoReplicaSyncWorkerClient } from "./TursoReplicaSyncWorkerClient.js";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  getTursoReplicaSyncWorkerClient,
+  setTursoReplicaSyncWorkerCommandForTests,
+  shutdownTursoReplicaSyncWorker,
+  TursoReplicaSyncWorkerClient,
+} from "./TursoReplicaSyncWorkerClient.js";
 
 /**
  * Stand-in for a worker wedged in a native `SyncEngine.close`: it boots, then ignores
@@ -56,4 +61,31 @@ describe("TursoReplicaSyncWorkerClient shutdown", () => {
     await c.shutdown();
     expect(isAlive(second)).toBe(false);
   }, 20_000);
+});
+
+describe("shutdownTursoReplicaSyncWorker (re-seed while other databases are busy)", () => {
+  afterEach(async () => {
+    await shutdownTursoReplicaSyncWorker();
+    setTursoReplicaSyncWorkerCommandForTests(null);
+  });
+
+  it("a request that arrives while the old worker is exiting does not leave an orphan worker", async () => {
+    setTursoReplicaSyncWorkerCommandForTests(() => ({ command: process.execPath, args: ["-e", WEDGED_WORKER] }));
+    // A caller holding the client from before the re-seed (as TursoReplicaService does).
+    const held = getTursoReplicaSyncWorkerClient();
+    const oldPid = await held.stats(spec);
+
+    // Re-seed shuts the worker down; the wedged worker ignores SIGTERM, so this waits the grace.
+    const shutdown = shutdownTursoReplicaSyncWorker();
+    // Another database's request lands mid-shutdown through the old reference.
+    const otherPid = await held.stats({ ...spec, localPath: "/tmp/y/data.db" });
+    await shutdown;
+
+    expect(isAlive(oldPid)).toBe(false);
+    // It ran on the one live worker that the app still tracks, not on a stray second one.
+    const current = getTursoReplicaSyncWorkerClient();
+    expect(await current.stats(spec)).toBe(otherPid);
+    await shutdownTursoReplicaSyncWorker();
+    expect(isAlive(otherPid)).toBe(false);
+  }, 30_000);
 });
