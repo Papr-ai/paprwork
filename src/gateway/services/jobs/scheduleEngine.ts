@@ -211,6 +211,13 @@ export function msUntilSoonestNextRun(
     id: string;
     executionCapability?: JobExecutionCapability;
   }) => boolean,
+  /**
+   * Earliest time (epoch ms) the scheduler may next try this job, when that is
+   * later than its nextRunAt — e.g. it is backing off after a refused lease.
+   * Without this a job that was due but deliberately not run counts as "due
+   * now" forever and pins the wake timer at its minimum.
+   */
+  earliestAttemptAt?: (job: { id: string }) => number | undefined,
 ): number | null {
   let minFuture: number | null = null;
   for (const job of jobs) {
@@ -236,7 +243,8 @@ export function msUntilSoonestNextRun(
     if (Number.isNaN(t)) {
       continue;
     }
-    const delta = t - nowMs;
+    const earliest = earliestAttemptAt?.(job);
+    const delta = (earliest !== undefined && earliest > t ? earliest : t) - nowMs;
     if (delta <= 0) {
       return 0;
     }

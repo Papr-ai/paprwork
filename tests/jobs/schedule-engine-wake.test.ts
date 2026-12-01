@@ -44,3 +44,41 @@ describe("msUntilSoonestNextRun cloud deferral", () => {
     expect(ms).toBe(0);
   });
 });
+
+describe("msUntilSoonestNextRun lease backoff", () => {
+  test("a due job that is backing off does not pin the wake timer at zero", () => {
+    const now = Date.now();
+    const ms = msUntilSoonestNextRun(
+      [
+        {
+          id: "due-but-waiting",
+          schedule: { enabled: true, intervalMs: 60_000 },
+          scheduleState: { nextRunAt: new Date(now - 60_000).toISOString() },
+        },
+      ],
+      now,
+      new Set(),
+      undefined,
+      () => now + 30_000,
+    );
+    expect(ms).toBe(30_000);
+  });
+
+  test("backoff earlier than nextRunAt changes nothing", () => {
+    const now = Date.now();
+    const ms = msUntilSoonestNextRun(
+      [
+        {
+          id: "future",
+          schedule: { enabled: true, intervalMs: 60_000 },
+          scheduleState: { nextRunAt: new Date(now + 120_000).toISOString() },
+        },
+      ],
+      now,
+      new Set(),
+      undefined,
+      () => now + 10_000,
+    );
+    expect(ms).toBe(120_000);
+  });
+});
