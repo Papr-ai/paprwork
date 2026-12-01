@@ -56,6 +56,19 @@ const MAC_NATIVE_PACKAGES = {
   },
 };
 
+/**
+ * Wrong-arch binaries that live INSIDE a package that has no per-arch variant, so removePackage() can't drop them.
+ * onnxruntime-node ships every platform's .node in one package and has no darwin/x64 build at all. The Intel app
+ * uses cloud code search (deviceHealth.staticTier), so it never loads the arm64 binary; leaving it in fails
+ * verify-packaged-native-arch ("Incompatible .node (arm64 in x64 app)").
+ * Paths are relative to node_modules.
+ * @type {Record<MacArch, string[]>}
+ */
+const MAC_STRIP_PATHS = {
+  arm64: [],
+  x64: ["onnxruntime-node/bin/napi-v6/darwin/arm64"],
+};
+
 /** Electron native modules that must be rebuilt per target arch. */
 const ELECTRON_REBUILD_MODULES = ["better-sqlite3", "keytar", "sqlite3"];
 
@@ -88,6 +101,25 @@ function removePackage(name) {
     rmSync(dir, { recursive: true, force: true });
     log(`removed ${name}`);
   }
+}
+
+/**
+ * Delete wrong-arch binaries nested inside multi-platform packages (see MAC_STRIP_PATHS).
+ * @param {MacArch} arch
+ * @param {string} [nodeModules]
+ * @returns {string[]} the relative paths that were removed
+ */
+function stripWrongArchPaths(arch, nodeModules = NODE_MODULES) {
+  const removed = [];
+  for (const rel of MAC_STRIP_PATHS[arch] ?? []) {
+    const target = join(nodeModules, rel);
+    if (existsSync(target)) {
+      rmSync(target, { recursive: true, force: true });
+      removed.push(rel);
+      log(`removed ${rel}`);
+    }
+  }
+  return removed;
 }
 
 /**
@@ -129,10 +161,13 @@ function prepareMacNativeDeps(arch) {
     { cwd: ROOT, stdio: "inherit" },
   );
 
+  // Last, after install + rebuild, so nothing can put the wrong-arch binary back.
+  stripWrongArchPaths(arch);
+
   log(`done — node_modules ready for darwin-${arch} packaging`);
 }
 
-export { MAC_NATIVE_PACKAGES, ALL_MAC_NATIVE_PACKAGES, scopedPackageName };
+export { MAC_NATIVE_PACKAGES, MAC_STRIP_PATHS, ALL_MAC_NATIVE_PACKAGES, scopedPackageName, stripWrongArchPaths };
 
 // Only run when executed directly (tests import the package lists).
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
