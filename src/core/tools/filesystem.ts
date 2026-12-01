@@ -513,7 +513,10 @@ export type SearchFilesInput = z.infer<typeof SearchFilesSchema>;
 
 export type { SearchMatch };
 
-export interface SearchFilesOutput extends FileSearchResult {}
+export interface SearchFilesOutput extends FileSearchResult {
+  /** On-device papr-embed hits for the same query (indexed apps, jobs, docs, opted-in repos). Absent when none. */
+  semanticHits?: import("./codeEmbed/searchHits.js").SemanticHits;
+}
 
 function fileSearchResultToToolData(result: FileSearchResult): SearchFilesOutput {
   return result;
@@ -528,6 +531,10 @@ async function executeGuardedSearch(
 ): Promise<ToolResult<SearchFilesOutput>> {
   try {
     const appId = input.appId?.trim() || getActiveAppIdForTools();
+    // Semantic hits run alongside the text search (bounded, never fails the tool).
+    const semantic = import("./codeEmbed/searchHits.js")
+      .then((m) => m.semanticHitsForSearch(searchPath, input.query))
+      .catch(() => null);
     const outcome = await runGuardedFileSearch({
       searchPath,
       query: input.query,
@@ -545,10 +552,10 @@ async function executeGuardedSearch(
       };
     }
 
-    return {
-      success: true,
-      data: fileSearchResultToToolData(outcome),
-    };
+    const data: SearchFilesOutput = fileSearchResultToToolData(outcome);
+    const sem = await semantic;
+    if (sem) data.semanticHits = sem;
+    return { success: true, data };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return {

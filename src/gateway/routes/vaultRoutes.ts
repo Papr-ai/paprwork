@@ -10,7 +10,38 @@ type VaultLookup = () => Pick<
   "getState" | "pushAllKeys" | "pullSharedKeys" | "syncKeyVaultChange"
 > | null;
 
-export function registerVaultRoutes(app: Express, getVault: VaultLookup): void {
+type AskShare = (input: { ownerUserId: string; keyName: string }) => Promise<unknown>;
+
+/** Default "ask to share": a notified Papr ask to the key's owner (the user pressed the button). */
+async function sendShareAsk(input: { ownerUserId: string; keyName: string }): Promise<unknown> {
+  const { sendMention } = await import("../services/collab/mentions.js");
+  return sendMention({
+    toUserIds: [input.ownerUserId],
+    text:
+      `Could you share ${input.keyName} with me? It's in your Key Vault (Connections → API keys). ` +
+      `Open it and add me under "Who can use it".`,
+    action: { title: `Share ${input.keyName} with me` },
+    notify: true,
+  });
+}
+
+export function registerVaultRoutes(app: Express, getVault: VaultLookup, askShare: AskShare = sendShareAsk): void {
+  app.post("/api/vault/ask-share", async (req, res) => {
+    const body = (req.body ?? {}) as { ownerUserId?: unknown; keyName?: unknown };
+    const ownerUserId = typeof body.ownerUserId === "string" ? body.ownerUserId.trim() : "";
+    const keyName = typeof body.keyName === "string" ? body.keyName.trim().toUpperCase() : "";
+    if (!ownerUserId || !/^[A-Z0-9_]{1,128}$/.test(keyName)) {
+      res.status(400).json({ error: "ownerUserId and a key name are required" });
+      return;
+    }
+    try {
+      await askShare({ ownerUserId, keyName });
+      res.json({ success: true });
+    } catch (err) {
+      res.status(502).json({ error: (err as Error).message });
+    }
+  });
+
   app.get("/api/vault/status", (_req, res) => {
     const vault = getVault();
     if (!vault) {

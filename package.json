@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "postinstall": "npx @electron/rebuild && node scripts/patch-electron-dev-plist.mjs",
-    "dev": "npm run kill:gateway && npm run build:gateway && concurrently \"npm run ui:dev\" \"npm run electron:dev\"",
+    "dev": "npm run kill:gateway && npm run build:gateway && node scripts/build-coreml-helper.mjs && concurrently \"npm run ui:dev\" \"npm run electron:dev\"",
     "dev:commercial": "npm run build:gateway && concurrently \"cross-env VITE_REQUIRE_PAPR_AUTH=true npm run ui:dev\" \"npm run electron:dev\"",
     "build": "npm run build:gateway && npm run build:electron && npm run build:ui",
     "build:gateway": "shx rm -rf dist/resources && shx rm -f dist/.tsbuildinfo-mini-app-sdk-node && shx mkdir -p dist && shx cp -r src/resources dist/ && node --import tsx scripts/generate-papr-api-catalog.mjs && tsc -p tsconfig.gateway.json && tsc -p tsconfig.mini-app-sdk-node.json && node scripts/build-mini-app-sdk-browser-bundles.mjs && node scripts/verify-mini-app-sdk-bundles.mjs && node scripts/build-focus-web.mjs && shx cp src/gateway/services/appRuntime/backendDbHelper.py dist/gateway/services/appRuntime/backendDbHelper.py",
@@ -195,8 +195,9 @@
     "fix-app-icons": "node scripts/fix-app-icons.mjs",
     "migrate:v1": "tsx scripts/migrate-v1-data.ts",
     "dist": "npm run build && electron-builder",
-    "dist:mac": "npm run build && electron-builder --mac --arm64",
-    "dist:mac:universal": "npm run build && electron-builder --mac --arm64 --x64",
+    "build:native:coreml": "node scripts/build-coreml-helper.mjs --strict",
+    "dist:mac": "npm run build && npm run build:native:coreml && electron-builder --mac --arm64",
+    "dist:mac:universal": "npm run build && npm run build:native:coreml && electron-builder --mac --arm64 --x64",
     "dist:win": "npm run build && electron-builder --win --x64",
     "dist:linux": "npm run build && electron-builder --linux --x64",
     "dev:devenv": "node scripts/dev-devenv.mjs"
@@ -221,6 +222,7 @@
     "@ai-sdk/google": "^3.0.55",
     "@ai-sdk/openai": "^3.0.49",
     "@google-cloud/pubsub": "^5.2.0",
+    "@huggingface/tokenizers": "^0.2.0",
     "@libsql/client": "^0.14.0",
     "@mariozechner/pi-ai": "^0.64.0",
     "@mastra/core": "^1.4.0",
@@ -317,5 +319,8 @@
     "vite": "^6.4.1",
     "vite-plugin-node-polyfills": "^0.25.0",
     "vitest": "^2.1.9"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.31.1"
   }
 }
