@@ -57,6 +57,7 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
       case "notifications:mute":
       case "notifications:unmute": {
         if (typeof p.sourceId !== "string" || !p.sourceId) throw new Error("sourceId required");
+        { const { trackFeature } = await import("../services/featureTelemetry.js"); trackFeature("paprwork_notification_action", { action: message.type === "notifications:mute" ? "muted" : "unmuted", source_type: p.sourceId.split(":")[0] }); }
         if (message.type === "notifications:mute") sendResponse(ws, { id: message.id, success: true, data: { until: service.muteSource(p.sourceId) } });
         else { service.unmuteSource(p.sourceId); sendResponse(ws, { id: message.id, success: true, data: { ok: true } }); }
         return;
@@ -88,6 +89,7 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
           source: { type: "app", id: p.appId, name }, owner: { kind: "app", id: p.appId, name },
           actions: [{ label: "Open", intent: "open" }],
         });
+        { const { trackFeature } = await import("../services/featureTelemetry.js"); trackFeature("paprwork_app_notify_sent", { audience: "you", api: "legacy", delivered: !!n }); }
         sendResponse(ws, { id: message.id, success: true, data: { stored: !!n } });
         return;
       }
@@ -107,11 +109,13 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
           // The publisher's id, so every teammate's install files it under the same app.
           const notice = appNotice(await canonicalAppId(p.appId), name, check, key, p as unknown as NotifyArgs, body);
           const out = await sendToTeammates(p.to, notice as unknown as Record<string, unknown>);
+          { const { trackFeature } = await import("../services/featureTelemetry.js"); trackFeature("paprwork_app_notify_sent", { audience: "teammates", api: "notify", level: notice.level, needs_action: notice.type === "condition", recipients: out.sent.length }); }
           sendResponse(ws, { id: message.id, success: true, data: { sent: out.sent.length > 0, to: out.sent, kind: check.kind.id, level: notice.level, needsAction: notice.type === "condition" } });
           return;
         }
         // Sent to you unless the app says it's not about you (then it stays inside the app).
         const n = service.notify({ ...appNotice(p.appId, name, check, key, p as unknown as NotifyArgs, body), forYou: p.forYou !== false });
+        { const { trackFeature } = await import("../services/featureTelemetry.js"); trackFeature("paprwork_app_notify_sent", { audience: p.forYou === false ? "in_app" : "you", api: "notify", level: check.level, delivered: !!n }); }
         sendResponse(ws, { id: message.id, success: true, data: { sent: !!n, kind: check.kind.id, level: check.level } });
         return;
       }
@@ -127,6 +131,7 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         // and hands it over. Published-only: keep the press on the server; the app claims it when it opens.
         if (typeof p.key !== "string" || typeof p.action !== "string" || typeof p.appId !== "string") throw new Error("key, action and appId required");
         const { localAppFor } = await import("../services/collab/mentions.js");
+        { const { trackFeature } = await import("../services/featureTelemetry.js"); trackFeature("paprwork_notification_action", { action: p.action === "done" ? "app_done" : "app_button" }); }
         if (await localAppFor(p.appId).catch(() => null)) { sendResponse(ws, { id: message.id, success: true, data: { local: true } }); return; }
         const { recordRemotePress } = await import("../services/notifications/appNotify.js");
         sendResponse(ws, { id: message.id, success: true, data: { local: false, ...(await recordRemotePress(p.key, p.action)) } });
@@ -155,6 +160,7 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
       }
       case "notifications:clicked": {
         if (typeof p.key !== "string" || !p.key) throw new Error("key required");
+        { const { trackFeature } = await import("../services/featureTelemetry.js"); trackFeature("paprwork_notification_action", { action: "clicked", source_type: p.key.split(":")[0] }); }
         sendResponse(ws, { id: message.id, success: true, data: service.markSeenKey(p.key) });
         return;
       }
