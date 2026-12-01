@@ -159,7 +159,10 @@ export const jevAutoRouteEvaluator: AutoRouteEvaluator = async (signals) => {
       needsTools: (toolsAns?.noul ?? 0) >= 0.5,
       jevMs: Date.now() - started,
     };
-  } catch {
+  } catch (error) {
+    // Out of Papr credits: remember it so the next turns skip Jev entirely.
+    const { notePaprCreditsError } = await import("../../../core/utils/paprQuota.js");
+    notePaprCreditsError(error);
     return null;
   }
 };
