@@ -26,6 +26,11 @@ import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore
 import { useHomeCatalog, useHomeServers, useInstalledLookup, useRecentApps, useTeamAppCount } from "../../hooks/useNewChatHomeData";
 import { discoverPicks, greeting, pillState, toolsWantedBy } from "../../utils/newChatHome";
 import type { CommunityCatalogEntry } from "../../../src/core/types/communityCatalog";
+import { trackEvent } from "../../lib/telemetry";
+
+/** New chat screen clicks (which surface, which tab). No app names. */
+const homeAction = (action: string, extra: Record<string, string> = {}) =>
+  trackEvent("paprwork_new_chat_home_action", { action, ...extra } as never);
 
 /** Shared by top + bottom so both halves agree on what is suggested. */
 export function useNewChatHome() {
@@ -67,7 +72,7 @@ export function NewChatHomeTop({ home }: { home: NewChatHomeModel }) {
           <button
             type="button"
             className={`nch-pill${pill.quiet ? " nch-pill--quiet" : ""}`}
-            onClick={openConnections}
+            onClick={() => { homeAction("connect_tools_pill", { pill: pill.quiet ? "connected" : "suggested" }); openConnections(); }}
             data-testid="connect-tools-pill"
           >
             <span className="nch-logos">
@@ -140,7 +145,10 @@ export function NewChatHomeBottom({
   const [picked, setPicked] = useState<HomeTab | null>(null);
   // Your apps when you have some, otherwise Discover (Team is the side door, never the default).
   const tab: HomeTab = picked && tabs.some(([k]) => k === picked) ? picked : recent.length ? "mine" : "discover";
-  const getInChat = (e: CommunityCatalogEntry) => onGet(e, home.installed.localAppId(e));
+  const getInChat = (e: CommunityCatalogEntry) => {
+    homeAction("get_app", { tab, installed: home.installed.localAppId(e) ? "yes" : "no" });
+    onGet(e, home.installed.localAppId(e));
+  };
   const seeAll = () =>
     tab === "mine"
       ? (() => {
@@ -165,19 +173,19 @@ export function NewChatHomeBottom({
                 role="tab"
                 aria-selected={k === tab}
                 className={`nch-tab${k === tab ? " is-on" : ""}`}
-                onClick={() => setPicked(k)}
+                onClick={() => { homeAction("tab", { tab: k }); setPicked(k); }}
               >
                 {label}
               </button>
             ))}
           </div>
           )}
-          <button type="button" className="nch-link" onClick={seeAll}>
+          <button type="button" className="nch-link" onClick={() => { homeAction("see_all", { tab }); seeAll(); }}>
             See all
           </button>
         </div>
         {tab === "mine" ? (
-          <YourApps apps={recent} onOpen={(a) => onOpenApp(a.id, a.title)} />
+          <YourApps apps={recent} onOpen={(a) => { homeAction("open_app", { tab: "mine" }); onOpenApp(a.id, a.title); }} />
         ) : tab === "team" ? (
           <CommunityAppsView
             key={`nch-team-${papr.namespaceId}`}
