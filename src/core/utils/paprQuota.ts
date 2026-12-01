@@ -56,6 +56,32 @@ export function setPaprCloudPaused(paused: boolean): void {
   paprCloudPaused = paused;
 }
 
+/**
+ * Papr credits ran out (memory server 429 "Credit allowance used up").
+ * Chats on the user's own model account must keep working, so the per-turn
+ * Papr extras (Jev routing, memory search, chat sync) check this and step
+ * aside instead of firing calls that will 429. Expires so a top-up is noticed
+ * without a restart; any credits error re-arms it.
+ */
+const PAPR_CREDITS_OUT_TTL_MS = 10 * 60 * 1000;
+let paprCreditsOutUntil = 0;
+
+export function isPaprCreditsOut(now: number = Date.now()): boolean {
+  return now < paprCreditsOutUntil;
+}
+
+export function setPaprCreditsOut(out: boolean, now: number = Date.now()): void {
+  paprCreditsOutUntil = out ? now + PAPR_CREDITS_OUT_TTL_MS : 0;
+}
+
+/** Arms isPaprCreditsOut when `error` is a credits error. No UI notice. */
+export function notePaprCreditsError(error: unknown): boolean {
+  const status = parsePaprQuotaError(error);
+  if (status?.kind !== "credits") return false;
+  setPaprCreditsOut(true);
+  return true;
+}
+
 export function isPaprSubscriptionBlockedMessage(message: string): boolean {
   const normalized = extractErrorMessage(message).trim();
   if (!normalized) return false;
@@ -352,6 +378,9 @@ export function reportPaprQuotaError(
   if (!status) return null;
   if (status.kind === "subscription") {
     setPaprCloudPaused(true);
+  }
+  if (status.kind === "credits") {
+    setPaprCreditsOut(true);
   }
   notifyPaprQuotaStatus(status);
   return status;

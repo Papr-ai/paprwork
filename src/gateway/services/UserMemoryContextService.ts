@@ -470,6 +470,8 @@ export class UserMemoryContextService {
         userMessage,
       );
     } catch (error) {
+      const { notePaprCreditsError } = await import("../../core/utils/paprQuota.js");
+      notePaprCreditsError(error);
       console.warn(
         "[UserMemoryContext] Catalog message search failed:",
         error,
