@@ -1237,6 +1237,12 @@ export class AgentService {
             interrupted: outcome === "interrupted",
             stage: turnStage,
             papr_credits_out: skipPaprExtras,
+            silent_retry: options?._isSilentRetry === true,
+            empty_completion: summary.emptyCompletion,
+            loop_end_reason: summary.loopEndReason,
+            model_finish_reason: summary.modelFinishReason,
+            model_response_id: summary.modelResponseId,
+            ...(summary.providerError ? { provider_error: summary.providerError } : {}),
             ...(turnError ? { error: turnError } : {}),
           },
         );
@@ -3547,6 +3553,7 @@ export class AgentService {
         thinkingText.length === 0 &&
         toolCalls.length === 0 &&
         !abortController.signal.aborted;
+      turnMetrics.emptyCompletion = isEmpty;
 
       if (
         isEmpty &&
