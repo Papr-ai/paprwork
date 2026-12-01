@@ -24,6 +24,7 @@ const {
   parseGatewaySyncBusyState,
   isGatewaySyncBusyGraceActive,
   selectOrphanPidsToKill,
+  isOwnGatewayProcess,
   isValidTransition,
   VALID_STATE_TRANSITIONS,
 } = require("../../src/electron/supervisor-logic.cjs");
@@ -337,6 +338,26 @@ describe("parseHealthResponse", () => {
 // "Found 2 orphaned process(es) on port 18789: 25799, 26221" (25799 = orphan,
 // 26221 = the app) followed by silence.
 // ---------------------------------------------------------------------------
+describe("isOwnGatewayProcess", () => {
+  const devScript = "/Users/a/paprwork-wt/dev/dist/gateway/index.js";
+  test("regression: a dev build never treats the packaged app's gateway as its orphan", () => {
+    const packaged = "/Applications/Papr Work.app/Contents/MacOS/Papr Work /Applications/Papr Work.app/Contents/Resources/app.asar/dist/gateway/index.js";
+    expect(isOwnGatewayProcess(packaged, devScript)).toBe(false);
+  });
+  test("our own leftover gateway is an orphan", () => {
+    expect(isOwnGatewayProcess(`/Users/a/paprwork-wt/dev/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron ${devScript}`, devScript)).toBe(true);
+  });
+  test("unknown or unrelated is not ours", () => {
+    expect(isOwnGatewayProcess(null, devScript)).toBe(false);
+    expect(isOwnGatewayProcess("", devScript)).toBe(false);
+    expect(isOwnGatewayProcess("python3 -m http.server 18789", devScript)).toBe(false);
+    expect(isOwnGatewayProcess("anything", "")).toBe(false);
+  });
+  test("windows paths match either slash", () => {
+    expect(isOwnGatewayProcess("C:\\P\\electron.exe C:\\P\\dist\\gateway\\index.js", "C:/P/dist/gateway/index.js")).toBe(true);
+  });
+});
+
 describe("selectOrphanPidsToKill", () => {
   test("regression: never returns our own PID alongside a real orphan", () => {
     const lsofOutput = "25799\n26221\n";

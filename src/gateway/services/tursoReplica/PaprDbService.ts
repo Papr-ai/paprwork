@@ -500,16 +500,34 @@ export async function paprDbQuery(options: {
   sql: string;
   params?: unknown[];
   limit?: number;
+  target?: "preview" | "live";
+  appId?: string;
 }): Promise<{
   rows: Record<string, unknown>[];
   count: number;
   truncated: boolean;
   backend: "cloud-direct" | "turso-replica" | "local";
+  target: string;
 }> {
   await initializeDatabaseRegistry();
-  const source = resolveSource({ dbId: options.dbId, localPath: options.localPath });
+  const real = resolveSource({ dbId: options.dbId, localPath: options.localPath });
   const { assertReadOnlySql } = await import("../appRuntime/sqlValidation.js");
   assertReadOnlySql(options.sql);
+  const { resolveAgentDbTarget } = await import("../previewData/agentDbTarget.js");
+  const resolved = await resolveAgentDbTarget(real, options);
+  const result = await queryResolvedSource(resolved.source, options);
+  return { ...result, target: resolved.label };
+}
+
+async function queryResolvedSource(
+  source: AppDataSource,
+  options: { sql: string; params?: unknown[]; limit?: number },
+): Promise<{
+  rows: Record<string, unknown>[];
+  count: number;
+  truncated: boolean;
+  backend: "cloud-direct" | "turso-replica" | "local";
+}> {
   const limit = Math.max(1, Math.min(options.limit ?? 200, 1000));
   const cap = (rows: Record<string, unknown>[]) => ({
     rows: rows.slice(0, limit),
@@ -548,17 +566,47 @@ export async function paprDbExec(options: {
   localPath?: string;
   sql: string;
   params?: unknown[];
+  target?: "preview" | "live";
+  appId?: string;
+  confirmedWithUser?: boolean;
 }): Promise<{
+  changes: number;
+  lastInsertRowid: number;
+  pendingPush: boolean;
+  backend: "turso-replica" | "legacy-local" | "cloud-direct" | "preview-copy";
+  target: string;
+}> {
+  await initializeDatabaseRegistry();
+  const real = resolveSource({
+    dbId: options.dbId,
+    localPath: options.localPath,
+  });
+  const { resolveAgentDbTarget, assertLiveWriteConfirmed } = await import("../previewData/agentDbTarget.js");
+  const resolved = await resolveAgentDbTarget(real, options);
+  if (resolved.target === "preview") {
+    assertPaprDbExecAllowed(options.sql);
+    const { default: Database } = await import("better-sqlite3");
+    const db = new Database(resolved.source.dbPath);
+    try {
+      const r = db.prepare(options.sql).run(...((options.params ?? []) as never[]));
+      return { changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid), pendingPush: false, backend: "preview-copy", target: resolved.label };
+    } finally {
+      db.close();
+    }
+  }
+  assertLiveWriteConfirmed(resolved, options.confirmedWithUser, options.sql);
+  return { ...(await execOnLiveSource(real, options)), target: resolved.label };
+}
+
+async function execOnLiveSource(
+  source: AppDataSource,
+  options: { sql: string; params?: unknown[] },
+): Promise<{
   changes: number;
   lastInsertRowid: number;
   pendingPush: boolean;
   backend: "turso-replica" | "legacy-local" | "cloud-direct";
 }> {
-  await initializeDatabaseRegistry();
-  const source = resolveSource({
-    dbId: options.dbId,
-    localPath: options.localPath,
-  });
 
   // Cloud-direct: no local file — the Turso primary is the only copy.
   const { isCloudDirectSource, cloudDirectWrite } = await import(
@@ -663,6 +711,23 @@ export async function paprDbCreateMigration(options: {
   // Portable by default: the current user's literal id becomes
   // {{papr.owner_user_id}} when they own this database, so forks/copies get
   // their own id instead of the author's. Same result on this machine.
+  // Contributor's cloud run (#1188): the team's database isn't theirs to change.
+  // Write the file into the app folder so the proposal carries it; the owner
+  // tests it on a copy and Accept applies it, same as a desktop proposal.
+  const { proposalMigrationRoot } = await import("../cloudAgentGateway/cloudRunCodePolicy.js");
+  const proposalRoot = proposalMigrationRoot(source.dbPath);
+  if (proposalRoot) {
+    const { createMigrationFile } = await import("../jobs/migrationFileNaming.js");
+    const created = await createMigrationFile({ migrationRoot: proposalRoot, name: options.name, sql: options.sql });
+    return {
+      migrationId: created.migrationId,
+      fileName: created.fileName,
+      path: created.fullPath,
+      note:
+        "Added to your proposal, not applied: the team's data gets it when the owner accepts. " +
+        "Until then the new tables/columns don't exist, so don't write rows that need them.",
+    };
+  }
   const { getPaprUserId } = await import("../../utils/paprUserId.js");
   const { portableOwnerIdInSql, resolveMigrationOwnerUserId } = await import(
     "../jobs/migrationPlaceholders.js"
@@ -714,6 +779,14 @@ export async function paprDbCreateMigration(options: {
     dbId: options.dbId,
     migrationId: created.migrationId,
   });
+  // Cloud run: the migration file sits beside the database, not in the app
+  // folder, so no app save fires. Publish the owner app so the file ships.
+  const { publishSchemaOwnerAfterMigration } = await import(
+    "../cloudAgentGateway/cloudRunNewDatabase.js"
+  );
+  await publishSchemaOwnerAfterMigration(
+    getDatabaseRegistryService().getById(options.dbId),
+  );
   return {
     migrationId: created.migrationId,
     fileName: created.fileName,
@@ -731,6 +804,9 @@ export async function paprDbApplyMigration(options: {
   migrationId: string;
   pendingPush: boolean;
   backend: "turso-replica" | "legacy-local" | "cloud-direct";
+  /** Teammate on shared data, or owner of a live app: passed on a test copy; the real copy is unchanged. */
+  testedOnly?: boolean;
+  note?: string;
   applyToken?: string;
   replicaApplied?: boolean;
   cloudApplied?: boolean;
@@ -748,6 +824,57 @@ export async function paprDbApplyMigration(options: {
   const migrationFileName = options.migrationId.endsWith(".sql")
     ? options.migrationId
     : `${options.migrationId}.sql`;
+
+  const { cloudRunCodePush } = await import("../cloudAgentGateway/cloudRunCodePolicy.js");
+  const { isCloudRunSandbox } = await import("../cloudAgentGateway/cloudSandboxTursoDirect.js");
+  if (isCloudRunSandbox() && cloudRunCodePush() === "proposal") {
+    throw new Error(
+      "Schema changes from a Contributor go to the owner as a proposal. Use papr_db_create_migration; " +
+        "it adds the migration to your proposal without applying it.",
+    );
+  }
+
+  // A teammate on the team's shared data never changes their real copy's
+  // schema: the change runs on a throwaway test copy (schema + up to 100 rows
+  // per table), and the team's database gets it when the proposal is accepted
+  // (audit A, B, F2). No hold, so this copy stays live on the team's data.
+  const { isCollaboratorOnSharedDatabase } = await import("../sharedPrimaryTursoResolve.js");
+  // Owner of a live app (gap 2): same test copy; the real database gets it on publish.
+  const { isOwnerPreviewDatabase } = await import("../previewData/ownerPreviewData.js");
+  const ownerPreview = !isCollaboratorOnSharedDatabase(options.dbId) && (await isOwnerPreviewDatabase(options.dbId));
+  if (isCollaboratorOnSharedDatabase(options.dbId) || ownerPreview) {
+    const { testPendingMigrations } = await import("../cloudSync/proposalTestCopy.js");
+    const { queryRegistryDatabase } = await import("../jobs/registryDbSchemaReader.js");
+    const migrationId = migrationFileName.replace(/\.sql$/, "");
+    const tested = await testPendingMigrations({
+      dbId: options.dbId,
+      migrationRoot,
+      read: (sql) => queryRegistryDatabase({ dbPath: source.dbPath, dbId: options.dbId }, sql),
+    });
+    if (!tested.passed.includes(migrationId) && tested.pending.includes(migrationId)) {
+      const why = tested.failed
+        ? `${tested.failed.id === migrationId ? "it" : tested.failed.id} failed: ${tested.failed.error}`
+        : "it did not run";
+      throw new Error(
+        `${migrationId} didn't pass on a test copy of the team's data (${why}). Your real data wasn't changed.`,
+      );
+    }
+    if (ownerPreview) {
+      // The pill reads "Not published yet" from sync status; tell the UI to refetch (#1125).
+      const { ownerPreviewChanged } = await import("../previewData/ownerPreviewData.js");
+      ownerPreviewChanged(options.dbId);
+    }
+    return {
+      applied: false,
+      testedOnly: true,
+      migrationId,
+      pendingPush: false,
+      backend: "turso-replica",
+      note: ownerPreview
+        ? "Tried in Preview (a test copy). The real database gets it when you publish, together with the code."
+        : "Tried on a test copy. The team's database gets it when the owner accepts the proposal.",
+    };
+  }
 
   const { isCloudDirectSource } = await import("../cloudDirect/cloudDirectDb.js");
   if (isCloudDirectSource(source)) {
@@ -786,7 +913,8 @@ export async function paprDbApplyMigration(options: {
   await ensureReplicaSchemaMigrationsLedger(source);
 
   assertPaprDbMigrationApplyAllowed();
-  await assertNotCollaboratorOnSharedDatabase(options.dbId);
+  // Teammates on the team's shared data returned above (test copy only); the
+  // single route also refuses them, so no path leaves an unsettleable hold.
 
   const result = await applyRegistryMigrationSingleRoute(
     source,
@@ -821,6 +949,24 @@ export async function paprDbApplyMigration(options: {
   };
 }
 
+
+/**
+ * Manual recovery applies (replica / cloud) skip Preview. While Preview holds the
+ * database's schema changes (owner of a live app, or a teammate on the team's data),
+ * they would put the change on Live before publish/accept. Pen did exactly that (#1125).
+ */
+async function assertNotHeldInPreview(dbId: string): Promise<void> {
+  const { isCollaboratorOnSharedDatabase } = await import("../sharedPrimaryTursoResolve.js");
+  const { isOwnerPreviewDatabase } = await import("../previewData/ownerPreviewData.js");
+  if (isCollaboratorOnSharedDatabase(dbId) || (await isOwnerPreviewDatabase(dbId))) {
+    throw new Error(
+      "This database's schema changes stay in Preview until the app is published (or the proposal accepted), " +
+        "so they can't be applied to Live directly. Use papr_db_apply_migration (tries it in Preview) and tell " +
+        "the user to publish when ready. Don't work around this.",
+    );
+  }
+}
+
 export async function paprDbApplyMigrationReplica(options: {
   dbId: string;
   migrationId: string;
@@ -842,6 +988,7 @@ export async function paprDbApplyMigrationReplica(options: {
     : `${options.migrationId}.sql`;
 
   assertPaprDbMigrationApplyAllowed();
+  await assertNotHeldInPreview(options.dbId);
   await ensureReplicaSchemaMigrationsLedger(source);
 
   return applyRegistryMigrationOnReplicaOnly(
@@ -872,6 +1019,7 @@ export async function paprDbApplyMigrationCloud(options: {
     : `${options.migrationId}.sql`;
 
   assertPaprDbMigrationApplyAllowed();
+  await assertNotHeldInPreview(options.dbId);
 
   const result = await applyRegistryMigrationOnCloudPrimary(
     source,
@@ -1094,7 +1242,7 @@ async function assertNotCollaboratorOnSharedDatabase(dbId: string): Promise<void
   if (isCollaboratorOnSharedDatabase(dbId)) {
     throw new Error(
       `Database ${dbId} is the team's shared data and the publisher owns its schema. ` +
-        "Create it with apply: false, then submit_cloud_app_pr (a Maintainer/Admin can pass publishNow: true to " +
+        "Propose it with submit_cloud_app_pr (a Maintainer/Admin can pass publishNow: true to " +
         "apply it to the team's database and publish), or switch this copy to your own data first.",
     );
   }

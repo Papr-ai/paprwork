@@ -8,6 +8,7 @@ import { daysLeft, fmtDue, goalSub, pace } from "./fmt";
 import { BackIcon, SparkIcon } from "./icons";
 import { GoalHero } from "./GoalHero";
 import { TaskRow } from "./TasksView";
+import { GoalReadouts } from "./Readouts";
 
 function chatAbout(g: FocusGoal) {
   const habit = g.repeat ? ` This repeats ${g.repeat === "daily" ? "every day" : "every week"}; help me get ${g.repeat === "daily" ? "today's" : "this week's"} done.` : "";
@@ -67,6 +68,7 @@ export function GoalDetail({ g, three, tasks, onClose, onEdit, onPromote, onChan
         </details>
       ) : null}
       {g.nextStep ? <section className="hsec"><h4>Next milestone</h4><p className="t3next">{g.nextStep}</p></section> : null}
+      <GoalReadouts goalId={g.id} />
       <section className="hsec"><h4>Moves it <em>{mine.length}</em></h4>
         {mine.length ? mine.map((t) => <TaskRow key={t.id} t={t} three={three} onToggled={onChanged} />) : <p className="t3sub">No tasks yet. Ask Pen for the next step.</p>}
       </section>

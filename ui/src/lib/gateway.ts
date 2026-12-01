@@ -505,6 +505,8 @@ class GatewayClient {
                   ? ` (data: ${JSON.stringify(response.data).slice(0, 200)})`
                   : ""),
           );
+          // Keep structured details (e.g. { code: "phone_in_use" }) so callers can react to them.
+          (error as Error & { data?: unknown }).data = response.data;
           console.error(
             `[Gateway] Request failed - Type: ${type}, Error:`,
             error,

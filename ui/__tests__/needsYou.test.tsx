@@ -6,10 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 const sent: [string, unknown][] = [];
+let pressReply: Record<string, unknown> = { local: true };
 vi.mock("../src/lib/gateway", () => ({
   gateway: {
     send: vi.fn(async (type: string, payload: unknown) => {
       sent.push([type, payload]);
+      if (type === "notifications:app-press") return { success: true, data: pressReply };
       return { success: true, data: type === "notifications:mute" ? { until: new Date(Date.now() + 3_600_000).toISOString() } : { until: null } };
     }),
     onConnectionChange: () => () => {},
@@ -17,6 +19,7 @@ vi.mock("../src/lib/gateway", () => ({
   },
 }));
 vi.mock("../stores/noticeOs", () => ({ openNoticeOwner: vi.fn() }));
+vi.mock("../utils/deliverAppNoticeAction", async (orig) => ({ ...(await orig<typeof import("../utils/deliverAppNoticeAction")>()), deliverAppNoticeAction: vi.fn() }));
 vi.mock("../lib/ensureSettingsTab", () => ({ ensureSettingsTab: vi.fn() }));
 
 import { useNoticeStore } from "../stores/noticeStore";
@@ -105,6 +108,32 @@ describe("Needs you", () => {
     expect(container.querySelector(".rail-btn__count")?.textContent).toBe("2");
   });
 
+  it("an app action item shows every button the app sent, and each one reaches the app", async () => {
+    const { deliverAppNoticeAction } = await import("../utils/deliverAppNoticeAction");
+    set([n({ key: "app:a1:approval.needed:r1", kind: "approval.needed", title: "Approve: Q1 budget", source: { type: "app", id: "a1", name: "Approvals" },
+      owner: { kind: "app", id: "a1", name: "Approvals" }, resolveGroup: "app:a1:item:r1", createdAt: new Date().toISOString(),
+      actions: [{ label: "Approve", intent: "app:approve" }, { label: "Reject", intent: "app:reject" }, { label: "Open", intent: "open" }] })]);
+    const { container } = render(<NeedsYou />);
+    const card = container.querySelector(".hcard") as HTMLElement;
+    expect(card.textContent).toContain("Approve");
+    expect(card.textContent).toContain("Reject");
+    await act(async () => { fireEvent.click(screen.getByText("Reject")); });
+    expect(deliverAppNoticeAction).toHaveBeenCalledWith("a1", expect.objectContaining({ key: "r1", action: "reject" }));
+  });
+  it("a published-only app: the press waits on the server for the app, nothing opens here", async () => {
+    const { deliverAppNoticeAction } = await import("../utils/deliverAppNoticeAction");
+    (deliverAppNoticeAction as ReturnType<typeof vi.fn>).mockClear();
+    pressReply = { local: false, recorded: true };
+    set([n({ key: "app:a2:approval.needed:r2", kind: "approval.needed", title: "Approve: Q2", source: { type: "app", id: "a2", name: "Bell Test" },
+      owner: { kind: "app", id: "a2", name: "Bell Test" }, resolveGroup: "app:a2:item:r2", createdAt: new Date().toISOString(),
+      actions: [{ label: "Approve", intent: "app:approve" }, { label: "Open", intent: "open" }] })]);
+    render(<NeedsYou />);
+    await act(async () => { fireEvent.click(screen.getByText("Approve")); });
+    expect(sent).toContainEqual(["notifications:app-press", { key: "app:a2:approval.needed:r2", action: "approve", appId: "a2" }]);
+    expect(deliverAppNoticeAction).not.toHaveBeenCalled();
+    expect(await screen.findByText("Sent to Bell Test")).toBeTruthy();
+    pressReply = { local: true };
+  });
   it("the button opens the thing", () => {
     render(<NeedsYou />);
     set([n()]);

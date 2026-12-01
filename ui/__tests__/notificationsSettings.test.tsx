@@ -11,7 +11,7 @@ const { send } = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock("../src/lib/gateway", () => ({ gateway: { send } }));
 import { NotificationsTab } from "../components/Settings/NotificationsTab";
 
-let apps: { id: string; name: string }[] = [];
+let apps: { id: string; name: string; kinds?: { id: string; label: string; level: "fyi" | "priority" }[] }[] = [];
 let prefs = DEFAULT_NOTICE_PREFS;
 const center = () => ({ success: true, data: { prefs, defaults: DEFAULT_NOTICE_PREFS, sources: PAPR_SOURCES, apps } });
 let raised = 0;
@@ -29,7 +29,7 @@ describe("NotificationsTab", () => {
     apps = []; prefs = DEFAULT_NOTICE_PREFS; raised = 0; send.mockReset();
     send.mockImplementation(async (type: string, payload?: { prefs?: { sources?: Record<string, { sound?: boolean }> } }) => {
       if (type === "notifications:stats") return stats();
-      if (type === "notifications:set-prefs") prefs = { ...prefs, sources: { ...prefs.sources, ...payload?.prefs?.sources } };
+      if (type === "notifications:set-prefs") prefs = { ...prefs, sources: { ...prefs.sources, ...payload?.prefs?.sources }, types: { ...prefs.types, ...(payload?.prefs as { types?: Record<string, boolean> })?.types } };
       return center();
     });
   });
@@ -43,6 +43,18 @@ describe("NotificationsTab", () => {
     const calls = send.mock.calls.length;
     broadcast([appNotice("crm", "CRM")]);
     expect(send.mock.calls.length).toBe(calls);
+  });
+
+  it("an app's declared kinds are its chips, and For me saves updates off and what waits on you on", async () => {
+    apps = [{ id: "app:crm", name: "CRM", kinds: [{ id: "deal.won", label: "A deal closed", level: "fyi" }, { id: "approval.needed", label: "Approval needed", level: "priority" }] }];
+    render(<NotificationsTab />);
+    fireEvent.click(await screen.findByText("CRM"));
+    expect(screen.getByRole("button", { name: "A deal closed" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approval needed" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "All" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "For me" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("notifications:set-prefs", { prefs: {
+      sources: { "app:crm": { allow: true } }, types: { "app:crm/deal.won": false, "app:crm/approval.needed": true } } }));
   });
 
   it("source page: short chips with the full sentence as the label, and a Sound switch that saves", async () => {

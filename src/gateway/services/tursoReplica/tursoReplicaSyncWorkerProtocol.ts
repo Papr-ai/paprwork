@@ -87,6 +87,8 @@ export interface TursoSyncWorkerWriteResult {
 
 export interface TursoSyncWorkerPullResult {
   pulled: boolean;
+  /** Local inserts set aside because another device added the same UNIQUE values first. */
+  skippedConflicts?: number;
 }
 
 export interface TursoSyncWorkerStatsResult {

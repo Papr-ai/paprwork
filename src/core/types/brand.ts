@@ -1,3 +1,7 @@
+/** Look preset for app surfaces. Empty / undefined = glass (the default). */
+export type BrandStyle = "glass" | "flat" | "editorial";
+export const BRAND_STYLES: readonly BrandStyle[] = ["glass", "flat", "editorial"];
+
 /** Structured brand tokens for mini-apps and agent UI work. */
 export interface BrandSource {
   date: string;
@@ -9,6 +13,8 @@ export interface BrandSource {
 export interface BrandColors {
   primary?: string;
   accent?: string;
+  /** Optional third color (gradients, highlights, focus rings). */
+  highlight?: string;
   background?: string;
   text?: string;
 }
@@ -29,6 +35,7 @@ export interface BrandTokens {
   fonts?: BrandFonts;
   logo?: BrandLogo;
   voice?: string;
+  style?: BrandStyle;
   sources?: BrandSource[];
 }
 
@@ -37,6 +44,7 @@ export const EMPTY_BRAND_TOKENS: BrandTokens = {
   colors: {
     primary: "",
     accent: "",
+    highlight: "",
     background: "",
     text: "",
   },

@@ -19,7 +19,6 @@ import type { AIModel } from "../../constants/models";
 import { ModelSettingsButton } from "./ModelSettingsButton";
 import type { ChatModelSettings } from "../../utils/chatModelSettings";
 import type { ResolvedModelSettings } from "../../utils/buildAgentConfig";
-import { ChatMemoryScopeSelector } from "./ChatMemoryScopeSelector";
 import { ContextDropdown } from "./ContextDropdown";
 import { ContextMeter } from "./ContextMeter";
 import { ProviderErrorChip } from "./ProviderErrorChip";
@@ -101,6 +100,12 @@ interface InputBarProps {
   isResumingStream?: boolean;
   onResumeStream?: () => void;
   onDismissProviderNotice?: () => void;
+  /** Apps pill for the bottom left (once the chat has started; the new chat shows the full panel). */
+  appsMenu?: React.ReactNode;
+  /** Pill shown first among the context pills (a pending Get from Apps). */
+  contextLead?: React.ReactNode;
+  /** A one-line problem shown above the context pills (e.g. why a Get failed). */
+  contextNotice?: string | null;
 }
 
 export interface InputBarRef {
@@ -109,6 +114,8 @@ export interface InputBarRef {
   attachFiles: (files: File[]) => void;
   /** Put a queued follow-up back in the composer to change it (kept above any draft). */
   editText: (text: string) => void;
+  /** Put an app or document in this message's context, as a pill. */
+  addContext: (artifact: Artifact) => void;
 }
 
 export const InputBar = forwardRef<InputBarRef, InputBarProps>(
@@ -142,6 +149,9 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
       isResumingStream = false,
       onResumeStream,
       onDismissProviderNotice,
+      appsMenu,
+      contextLead,
+      contextNotice = null,
     },
     ref,
   ) => {
@@ -160,7 +170,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
     const [message, setMessage] = useState(() =>
       useChatStore.getState().getDraftMessage(chatId),
     );
-    const [isFocused, setIsFocused] = useState(false);
+    const [, setIsFocused] = useState(false);
     const [showContextDropdown, setShowContextDropdown] = useState(false);
     const [showModelSettings, setShowModelSettings] = useState(false);
     const [showSlashMenu, setShowSlashMenu] = useState(false);
@@ -358,6 +368,10 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
           scheduleTextareaResize();
           textareaRef.current?.focus();
         },
+        addContext: (artifact: Artifact) => {
+          setSelectedArtifacts((prev) => (prev.some((a) => a.id === artifact.id) ? prev : [...prev, artifact]));
+          textareaRef.current?.focus();
+        },
       }),
       [appendFileArtifacts, chatId, setDraftMessage, scheduleTextareaResize],
     );
@@ -414,7 +428,8 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
     const handleSend = () => {
       const trimmedMessage = message.trim();
       const hasAttachments = selectedArtifacts.length > 0;
-      if (!trimmedMessage && !hasAttachments) return;
+      // A pending Get is enough to send: the install is the message.
+      if (!trimmedMessage && !hasAttachments && !contextLead) return;
 
       const messageToSend =
         trimmedMessage ||
@@ -588,22 +603,16 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
           onDrop={handleFileDrop}
         >
           {/* Context pills - shown when artifacts are selected */}
-          {(isFocused || selectedArtifacts.length > 0) && (
+          {(selectedArtifacts.length > 0 || Boolean(contextLead) || Boolean(attachmentError || contextNotice)) && (
             <div className="input-context-section">
-              {attachmentError ? (
+              {attachmentError || contextNotice ? (
                 <div className="input-context-section__error" role="alert">
-                  {attachmentError}
+                  {attachmentError || contextNotice}
                 </div>
               ) : null}
-              <ContextPills
-                artifacts={selectedArtifacts}
-                onRemove={handleRemoveArtifact}
-                onAddClick={() => {
-                  setShowModelSettings(false);
-                  setShowContextDropdown(!showContextDropdown);
-                }}
-                addButtonRef={contextAddBtnRef}
-              />
+              {selectedArtifacts.length > 0 || contextLead ? (
+                <ContextPills artifacts={selectedArtifacts} onRemove={handleRemoveArtifact} lead={contextLead} chatId={chatId} />
+              ) : null}
             </div>
           )}
 
@@ -674,15 +683,35 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
             ) : null}
           </div>
 
-          {/* Footer - below textarea, shown when focused */}
-          {isFocused && (
+          {/* Footer: + and Apps (after the first message) on the left; model and send on the right. */}
+          {(
+
             <div className="input-footer">
               <div className="model-controls">
+                <button
+                  ref={contextAddBtnRef}
+                  type="button"
+                  className={`context-add${showContextDropdown ? " is-on" : ""}`}
+                  data-testid="add-context"
+                  aria-label="Add context"
+                  title="Add files, docs or apps"
+                  onClick={() => {
+                    setShowModelSettings(false);
+                    setShowContextDropdown(!showContextDropdown);
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  </svg>
+                </button>
+                {appsMenu}
                 {!modelAvailable && (
                   <p className="model-unavailable-notice">
                     {unavailableMessage}
                   </p>
                 )}
+              </div>
+              <div className="input-footer__actions">
                 <ModelSettingsButton
                   model={currentModel}
                   resolved={modelSettings}
@@ -702,18 +731,16 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                   }}
                   onDismissed={() => textareaRef.current?.focus()}
                 />
-              </div>
-              <div className="input-footer__actions">
-                <ChatMemoryScopeSelector chatId={chatId} compact />
                 <button
-                  className={`send-button ${isSending ? "send-button-stop" : message.trim() || selectedArtifacts.length > 0 ? "send-button-active" : ""}`}
+                  className={`send-button ${isSending ? "send-button-stop" : message.trim() || selectedArtifacts.length > 0 || contextLead ? "send-button-active" : ""}`}
                   data-testid={isSending ? "stop-button" : "send-button"}
                   onClick={isSending ? handleStop : handleSend}
                   disabled={
                     isSavingAttachments ||
                     (!isSending &&
                       !message.trim() &&
-                      selectedArtifacts.length === 0)
+                      selectedArtifacts.length === 0 &&
+                      !contextLead)
                   }
                   type="button"
                   aria-label={isSending ? "Stop agent" : "Send message"}

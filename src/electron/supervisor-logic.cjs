@@ -160,6 +160,19 @@ function selectOrphanPidsToKill(rawOutput, protectedPids = []) {
   return result;
 }
 
+/**
+ * Is this listener a gateway this build started (an orphan of ours), or someone else's?
+ * A dev build launched on the packaged app's port used to SIGKILL the packaged app's gateway
+ * and quit it. Only a process running our own gateway script counts; unknown = not ours.
+ */
+function isOwnGatewayProcess(command, gatewayScript) {
+  if (typeof command !== "string" || !command.trim() || typeof gatewayScript !== "string" || !gatewayScript) {
+    return false;
+  }
+  const norm = (v) => v.replace(/\\/g, "/");
+  return norm(command).includes(norm(gatewayScript));
+}
+
 const VALID_STATE_TRANSITIONS = {
   stopped: ["starting"],
   starting: ["running", "backoff", "stopped"],
@@ -184,6 +197,7 @@ module.exports = {
   parseGatewaySyncBusyState,
   isGatewaySyncBusyGraceActive,
   selectOrphanPidsToKill,
+  isOwnGatewayProcess,
   isValidTransition,
   VALID_STATE_TRANSITIONS,
 };

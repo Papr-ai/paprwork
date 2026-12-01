@@ -1235,6 +1235,7 @@ const {
   parseGatewaySyncBusyState,
   isGatewaySyncBusyGraceActive,
   selectOrphanPidsToKill,
+  isOwnGatewayProcess,
   isValidTransition,
 } = require("./supervisor-logic.cjs");
 
@@ -1388,10 +1389,20 @@ class GatewayProcessSupervisor {
       }
 
       console.log(
-        `[Supervisor] Found ${pids.length} orphaned listener(s) on port ${this.port}: ${pids.join(", ")}`,
+        `[Supervisor] Found ${pids.length} listener(s) on port ${this.port}: ${pids.join(", ")}`,
       );
 
       for (const pid of pids) {
+        // Only our own leftover gateway. Another app on this port (e.g. the packaged Papr Work
+        // while a dev build starts) is not an orphan: killing it quits that app.
+        const command = this._processCommand(pid);
+        if (!isOwnGatewayProcess(command, this.gatewayScript)) {
+          console.warn(
+            `[Supervisor] Port ${this.port} is used by another app (PID ${pid}: ${(command || "unknown").slice(0, 160)}). ` +
+              "Not killing it; set GATEWAY_PORT to run this build alongside it.",
+          );
+          continue;
+        }
         try {
           if (process.platform === "win32") {
             execSync(`taskkill /PID ${pid} /F`, { timeout: 5000 });
@@ -1414,6 +1425,21 @@ class GatewayProcessSupervisor {
       );
     } catch (error) {
       console.warn("[Supervisor] Cleanup warning:", error.message);
+    }
+  }
+
+  /** The command line of a PID, or null if it can't be read. */
+  _processCommand(pid) {
+    try {
+      if (process.platform === "win32") {
+        return execSync(
+          `powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine"`,
+          { encoding: "utf8", timeout: 5000 },
+        ).trim();
+      }
+      return execSync(`ps -p ${Number(pid)} -o command=`, { encoding: "utf8", timeout: 5000 }).trim();
+    } catch {
+      return null;
     }
   }
 
@@ -2664,7 +2690,18 @@ async function flushPendingDeepLinks() {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();
       mainWindow.focus();
-      mainWindow.webContents.send("notification:open-settings", { target: "billing" });
+      // papr://billing?plan=cloud_plus&track=team (papr.ai/pricing plan buttons): the
+      // renderer validates and remembers the choice, then offers "Continue to checkout".
+      let plan;
+      let track;
+      try {
+        const params = new URL(url).searchParams;
+        plan = params.get("plan") || undefined;
+        track = params.get("track") || undefined;
+      } catch {
+        /* malformed link: just open Billing */
+      }
+      mainWindow.webContents.send("notification:open-settings", { target: "billing", plan, track });
       continue;
     }
 

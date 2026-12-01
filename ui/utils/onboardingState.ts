@@ -19,7 +19,7 @@ export type OnboardingPhase =
   | "welcome"
   | "connect_papr"
   | "connect_model"
-  /** Curated community app picks — the flow no longer dead-ends at connect. */
+  /** Connect done, finishing up (gateway warm-up) before the new chat opens. */
   | "recommend"
   | "choose_intent"
   | "first_value"
@@ -164,7 +164,6 @@ export function markPaprConnected(): OnboardingState {
 export function markModelConnected(): OnboardingState {
   const current = getOnboardingState();
   if (current.phase === "connect_model") {
-    // Connecting a model no longer ends the flow — recommendations come next.
     return transitionTo("recommend", { modelConnected: true });
   }
   current.modelConnected = true;

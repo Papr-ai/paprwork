@@ -16,6 +16,9 @@ import { papr as paprFilesModule } from "./papr-files.ts";
 import { papr as paprConnectModule } from "./papr-connect.ts";
 import { search as paprSearch } from "./papr-search.ts";
 import { onHandoff, type PaprHandoff } from "./papr-handoff.ts";
+import { notify, onNotificationAction, people, type PaprNotificationAction, type PaprNotifyOptions, type PaprNotifyResult, type PaprPerson } from "./papr-notify.ts";
+// Registers <papr-notifications> (the bell for published apps; hidden inside Papr Work).
+import "./papr-notifications.ts";
 import {
   subscribeJobEvents,
   type SubscribeJobEventsOptions,
@@ -31,8 +34,13 @@ import {
 export { askConfirm, askText, showAlert };
 export { subscribeJobEvents };
 export { onHandoff };
+export { notify, onNotificationAction, people };
 export type {
   PaprHandoff,
+  PaprNotifyOptions,
+  PaprNotifyResult,
+  PaprPerson,
+  PaprNotificationAction,
   PreviewLifecyclePhase,
   PausablePreviewResource,
   SubscribeJobEventsOptions,
@@ -56,6 +64,12 @@ export const papr = {
   search: paprSearch,
   /** Claude's "Open in Papr" landed here while the app was open (or just opened it). */
   onHandoff,
+  /** Send a notification of a kind declared in metadata.json (notifications.kinds). */
+  notify,
+  /** Teammates you can notify with papr.notify({ to }). */
+  people,
+  /** Button presses (and Done) on your action items in Focus. */
+  onNotificationAction,
   preview: {
     onLifecycle: onPreviewLifecycle,
     onPreviewLifecycle,

@@ -23,6 +23,8 @@ export interface CloudAppChangeRequestDetail {
   /** Pending only: "clean" | "conflict" | "unknown" (server GitHub recheck). */
   mergeState?: string | null;
   supersededBy?: string | null;
+  /** Abandoned only: why the contributor's push failed ("expired" = never reported back). */
+  abandonReason?: string | null;
 }
 
 function normalizeDetail(raw: Record<string, unknown>): CloudAppChangeRequestDetail | null {
@@ -55,6 +57,7 @@ function normalizeDetail(raw: Record<string, unknown>): CloudAppChangeRequestDet
     resolvedAt: typeof raw.resolvedAt === "string" ? raw.resolvedAt : null,
     mergeState: typeof raw.mergeState === "string" ? raw.mergeState : null,
     supersededBy: typeof raw.supersededBy === "string" ? raw.supersededBy : null,
+    abandonReason: typeof raw.abandonReason === "string" ? raw.abandonReason : null,
   };
 }
 
@@ -73,6 +76,7 @@ export interface ListIncomingChangeRequestsOptions {
 
 async function fetchIncomingChangeRequests(
   status?: IncomingChangeRequestStatus,
+  opts: { names?: boolean } = {},
 ): Promise<CloudAppChangeRequestDetail[]> {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
   const response = await cloudApiFetch(`/v1/cloud/apps/changes/incoming${query}`);
@@ -80,7 +84,7 @@ async function fetchIncomingChangeRequests(
     return [];
   }
   const rawBody = (await response.json()) as { requests?: unknown[] };
-  const body = (await enrichIncomingChangeRequestsBody(rawBody)) as {
+  const body = (opts.names === false ? rawBody : await enrichIncomingChangeRequestsBody(rawBody)) as {
     requests?: unknown[];
   };
   const out: CloudAppChangeRequestDetail[] = [];
@@ -125,7 +129,8 @@ export class CloudAppChangeRequestService {
     if (!trimmed) {
       return null;
     }
-    const requests = await fetchIncomingChangeRequests();
+    // Callers here need the branch/PR, not the proposer's name: skip the members lookup.
+    const requests = await fetchIncomingChangeRequests(undefined, { names: false });
     return requests.find((r) => r.id === trimmed) ?? null;
   }
 }

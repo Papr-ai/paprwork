@@ -2,12 +2,13 @@
  * AuthFlow — host for the continuous pre-app onboarding flow.
  *
  *   signin (AuthWall) → org (OrgNamespaceSetup) → connect (ConnectAIStep)
- *     → recommend (RecommendStep) → app
+ *     → finish (FinishSetupStep) → new chat
  *
- * `recommend` is the last gated stage: the user picks their first automation
- * while still in setup, rather than being dropped into an empty workspace with
- * a dismissible tab. It releases the gate itself (see RecommendStep) because
- * installing needs the workspace tabs to exist.
+ * There is no recommendation screen any more: the new chat IS the next step.
+ * Its "Connect your tools" pill and Discover panel do what the old Recommend
+ * stage did, on the screen the user will actually live on. The final stage id
+ * is still "recommend" in storage and on the server so existing resume
+ * breadcrumbs keep working; it now renders FinishSetupStep.
  *
  * Owns the stage machine, the org-setup request listeners, and the single
  * "you are now authenticated" side effect. Children are presentational steps
@@ -23,7 +24,8 @@ import {
   type OrgNamespaceSetupRequest,
 } from "./OrgNamespaceSetup";
 import { ConnectAIStep } from "./ConnectAIStep";
-import { RecommendStep } from "./RecommendStep";
+import { FinishSetupStep } from "./FinishSetupStep";
+import { PlanStep } from "./PlanStep";
 import { transitionTo } from "../../utils/onboardingState";
 import {
   fetchRemoteOnboarding,
@@ -78,19 +80,17 @@ export function AuthFlow({ onComplete, devPreview, resume }: AuthFlowProps) {
   );
   const [setupRequest, setSetupRequest] =
     useState<OrgNamespaceSetupRequest | null>(devPreview?.orgRequest ?? null);
-  /**
-   * Did this USER already finish onboarding, on any machine? Read from Parse
-   * after sign-in, since onboarding state is per-user and the gate previously
-   * only remembered per-browser-profile.
-   */
-  const [alreadyOnboarded, setAlreadyOnboarded] = useState(false);
   /** Current stage for async callbacks (state updaters aren't a safe read). */
   const stageRef = useRef(stage);
   stageRef.current = stage;
-  /** Set when the user steps back from recommend → connect. */
-  const [returnedToConnect, setReturnedToConnect] = useState(false);
   /** True once main sends org/namespace setup — blocks signin → connect race. */
   const orgSetupPendingRef = useRef(false);
+  /**
+   * "Pick your plan" right after this user creates a new org. Local UI state on
+   * purpose (not a persisted stage): it only makes sense in the moment the org
+   * was made; on a relaunch the choice is still in Settings -> Billing.
+   */
+  const [showPlanStep, setShowPlanStep] = useState(false);
 
   // Server-side breadcrumb for resume + funnel drop-off. Not load-bearing for
   // navigation — the stage machine is still driven locally.
@@ -100,7 +100,7 @@ export function AuthFlow({ onComplete, devPreview, resume }: AuthFlowProps) {
     recordOnboardingStep(stage as OnboardingStepId);
     // `signin` and `org` own components emit no telemetry, so without this the
     // funnel starts at stage 3 and drop-off before sign-in is invisible.
-    // `connect` and `recommend` self-report (ConnectAIStep / RecommendedApps) —
+    // `connect` and the finish step self-report (ConnectAIStep / FinishSetupStep) —
     // emitting here too would double-count them.
     if (stage === "signin" || stage === "org") {
       trackEvent("paprwork_onboarding_step_viewed", {
@@ -119,7 +119,6 @@ export function AuthFlow({ onComplete, devPreview, resume }: AuthFlowProps) {
       void useProfileStore.getState().loadProfile({ force: true });
       const remote = await fetchRemoteOnboarding();
       if (remote?.completed) {
-        setAlreadyOnboarded(true);
         markAuthFlowCompleteLocal();
         transitionTo("completed");
         onComplete();
@@ -132,15 +131,12 @@ export function AuthFlow({ onComplete, devPreview, resume }: AuthFlowProps) {
   const handleSignedIn = useCallback(async () => {
     await identifyTelemetryAfterLogin();
     void useProfileStore.getState().loadProfile({ force: true });
-    // Only meaningful once we have a session; failures leave it false, which
-    // just means a returning user sees the recommend stage again.
     // Finished onboarding before (on any machine)? Then signing in is the whole
     // flow — straight into the app. Awaited on purpose: fire-and-forget let
     // the Connect screen render first, so returning users got re-onboarded.
     // Soft: offline / unreadable just falls through to the normal flow.
     const remote = devPreview ? undefined : await fetchRemoteOnboarding();
     if (remote?.completed) {
-      setAlreadyOnboarded(true);
       // Org setup still required (e.g. new workspace) — can't skip that.
       if (stageRef.current !== "org") {
         markAuthFlowCompleteLocal();
@@ -202,9 +198,20 @@ export function AuthFlow({ onComplete, devPreview, resume }: AuthFlowProps) {
         source="auth_wall"
         onComplete={() => {
           orgSetupPendingRef.current = false;
+          // A new org means this user owns it and can buy: offer the plan first.
+          if (setupRequest.needsOrg) setShowPlanStep(true);
           setSetupRequest(null);
           setStage("connect");
         }}
+      />
+    );
+  }
+
+  if (showPlanStep && stage === "connect") {
+    return (
+      <PlanStep
+        previewMode={Boolean(devPreview)}
+        onDone={() => setShowPlanStep(false)}
       />
     );
   }
@@ -219,45 +226,17 @@ export function AuthFlow({ onComplete, devPreview, resume }: AuthFlowProps) {
   }
 
   if (stage === "recommend") {
-    return (
-      <RecommendStep
-        onComplete={wrapComplete}
-        previewMode={Boolean(devPreview)}
-        onBack={() => {
-          setReturnedToConnect(true);
-          setStage("connect");
-        }}
-      />
-    );
+    return <FinishSetupStep onComplete={wrapComplete} previewMode={Boolean(devPreview)} />;
   }
 
   if (stage === "connect") {
     return (
       <ConnectAIStep
-        // Connecting no longer ends setup — the recommend stage does, unless
-        // this user already picked their first app on another machine.
-        onDone={(info) => {
-          // Only a returning, already-onboarded user who breezed through
-          // (provider already connected on this Mac) skips recommendations.
-          // Anyone who actually connected or saved a key HERE goes to
-          // recommend — before, `alreadyOnboarded` alone sent every account
-          // that had ever finished setup straight into the app after a
-          // successful sign-in, which looked like a broken flow.
-          const skipRecommend =
-            alreadyOnboarded && info?.auto === true && !returnedToConnect && !devPreview;
-          if (!skipRecommend) {
-            setStage("recommend");
-            return;
-          }
-          // Finished on another machine — don't reopen the local intent picker.
-          if (!devPreview) transitionTo("completed");
-          wrapComplete();
-        }}
+        // Connect is the last screen. The finish stage waits for the gateway,
+        // marks onboarding complete and opens a new chat.
+        onDone={() => setStage("recommend")}
         previewMode={Boolean(devPreview)}
-        returning={
-          returnedToConnect ||
-          Boolean(resume?.paprSignedIn && resume.initialStage === "connect")
-        }
+        returning={Boolean(resume?.paprSignedIn && resume.initialStage === "connect")}
       />
     );
   }

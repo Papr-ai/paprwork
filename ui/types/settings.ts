@@ -82,6 +82,7 @@ export type SettingsTab =
   | "connections"
   | "profile"
   | "team"
+  | "brand"
   | "billing"
   | "notifications"
   | "permissions"

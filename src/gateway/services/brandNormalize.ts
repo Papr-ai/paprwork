@@ -2,6 +2,7 @@
  * Normalize brand.json shapes (legacy agent output → canonical BrandTokens).
  */
 
+import { BRAND_STYLES, type BrandStyle } from "../../core/types/brand.js";
 import type {
   BrandColors,
   BrandFonts,
@@ -35,6 +36,7 @@ export const BRAND_JSON_CANONICAL_EXAMPLE = `{
   "colors": {
     "primary": "#0161E0",
     "accent": "#0CCDFF",
+    "highlight": "#00FEFE",
     "background": "#FFFFFF",
     "text": "#131417"
   },
@@ -70,6 +72,7 @@ export function normalizeBrandTokens(raw: unknown): BrandTokens {
   if (colorsRaw) {
     const primary = readStringField(colorsRaw, "primary");
     const accent = readStringField(colorsRaw, "accent");
+    const highlight = readStringField(colorsRaw, "highlight");
     const background =
       readStringField(colorsRaw, "background") ??
       readStringField(colorsRaw, "backgroundLight");
@@ -78,6 +81,7 @@ export function normalizeBrandTokens(raw: unknown): BrandTokens {
       readStringField(colorsRaw, "textLight");
     if (primary) colors.primary = primary;
     if (accent) colors.accent = accent;
+    if (highlight) colors.highlight = highlight;
     if (background) colors.background = background;
     if (text) colors.text = text;
   }
@@ -102,6 +106,8 @@ export function normalizeBrandTokens(raw: unknown): BrandTokens {
   }
 
   const voice = readStringField(raw, "voice");
+  const styleRaw = readStringField(raw, "style")?.toLowerCase();
+  const style = BRAND_STYLES.includes(styleRaw as BrandStyle) ? (styleRaw as BrandStyle) : undefined;
 
   let sources: BrandSource[] | undefined;
   if (Array.isArray(raw.sources)) {
@@ -122,6 +128,7 @@ export function normalizeBrandTokens(raw: unknown): BrandTokens {
   if (Object.keys(fonts).length > 0) result.fonts = fonts;
   if (Object.keys(logo).length > 0) result.logo = logo;
   if (voice) result.voice = voice;
+  if (style) result.style = style;
   if (sources && sources.length > 0) result.sources = sources;
 
   return result;

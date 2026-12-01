@@ -1,0 +1,60 @@
+/**
+ * Connectors › Texting: connect = verify your number, then Pen texts first.
+ */
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+
+const send = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/gateway", () => ({ gateway: { send: (t: string, p: unknown) => send(t, p) } }));
+
+import { TextingRow } from "../components/Settings/TextingRow";
+
+const PEN = "+14155550100";
+
+describe("TextingRow", () => {
+  beforeEach(() => send.mockReset());
+
+  it("not connected: Connect shows the phone field; verifying makes Pen text first", async () => {
+    let verified = false;
+    send.mockImplementation(async (type: string) => {
+      if (type === "account:phone-get") return { success: true, data: { phone: null, verified: false, penLine: PEN } };
+      if (type === "account:phone-start") return { success: true, data: { phone: "+14155550142", verified: false } };
+      if (type === "account:phone-verify") { verified = true; return { success: true, data: { phone: "+14155550142", verified: true } }; }
+      if (type === "account:phone-hello") return { success: true, data: { phone: "+14155550142", verified: true, penLine: PEN } };
+      return { success: false, data: { unexpected: type } };
+    });
+    await act(async () => { render(<TextingRow />); });
+    expect(screen.getByText(/Text Pen from your phone/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Connect"));
+
+    fireEvent.change(screen.getByLabelText(/Phone/), { target: { value: "415 555 0142" } });
+    await act(async () => fireEvent.click(screen.getByText("Send code")));
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "482193" } });
+    await act(async () => fireEvent.click(screen.getByText("Verify")));
+
+    expect(verified).toBe(true);
+    expect(send).toHaveBeenCalledWith("account:phone-hello", {});
+    expect(screen.getByText(/Connected · \+1 \(415\) 555-0142 · Text Pen at \+1 \(415\) 555-0100/)).toBeTruthy();
+    expect(screen.getByText(/Pen just texted/)).toBeTruthy();
+  });
+
+  it("already verified in Profile: shows Connected, no code step", async () => {
+    send.mockImplementation(async (type: string) =>
+      type === "account:phone-get" ? { success: true, data: { phone: "+14155550142", verified: true, penLine: PEN } } : { success: true, data: {} });
+    await act(async () => { render(<TextingRow />); });
+    expect(screen.getByText(/Connected · \+1 \(415\) 555-0142/)).toBeTruthy();
+    expect(screen.queryByText("Connect")).toBeNull();
+    await act(async () => fireEvent.click(screen.getByText("Text me")));
+    expect(send).toHaveBeenCalledWith("account:phone-hello", {});
+  });
+
+  it("Not now closes the form without saving", async () => {
+    send.mockImplementation(async () => ({ success: true, data: { phone: null, verified: false } }));
+    await act(async () => { render(<TextingRow />); });
+    fireEvent.click(screen.getByText("Connect"));
+    expect(screen.getByLabelText(/Phone/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Not now"));
+    expect(screen.queryByLabelText(/Phone/)).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});

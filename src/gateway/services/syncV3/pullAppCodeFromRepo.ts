@@ -696,6 +696,14 @@ export async function pullAppCodeFromRepo(
       });
       const { revalidateAppDirty } = await import("./appDirtyState.js");
       await revalidateAppDirty(getPaprRoot(), trimmed);
+      if (!options.dryRun) {
+        // Live = the web's HEAD, whatever was kept locally. Awaited: the clone
+        // is removed when this function returns.
+        const live = await import("../liveCode/liveCodeCopy.js");
+        await live.writeLiveCode(trimmed, upstreamFiles).catch((err: unknown) => {
+          console.warn(`[PullAppCode] ${trimmed}: Live copy not updated:`, err instanceof Error ? err.message : err);
+        });
+      }
     }
 
     if (updatedFiles.length > 0) {
@@ -713,6 +721,23 @@ export async function pullAppCodeFromRepo(
 
     if (conflictFiles.length === 0) {
       await writeAppRepoCommitCursor(trimmed, head.commitSha);
+    }
+
+    // A merged proposal or the publisher may have linked a database this
+    // workspace has never seen: register it so it resolves (and isn't pruned
+    // as "missing" by the next publish reconcile).
+    try {
+      const linkedRaw = await fs.readFile(
+        path.join(getPaprAppsRoot(), trimmed, "linked-databases.json"),
+        "utf8",
+      );
+      const { getDatabaseRegistryService } = await import("../DatabaseRegistryService.js");
+      const adopted = await getDatabaseRegistryService().adoptLinkedDatabasesFile(linkedRaw);
+      if (adopted.length > 0) {
+        console.log(`[PullAppCode] ${trimmed}: registered linked database(s) ${adopted.join(", ")}`);
+      }
+    } catch {
+      /* no linked-databases.json */
     }
 
     // db.ts is generated from data-sources.json; rebuild it after every pull so
@@ -740,6 +765,13 @@ export async function pullAppCodeFromRepo(
     });
     for (const registryRelativePath of hydratedFromAppTree.copied) {
       registryMigrationsCopied.push(registryRelativePath);
+    }
+
+    // A migration deleted on the web stays here (history), so one an older
+    // build misfiled would stay pending forever: move those aside.
+    {
+      const { quarantineMisfiledForApp } = await import("../jobs/misfiledMigrations.js");
+      await quarantineMisfiledForApp(paprDir, trimmed).catch(() => []);
     }
 
     if (deletedFiles.length > 0) {
