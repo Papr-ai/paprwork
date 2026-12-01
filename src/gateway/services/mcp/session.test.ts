@@ -121,4 +121,14 @@ describe("memoryHandoff", () => {
     const limited = vi.fn(async () => new Response("{}", { status: 429 }));
     await expect(memoryHandoff("m", limited as unknown as typeof fetch)(caller, {})).rejects.toThrow(/Too many/);
   });
+
+  it("forget drops the cached caller so the next call asks memory again (workspace switch)", async () => {
+    const { exchange, fetchImpl } = setup([ok(), ok({ organizationId: "o9", sessionToken: "r:new" })]);
+    expect((await exchange("tok", NOW / 1000 + 600)).organizationId).toBe("o1");
+    expect((await exchange("tok", NOW / 1000 + 600)).organizationId).toBe("o1");
+    exchange.forget?.("tok");
+    const after = await exchange("tok", NOW / 1000 + 600);
+    expect(after).toMatchObject({ organizationId: "o9", sessionToken: "r:new" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
 });
