@@ -316,6 +316,16 @@
   background: color-mix(in srgb, var(--cx-warn) 16%, transparent);
 }
 
+.cx-note--bad {
+  background: color-mix(in srgb, var(--cx-bad) 12%, transparent);
+}
+
+.cx-in--bad,
+.cx-in--bad:focus {
+  border-color: var(--cx-bad);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cx-bad) 18%, transparent);
+}
+
 .cx-note p {
   margin: 0;
   color: var(--cx-mid);
@@ -324,6 +334,17 @@
 .cx-note .cx-btn {
   justify-self: start;
   margin-top: 6px;
+}
+
+.cx-note__btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.cx-note__btns .cx-btn {
+  margin-top: 0;
 }
 
 .cx-fine {

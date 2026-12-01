@@ -205,6 +205,22 @@ export interface IsolatedJobRunDiagnostics {
   maxTurns?: number;
 }
 
+/** Any tool that names an app, job or repo path also adopts it in the on-device code index (fire-and-forget). */
+async function wrapToolsForCodeIndex<T extends Record<string, any>>(tools: T): Promise<T> {
+  try {
+    const [{ wrapToolsWithIndexOnTouch }, { noteCodeEmbedTouch }, { getPaprRoot }] = await Promise.all([
+      import("../../core/tools/codeEmbed/touch.js"),
+      import("../../core/tools/codeEmbed/runtime.js"),
+      import("../../core/utils/paprRoot.js"),
+    ]);
+    return wrapToolsWithIndexOnTouch(tools, noteCodeEmbedTouch, () => {
+      try { return getPaprRoot(); } catch { return undefined; }
+    });
+  } catch {
+    return tools;
+  }
+}
+
 export class AgentService {
   private storageManager: StorageManager;
   private sessionManager: ChatSessionManager;
@@ -1532,6 +1548,8 @@ export class AgentService {
       const focusAppId = options?.focusContext?.activeApp?.appId;
       setToolContext(chatId, {
         turnMetrics,
+        userMessage,
+        assistantMessageId,
         ...(focusAppId ? { activeAppId: focusAppId } : {}),
         ...(Object.keys(mergedJobEnv).length > 0
           ? { jobEnv: mergedJobEnv }
@@ -1762,7 +1780,9 @@ export class AgentService {
       // attributed to this turn's answer.
       resetSearchOutcomes(chatId);
       const registryTools = wrapToolsWithMemorySearchFirstGate(
-        this.toolRegistry.getToolsForMastra(options?.allowedToolIds),
+        await wrapToolsForCodeIndex(
+          this.toolRegistry.getToolsForMastra(options?.allowedToolIds),
+        ),
       );
 
       // Which schemas ride in the request. Decided once, here, and never
@@ -3577,6 +3597,13 @@ export class AgentService {
         usage: tokenUsage,
         delegationFinishFor: delegationFinishFor ?? undefined,
       });
+      // Searches that ran this turn recorded their searchId by toolCallId; copy
+      // them onto the stored tool calls so the local row and the synced row both
+      // name the QueryLog each call produced.
+      {
+        const { applySearchTags } = await import("./storage/trainingSync.js");
+        applySearchTags(assistantMsg.toolCalls);
+      }
       const streamStorage = resolveStreamStorage();
       if (streamStorage) {
         if (checkpointInserted) {

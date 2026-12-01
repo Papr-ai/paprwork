@@ -39,6 +39,7 @@ if (!globalThis.crypto) {
 
 import express from "express";
 import { registerVaultRoutes, wireVaultKeyChanges } from "./routes/vaultRoutes.js";
+import { registerTrainingConsentRoutes } from "./routes/trainingConsentRoutes.js";
 import { createServer } from "http";
 import { WebSocketServer } from "ws";
 import path from "path";
@@ -3614,6 +3615,29 @@ async function startGateway(): Promise<void> {
     lapRouteRegistrationSection("cloud-proxy");
 
     // ── Cloud Sync Status + Triggers ─────────────────────────────────────
+    // On-device code search (papr-embed-code): tier, model, backend, index size. Read-only.
+    app.get("/api/code-embed/status", async (_req, res) => {
+      try {
+        const { getCodeEmbedRuntime } = await import("../core/tools/codeEmbed/runtime.js");
+        const rt = await getCodeEmbedRuntime();
+        res.json(rt ? { enabled: true, ...rt.info() } : { enabled: false });
+      } catch (e) {
+        res.status(500).json({ enabled: false, error: (e as Error).message });
+      }
+    });
+
+    // Resource governor: memory state, caps, leases and the agent-started processes being measured. Read-only.
+    app.get("/api/system/resources", async (_req, res) => {
+      try {
+        const { getResourceGovernor } = await import("../core/system/resourceGovernor.js");
+        const g = getResourceGovernor();
+        await g.refresh();
+        res.json(g.status());
+      } catch (e) {
+        res.status(500).json({ error: (e as Error).message });
+      }
+    });
+
     app.get("/api/sync/status", (_req, res) => {
       const sync = getCloudSyncService();
       if (!sync) {
@@ -4330,6 +4354,13 @@ async function startGateway(): Promise<void> {
 
     registerVaultRoutes(app, getVaultSyncService);
 
+    registerTrainingConsentRoutes(app, {
+      getClient: async () => {
+        const { getPaprClient } = await import("../core/tools/paprClient.js");
+        return getPaprClient().catch(() => null);
+      },
+    });
+
     // Renderer telemetry: validate sync, respond immediately, forward async (never block hot path).
     app.post("/api/telemetry/events", (req, res) => {
       const prepared = prepareRendererTelemetry(req.body);
@@ -4892,6 +4923,12 @@ async function startGateway(): Promise<void> {
     lapRouteRegistrationSection("mini-app-hosting-and-preview-routes");
 
     gatewayReady = true;
+    if (!isCloudAgentGatewayMode()) {
+      // On-device code search: fetch + verify the model for new and existing users after startup settles.
+      void import("../core/tools/codeEmbed/runtime.js").then((m) => m.startCodeEmbedInBackground()).catch(() => undefined);
+      // Memory governor: sample pressure from startup so the agent cap and leases react before the first heavy command.
+      void import("../core/system/resourceGovernor.js").then((m) => m.getResourceGovernor().start()).catch(() => undefined);
+    }
     const { markGatewayRoutesReady } =
       await import("./services/gatewayReadiness.js");
     markGatewayRoutesReady();
