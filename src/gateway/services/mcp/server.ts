@@ -49,6 +49,7 @@ import { allowedIn, LISTED_SUFFIX, loadListingPolicy, personalConnectorNote, spl
 import { memoryAppSearch, registerSearchTool, type AppSearchFn } from "./searchTool.js";
 import { memoryFindTools, registerFindToolsTool, type FindToolsFn } from "./findTools.js";
 import { memoryAccountApi, registerAccountTools, type AccountApi } from "./accountTools.js";
+import { memoryWorkspaceApi, registerWorkspaceTools, type WorkspaceApi } from "./workspaceTools.js";
 import { loopbackTunnel, registerDataTools, type Tunnel } from "./dataTools.js";
 import { memoryBuildApi, registerBuildTools, type BuildApi } from "./buildTools.js";
 
@@ -126,6 +127,8 @@ export interface BuildDeps {
   findTools?: FindToolsFn;
   /** Account and billing tools (whoami, usage, credits, plan). */
   account?: AccountApi;
+  /** List/switch the workspace this connection works in. */
+  workspace?: WorkspaceApi;
   /** Data and job tools. Defaults to the loopback tunnel; null turns them off. */
   tunnel?: Tunnel | null;
   /** Usage events (connector, tool, outcome). Absent in tests. */
@@ -375,6 +378,7 @@ export function buildMcpServer(
   }
 
   if (deps.account) registerAccountTools(server, caller, deps.account);
+  if (deps.workspace) registerWorkspaceTools(server, deps.workspace);
   if (deps.build) registerBuildTools(server, deps.build);
   if (deps.tunnel !== null) {
     registerDataTools(server, {
@@ -469,6 +473,7 @@ async function handleMcpPost(
   accountFor: ((caller: McpCaller) => AccountApi) | undefined,
   buildFor: ((caller: McpCaller) => BuildApi) | undefined,
   findFor: ((caller: McpCaller) => FindToolsFn) | undefined,
+  workspaceFor: ((token: string) => WorkspaceApi) | undefined,
   req: Request,
   res: Response,
   scope?: AppScope,
@@ -492,7 +497,7 @@ async function handleMcpPost(
   const { shown, personalOnly } = splitForConnector(listing.mode, listing.policy, apps);
   // memory searches every app the user can open; the listed and per-app connectors show fewer, so they rank locally.
   const findToolsFor = listing.mode === "personal" && !scope ? findFor : undefined;
-  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}) };
+  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}), ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}) };
   const connector = scope ? "app" : listing.mode;
   const track = mcpTracker(caller.userId, mcpClientFrom(req.headers["user-agent"]), connector);
   if (isConnectNotification(req.body)) track.connected();
@@ -529,6 +534,8 @@ export function registerMcpRoutes(
     build?: ((caller: McpCaller) => BuildApi) | null;
     /** null: papr_find_tools ranks the loaded catalog by words instead of asking memory. */
     findTools?: ((caller: McpCaller) => FindToolsFn) | null;
+    /** null disables the workspace tools. Default: memory, when the session exchange is on. */
+    workspace?: ((token: string) => WorkspaceApi) | null;
     /** Shared-client OAuth facade. Defaults to PAPR_MCP_OAUTH_CLIENT_ID; null disables. */
     oauthFacade?: OAuthFacadeConfig | null;
   },
@@ -545,6 +552,14 @@ export function registerMcpRoutes(
   const accountFor = opts.account === null ? undefined : (opts.account ?? ((caller: McpCaller) => memoryAccountApi(memoryBaseUrl, caller)));
   const buildFor = opts.build === null ? undefined : (opts.build ?? ((caller: McpCaller) => memoryBuildApi(memoryBaseUrl, caller)));
   const findFor = opts.findTools === null ? undefined : (opts.findTools ?? ((caller: McpCaller) => memoryFindTools(memoryBaseUrl, caller)));
+  // Needs memory's exchange: the choice is per connection (token), and switching re-mints its session.
+  const workspaceFor =
+    opts.workspace === null
+      ? undefined
+      : (opts.workspace ??
+        (exchange && cfg.serviceKey
+          ? (token: string) => memoryWorkspaceApi(memoryBaseUrl, cfg.serviceKey as string, token, () => exchange.forget?.(token))
+          : undefined));
   const facade = opts.oauthFacade === null ? undefined : (opts.oauthFacade ?? loadOAuthFacadeConfig());
   if (facade) registerOAuthFacade(app, cfg, facade);
   registerProtectedResourceMetadata(app, cfg, facade ? facadeIssuer(cfg) : undefined);
@@ -554,10 +569,10 @@ export function registerMcpRoutes(
     resourceMetadataUrl: protectedResourceMetadataUrl(cfg),
   });
   app.post(MCP_PATH, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, req, res).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res).catch(next);
   });
   app.post(`${MCP_PATH}${LISTED_SUFFIX}`, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, req, res, undefined, { mode: "listed", policy }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, { mode: "listed", policy }).catch(next);
   });
   app.post(`${MCP_PATH}/a/:namespaceId/:slug`, bearer, (req, res, next: NextFunction) => {
     const { namespaceId, slug } = req.params as Record<string, string>;
@@ -565,7 +580,7 @@ export function registerMcpRoutes(
       res.status(404).json({ jsonrpc: "2.0", error: { code: -32000, message: "Unknown Papr app" }, id: null });
       return;
     }
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, req, res, { namespaceId, slug }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, { namespaceId, slug }).catch(next);
   });
   // Stateless server: no standalone SSE stream and no sessions to delete.
   const notAllowed = (_req: Request, res: Response): void => {
