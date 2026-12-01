@@ -4,8 +4,9 @@
  *   GET  {memory}/v1/cloud/mcp/workspaces   Bearer <AI app token> + X-Papr-Service-Key
  *   POST {memory}/v1/cloud/mcp/workspace    { workspace } | { reset: true }
  *
- * Per connection: switching here moves only this AI app's connection. The desktop app, papr.ai,
- * Pen by text and other AI apps keep their workspace. Memory mints a new session on switch, so
+ * Shared across AI connectors: switching here moves every AI app signed in to the Papr connector with
+ * this Papr login (Claude, ChatGPT, other MCP clients). The desktop app, papr.ai and Pen by text keep
+ * their workspace. Per-connection isolation is planned (memory-dev-docs internal/planning). Memory mints a new session on switch, so
  * the host drops its cached caller for this token and the next request picks up the new tenant.
  */
 import { z } from "zod";
@@ -112,7 +113,7 @@ export function registerWorkspaceTools(server: McpServer, api: WorkspaceApi): vo
     {
       title: "Switch Papr workspace",
       description:
-        "Switch which Papr workspace this connection works in (memories, apps, data). Only this connection changes: the Papr desktop app, papr.ai and other AI apps keep theirs. Pass a workspace name or id, or default: true to go back to the account's default.",
+        "Switch which Papr workspace your AI connectors work in (memories, apps, data). This applies to every AI app connected with this Papr login (Claude, ChatGPT, other connectors); the Papr desktop app, papr.ai and Pen by text keep theirs. Pass a workspace name or id, or default: true to go back to the account's default.",
       inputSchema: z.object({
         workspace: z.string().min(1).max(200).optional().describe("Workspace name or id, as shown by papr_list_workspaces"),
         default: z.boolean().optional().describe("true: go back to the account's default workspace"),
@@ -126,7 +127,7 @@ export function registerWorkspaceTools(server: McpServer, api: WorkspaceApi): vo
         const l = await api.list().catch(() => null);
         const name = l?.workspaces.find((w) => w.workspaceId === out.workspaceId)?.name ?? args.workspace ?? "your default workspace";
         return {
-          ...text(`This connection now uses ${name}. Your other Papr apps keep their workspace.`),
+          ...text(`Switched to ${name} for AI apps connected with this Papr login (Claude, ChatGPT and other connectors). The Papr app and Pen by text keep their own workspace.`),
           structuredContent: { workspaceId: out.workspaceId ?? null, organizationId: out.organizationId ?? null, namespaceId: out.namespaceId ?? null, name },
         };
       } catch (e) {

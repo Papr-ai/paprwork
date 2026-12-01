@@ -48,7 +48,7 @@ describe("workspace tools", () => {
     const switchTo = vi.fn(fake().switchTo);
     const r = await (await connect(fake({ switchTo }))).callTool({ name: "papr_switch_workspace", arguments: { workspace: "acme" } });
     expect(switchTo).toHaveBeenCalledWith("acme");
-    expect(textOf(r)).toBe("This connection now uses Acme Labs. Your other Papr apps keep their workspace.");
+    expect(textOf(r)).toBe("Switched to Acme Labs for AI apps connected with this Papr login (Claude, ChatGPT and other connectors). The Papr app and Pen by text keep their own workspace.");
   });
 
   it("default: true resets; no args is an error", async () => {
