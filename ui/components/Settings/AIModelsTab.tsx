@@ -7,6 +7,7 @@ import { useCustomKeys } from "../../hooks/useCustomKeys";
 import { trackEvent } from "../../lib/telemetry";
 import { OAuthSection } from "./OAuthSection";
 import { ModelPickerSettings } from "./ModelPickerSettings";
+import { DefaultChatModelSetting } from "./DefaultChatModelSetting";
 import { AgentContextSettingsModal } from "./AgentContextSettingsModal";
 
 interface AIModelsTabProps {
@@ -227,6 +228,8 @@ export function AIModelsTab({ scrollToPickerModels = false }: AIModelsTabProps) 
           );
         })}
       </div>
+
+      <DefaultChatModelSetting />
 
       <ModelPickerSettings scrollIntoView={scrollToPickerModels} />
 

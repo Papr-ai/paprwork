@@ -155,3 +155,19 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.default-chat-model__select {
+  width: 100%;
+  max-width: 360px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--background-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--r-md);
+}
+
+.default-chat-model__select:focus {
+  outline: none;
+  border-color: rgb(var(--accent-rgb));
+}
