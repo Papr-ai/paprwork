@@ -223,6 +223,41 @@ Approve **merges the PR on GitHub** (via Papr GitHub App), then the owner's desk
 
 ---
 
+## Team copy can't reach the team's data ("cloud returned a different database")
+
+**Symptom:** a teammate's copy of a team app fails every read with
+`Can't reach the team's data for <db>: … the cloud returned a different database than this team copy uses`
+(newer builds name the app and link, e.g. `GTM Gap Audit — Report ("audit") expects this database from its publisher…`).
+"Get updates" may still say **Up to date**.
+
+**What it means:** this Mac refused a database token because it points at someone else's copy of that database. That's a safety check, not an outage: reading it would show the wrong (often empty) data. Almost always the cause is a **bad link in the copy's `data-sources.json`**: a link name the publisher uses (like `audit`) pointing at a *different* database, often another team app's.
+
+**Key facts:**
+- **Team install** (`papr-cloud-lineage.json` → `databasePolicy: "shared"`): same database ids as the publisher, data lives in the publisher's cloud copy. **Own-data copy** (Community install / Duplicate): new ids, own empty databases.
+- The publisher's links as last pulled are in `$PAPR_HOME/data/live-code/{appId}/data-sources.json`. Compare the teammate's `apps/{appId}/data-sources.json` against it.
+- Before v2.7.15, updates only **added** links, so a publisher could never remove a teammate's bad link by republishing. From v2.7.15: updates follow the publisher's removals and changes, and at startup a team copy drops a link that **duplicates** one of the publisher's link names but points at another database. The old file is backed up to `$PAPR_HOME/data/team-link-repairs/`.
+
+**Diagnose (in this order):**
+1. Read the error: note the database (`p-…-d-xxxxxxxx` → `db-xxxxxxxx`) and, if shown, the app and link.
+2. Find which apps link that database: `grep -l "db-xxxxxxxx" $PAPR_HOME/apps/*/data-sources.json`, then read each app's `metadata.json` title.
+3. For each, compare its `data-sources.json` with `data/live-code/{appId}/data-sources.json`. Look for the same `alias` twice, or an alias whose `dbId` differs from the publisher's.
+4. Is this database really another app's? Check which app the publisher uses it in. If another team app owns it, the link in *this* app is the mistake.
+5. Server side (Papr staff only): token requests for that database should log `shared=True app_scoped=True` for the publisher's segment.
+
+**Fix (least to most disruptive). Confirm with the user before changing files.**
+1. **Remove the bad link** from that app's `data-sources.json`, keeping the publisher's link for the same name. Then rebuild and reload the app. Never delete the database: it may be another app's real team data.
+2. **Restart Paprwork** (v2.7.15+): the startup repair drops duplicate bad links automatically, but only when the publisher's link for that name is also present.
+3. **Reinstall the app from Team Apps.** A team install reuses the same database ids and keeps the existing local data; it rewrites links from the publisher's version. Warn the user first: local code edits in that copy are lost unless they were proposed to the publisher.
+
+**Don'ts:**
+- Don't tell the publisher to republish or "link it too and not use it". Before v2.7.15 that can't remove a teammate's link, and the publisher linking it would point the token at the wrong owner.
+- Don't delete the "wrong" database. Only delete an **empty** stray copy (0 rows / 0 bytes in the teammate's own segment), after the app works again.
+- Don't "fix" it by turning off the check or pointing the copy at its own segment. That shows empty data and hides the real problem.
+
+**Verify:** the app loads the team's rows (compare a count with the publisher), and the error stops recurring.
+
+---
+
 ## Related docs
 
 - `docs/CLOUD_AGENT_GATEWAY_PLAN.md` — full lifecycle

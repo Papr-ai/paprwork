@@ -674,6 +674,8 @@ When a published app misbehaves on `apps.papr.ai` — stale data, missing job ru
 
 **Turso vs local mismatch:** `query_cloud_turso({ appId, alias, sql: "SELECT COUNT(*) FROM your_table" })` and compare to `read_app_data_health` or `papr_db_sync_status` — **never** bash `sqlite3` on registry replica DB files (bash blocks this; WAL wedge risk).
 
+**Teammate's copy fails with "Can't reach the team's data … different database":** usually a bad link (one of the publisher's link names pointing at another database) in that copy's `data-sources.json`. Follow `CLOUD_VS_DESKTOP_GUIDE.md` → "Team copy can't reach the team's data". Don't delete databases and don't ask the publisher to republish.
+
 **Do NOT use** `turso` CLI, `apps.papr.ai/api/db/query` from bash, or Memory API for cloud ops debugging — use the tools above (they use Papr credentials correctly).
 
 ---

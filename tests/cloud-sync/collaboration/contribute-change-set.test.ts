@@ -217,6 +217,18 @@ describe("platform file rules", () => {
     expect(JSON.parse(dataSourcesWithout(local, conflictingTeamSources(local, up))!).sources).toHaveLength(1);
   });
 
+  it("team pull: drafts and job links are never dropped for sharing a name", () => {
+    const up = JSON.stringify({ sources: [{ id: "db-c78:audit", dbId: "db-c78", alias: "audit", dbPath: "" }] });
+    const local = JSON.stringify({
+      sources: [
+        { id: "db-c78:audit", dbId: "db-c78", alias: "audit", dbPath: "/c" },
+        { id: "db-mine:audit", dbId: "db-mine", alias: "audit", dbPath: "/m" },
+        { id: "job-1:auto", jobId: "job-1", alias: "audit", dbPath: "/j" },
+      ],
+    });
+    expect(dataSourcesForPull(local, up, { teamCopy: true, isDraftDb: (id) => id === "db-mine" })).toBeNull();
+  });
+
   it("linked-databases: only new databases, without machine state", () => {
     const base = JSON.stringify({ version: 1, databases: { "db-1": { dbId: "db-1" } } });
     const local = JSON.stringify({

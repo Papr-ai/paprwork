@@ -97,6 +97,42 @@ interface DataSourcesPullOptions {
    * to a different database.
    */
   teamCopy?: boolean;
+  /**
+   * True for a database this copy created itself (a draft): never dropped for
+   * sharing a name with a publisher link. Unknown → treat as draft.
+   */
+  isDraftDb?: (dbId: string) => boolean;
+}
+
+interface TeamAliasIndex {
+  aliases: Set<string>;
+  dbIds: Set<string>;
+}
+
+/** Publisher link names, from DATABASE links only (job links are remapped per install). */
+function teamAliasIndex(sources: DataSourceEntry[]): TeamAliasIndex {
+  const dbSources = sources.filter((s) => typeof s.dbId === "string" && s.dbId.trim());
+  return {
+    aliases: new Set(dbSources.map(aliasOf).filter(Boolean) as string[]),
+    dbIds: new Set(dbSources.map((s) => (s.dbId as string).trim())),
+  };
+}
+
+/**
+ * A database link that gives one of the publisher's link names to a database
+ * the publisher doesn't use. Job-only links, drafts, and links whose database
+ * the publisher also uses never count.
+ */
+function givesPublisherNameToOtherDb(
+  s: DataSourceEntry,
+  pub: TeamAliasIndex,
+  isDraftDb?: (dbId: string) => boolean,
+): boolean {
+  const dbId = typeof s.dbId === "string" ? s.dbId.trim() : "";
+  if (!dbId || pub.dbIds.has(dbId)) return false;
+  const alias = aliasOf(s);
+  if (!alias || !pub.aliases.has(alias)) return false;
+  return !(isDraftDb?.(dbId) ?? false);
 }
 
 function aliasOf(s: DataSourceEntry): string | undefined {
@@ -131,8 +167,7 @@ export function dataSourcesForPull(
   const base = parseSources(options.baseRaw);
 
   const upstreamKeys = new Set(upstream.sources.map(sourceKey));
-  const upstreamDbIds = new Set(upstream.sources.map((s) => s.dbId).filter(Boolean) as string[]);
-  const upstreamAliases = new Set(upstream.sources.map(aliasOf).filter(Boolean) as string[]);
+  const pubIndex = teamAliasIndex(upstream.sources);
   const baseKeys = new Set((base?.sources ?? []).map(sourceKey));
 
   const kept = local.sources.filter((s) => {
@@ -140,10 +175,7 @@ export function dataSourcesForPull(
     if (upstreamKeys.has(key)) return true;
     // Removed (or re-pointed) by the publisher since the last sync.
     if (base && baseKeys.has(key)) return false;
-    if (options.teamCopy) {
-      const alias = aliasOf(s);
-      if (alias && upstreamAliases.has(alias) && !(s.dbId && upstreamDbIds.has(s.dbId))) return false;
-    }
+    if (options.teamCopy && givesPublisherNameToOtherDb(s, pubIndex, options.isDraftDb)) return false;
     return true;
   });
   const keptKeys = new Set(kept.map(sourceKey));
@@ -161,17 +193,31 @@ export function dataSourcesForPull(
 export function conflictingTeamSources(
   localRaw: string | undefined,
   publisherRaw: string | undefined,
+  options: {
+    isDraftDb?: (dbId: string) => boolean;
+    /**
+     * Only flag a link when this copy ALSO still has the publisher's link for
+     * that name (a duplicate). Used by the startup repair, which adds nothing
+     * back: dropping a lone link would leave the app without that name.
+     */
+    onlyDuplicates?: boolean;
+  } = {},
 ): DataSourceEntry[] {
   const local = parseSources(localRaw);
   const publisher = parseSources(publisherRaw);
   if (!local || !publisher) return [];
   const pubKeys = new Set(publisher.sources.map(sourceKey));
-  const pubDbIds = new Set(publisher.sources.map((s) => s.dbId).filter(Boolean) as string[]);
-  const pubAliases = new Set(publisher.sources.map(aliasOf).filter(Boolean) as string[]);
+  const pub = teamAliasIndex(publisher.sources);
+  const keptAliases = new Set(
+    local.sources
+      .filter((s) => typeof s.dbId === "string" && pub.dbIds.has(s.dbId.trim()))
+      .map(aliasOf)
+      .filter(Boolean) as string[],
+  );
   return local.sources.filter((s) => {
     if (pubKeys.has(sourceKey(s))) return false;
-    const alias = aliasOf(s);
-    return Boolean(alias && pubAliases.has(alias) && !(s.dbId && pubDbIds.has(s.dbId)));
+    if (!givesPublisherNameToOtherDb(s, pub, options.isDraftDb)) return false;
+    return !options.onlyDuplicates || keptAliases.has(aliasOf(s) as string);
   });
 }
 
