@@ -61,12 +61,16 @@ function loadDroplet(): Buffer | null {
     return dropletCache;
   }
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
+  const rawCandidates = [
     path.join(here, "../../resources/og/droplet.png"),
     path.join(here, "../../../src/resources/og/droplet.png"),
     path.join(process.cwd(), "src/resources/og/droplet.png"),
     path.join(process.cwd(), "dist/resources/og/droplet.png"),
-  ].map((p) => p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`));
+  ];
+  const candidates = rawCandidates.flatMap((p) => {
+    const unpacked = p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
+    return unpacked !== p ? [unpacked, p] : [p];
+  });
   for (const p of candidates) {
     try {
       dropletCache = fs.readFileSync(p);
