@@ -2,6 +2,7 @@
  * CommunityAppsView - Browse Papr Cloud + open-source community apps
  */
 
+import { useProgressiveList } from "../../hooks/useProgressiveList";
 import {
   useState,
   useEffect,
@@ -868,9 +869,13 @@ export function CommunityAppsView({
     );
   };
 
-  const renderCatalogGrid = (entries: CommunityCatalogEntry[]) => (
-    <div className="community-apps__grid">{entries.map((entry) => renderCatalogCard(entry))}</div>
-  );
+  const renderCatalogGrid = (entries: CommunityCatalogEntry[]) =>
+    bare ? (
+      // New chat: a page of cards at a time, so a big catalog doesn't load every preview at once.
+      <ProgressiveGrid entries={entries} render={(entry) => renderCatalogCard(entry)} />
+    ) : (
+      <div className="community-apps__grid">{entries.map((entry) => renderCatalogCard(entry))}</div>
+    );
 
   // Community "Featured": a publisher headline wins, then the most-installed app.
   const featured =
@@ -1089,6 +1094,22 @@ export function CommunityAppsView({
         />
       ) : null}
     </div>
+  );
+}
+
+function ProgressiveGrid({
+  entries,
+  render,
+}: {
+  entries: CommunityCatalogEntry[];
+  render: (entry: CommunityCatalogEntry) => ReactElement | null;
+}): ReactElement {
+  const { visible, hasMore, sentinelRef } = useProgressiveList(entries, 6);
+  return (
+    <>
+      <div className="community-apps__grid">{visible.map(render)}</div>
+      {hasMore ? <div ref={sentinelRef} className="nch-more" aria-hidden="true" /> : null}
+    </>
   );
 }
 
