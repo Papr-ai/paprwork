@@ -39,8 +39,9 @@ export interface CapabilityJob {
 
 export function capabilitiesFrom(cards: unknown, backend: unknown, jobs: CapabilityJob[]): AppCapabilities | null {
   const caps: AppCapabilities = { version: 1 };
-  const c = cards as { views?: unknown; summary?: unknown; whenToUse?: unknown; examples?: unknown } | null;
-  if (c && typeof c === "object" && c.views && typeof c.views === "object" && Object.keys(c.views).length) {
+  const c = cards as { views?: unknown; summary?: unknown; whenToUse?: unknown; examples?: unknown; app?: unknown } | null;
+  const hasViews = !!c && typeof c === "object" && !!c.views && typeof c.views === "object" && Object.keys(c.views).length > 0;
+  if (c && typeof c === "object" && (hasViews || (c.app && typeof c.app === "object"))) {
     caps.cards = c;
     if (typeof c.summary === "string") caps.summary = c.summary;
     if (typeof c.whenToUse === "string") caps.whenToUse = c.whenToUse;
