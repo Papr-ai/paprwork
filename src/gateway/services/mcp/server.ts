@@ -297,6 +297,7 @@ export function buildMcpServer(
           title,
           openUrl,
           ...(card ? { card } : {}),
+          ...(cards?.app ? { fullApp: true } : {}),
           ...(known?.cards.summary ?? known?.description ? { summary: known?.cards.summary ?? known?.description } : {}),
           ...(known?.cards.examples ? { examples: known.cards.examples } : {}),
           ...(known?.author ? { publisher: known.author } : {}),

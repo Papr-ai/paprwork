@@ -79,7 +79,7 @@ export class McpHostBridge {
     this.unlisten = this.port.listen((m) => this.receive(m));
     const result = await this.request("ui/initialize", {
       appInfo: this.appInfo,
-      appCapabilities: {},
+      appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
       protocolVersion: MCP_APPS_PROTOCOL_VERSION,
     });
     this.hostContext = (result.hostContext as HostContext) ?? {};
@@ -108,6 +108,22 @@ export class McpHostBridge {
       content: [{ type: "text", text }],
       ...(structuredContent ? { structuredContent } : {}),
     });
+  }
+
+  /** Ask the host for inline/fullscreen. Resolves to the mode actually set (hosts may refuse). */
+  async requestDisplayMode(mode: "inline" | "fullscreen"): Promise<string> {
+    const r = await this.request("ui/request-display-mode", { mode }).catch(() => ({}) as Json);
+    return typeof r.mode === "string" ? r.mode : "inline";
+  }
+
+  /** Any host request, for relaying a nested frame's calls (papr-app-nest). */
+  relay(method: string, params: Json): Promise<Json> {
+    return this.request(method, params);
+  }
+
+  /** Any host notification, for relaying a nested frame's notifications. */
+  relayNotify(method: string, params: Json): void {
+    this.notify(method, params);
   }
 
   reportSize(width: number, height: number): void {

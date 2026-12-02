@@ -62,15 +62,46 @@ function generic(sc, text) {
   open.classList.add("pc-solid");
   open.disabled = !sc.openUrl;
   open.onclick = () => request("ui/open-link", { url: sc.openUrl }).catch(() => {});
+  const exp = $("pc-exp");
+  exp.hidden = !sc.fullApp;
+  if (sc.fullApp) {
+    open.classList.remove("pc-solid");
+    exp.classList.add("pc-solid");
+    exp.onclick = () => expand(sc, text);
+  }
+}
+
+/** The whole app (dist/cards/app.html), fullscreen when the host allows it. */
+async function expand(sc, text) {
+  const exp = $("pc-exp");
+  exp.disabled = true; exp.textContent = "Opening…";
+  let mode = "inline";
+  try { mode = (await request("ui/request-display-mode", { mode: "fullscreen" }))?.mode || "inline"; } catch {}
+  const ok = await nested({ ...sc, card: { view: "app", result: { namespaceId: sc.namespaceId, slug: sc.slug, title: sc.title } } }, text, { full: true, inline: mode !== "fullscreen" });
+  exp.disabled = false; exp.textContent = "Expand";
+  if (!ok) { $("pc-note").textContent = "The full app isn't available here."; request("ui/request-display-mode", { mode: "inline" }).catch(() => {}); return; }
+  const back = document.createElement("button");
+  back.className = "pc-back"; back.textContent = "Back to card";
+  back.onclick = () => collapse(sc, text);
+  document.body.appendChild(back);
+}
+function collapse(sc, text) {
+  nest?.frame.remove(); nest = null;
+  document.querySelector(".pc-back")?.remove();
+  document.body.classList.remove("is-nested", "pc-full", "pc-inline");
+  request("ui/request-display-mode", { mode: "inline" }).catch(() => {});
+  generic(sc, text); size();
 }
 
 /** The app's own card, hosted here. Falls back to the generic frame if it doesn't start. */
-async function nested(sc, text) {
+async function nested(sc, text, opt = {}) {
   let html = "";
   try { html = (await request("tools/call", { name: "papr_card_html", arguments: { namespaceId: sc.namespaceId, slug: sc.slug, view: sc.card.view } }))?.structuredContent?.html || ""; } catch {}
-  if (!html) return generic(sc, text);
+  if (!html) { if (!opt.full) generic(sc, text); return false; }
   const f = document.createElement("iframe");
-  f.className = "pc-nest"; f.title = sc.title || sc.slug; f.style.height = "0px";
+  f.className = opt.full ? "pc-app" : "pc-nest"; f.title = sc.title || sc.slug;
+  if (opt.full) { f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups"); document.body.classList.add("pc-full"); document.body.classList.toggle("pc-inline", !!opt.inline); }
+  else f.style.height = "0px";
   const toNest = (m) => f.contentWindow && f.contentWindow.postMessage({ jsonrpc: "2.0", ...m }, "*");
   const result = { content: [{ type: "text", text: text || "" }], structuredContent: sc.card.result };
   let started = false;
@@ -83,7 +114,8 @@ async function nested(sc, text) {
     switch (m.method) {
       case "ui/initialize": started = true; reply({ protocolVersion: m.params?.protocolVersion || "${PROTOCOL}", hostInfo: { name: "papr", version: "1" }, hostCapabilities: { openLinks: {}, serverTools: {} }, hostContext: ctx }); return;
       case "ui/notifications/initialized": toNest({ method: "ui/notifications/tool-input", params: { arguments: {} } }); toNest({ method: "ui/notifications/tool-result", params: result }); return;
-      case "ui/notifications/size-changed": f.style.height = Math.ceil(m.params?.height || 0) + "px"; size(); return;
+      case "ui/request-display-mode": reply({ mode: opt.full ? "fullscreen" : "inline" }); return;
+      case "ui/notifications/size-changed": if (opt.full) return; f.style.height = Math.ceil(m.params?.height || 0) + "px"; size(); return;
       default:
         if (m.id === undefined) { send({ method: m.method, params: m.params }); return; }
         try { reply(await request(m.method, m.params)); } catch (err) { reply(null, err?.message || err); }
@@ -92,7 +124,8 @@ async function nested(sc, text) {
   document.body.classList.add("is-nested");
   f.srcdoc = html;
   document.body.appendChild(f);
-  setTimeout(() => { if (!started) { f.remove(); nest = null; document.body.classList.remove("is-nested"); generic(sc, text); size(); } }, 6000);
+  setTimeout(() => { if (!started) { f.remove(); nest = null; document.body.classList.remove("is-nested", "pc-full", "pc-inline"); document.querySelector(".pc-back")?.remove(); generic(sc, text); size(); } }, opt.full ? 15000 : 6000);
+  return true;
 }
 
 window.addEventListener("message", (e) => {
@@ -110,13 +143,14 @@ window.addEventListener("message", (e) => {
     sc.card?.view && sc.card?.result ? nested(sc, text) : generic(sc, text);
   } else if (m.method === "ui/notifications/host-context-changed") {
     theme(params);
+    if (params.displayMode === "inline" && document.body.classList.contains("pc-full") && !document.body.classList.contains("pc-inline")) document.querySelector(".pc-back")?.click();
     nest?.toNest({ method: m.method, params });
   } else if (m.method === "ui/resource-teardown") nest?.toNest({ id: "t" + seq++, method: m.method, params });
   if (m.id !== undefined && m.method) send({ id: m.id, result: {} });
 });
 
 new ResizeObserver(size).observe(document.documentElement);
-request("ui/initialize", { appInfo: { name: "papr-open-app", version: "2.0.0" }, appCapabilities: {}, protocolVersion: "${PROTOCOL}" })
+request("ui/initialize", { appInfo: { name: "papr-open-app", version: "2.0.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] }, protocolVersion: "${PROTOCOL}" })
   .then((r) => { theme(r.hostContext); send({ method: "ui/notifications/initialized", params: {} }); })
   .catch(() => {});
 `;
