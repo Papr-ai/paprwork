@@ -38,6 +38,8 @@
     "node_modules/playwright/**",
     "node_modules/playwright-core/**",
     "dist/resources/default-jobs/**",
+    "dist/resources/focus/**",
+    "dist/resources/goal-trackers/**",
     "dist/resources/job-sdk/**",
     "dist/resources/mini-app-sdk/**",
     "dist/resources/gallery-kit/**",

@@ -78,16 +78,17 @@ export function ensureDailyBriefJob(): Promise<string | null> {
 }
 
 async function ensureDailyBriefJobOnce(): Promise<string | null> {
-  const bundle = await dailyBriefBundleDir();
-  if (!bundle) return null;
-  const def = JSON.parse(await fs.readFile(path.join(bundle, "job.json"), "utf8")) as BundledBriefJob;
   const { getJobsService } = await import("./JobsService.js");
   const svc = getJobsService();
   await svc.initialize();
+  let job = findDailyBriefJob(await svc.listJobs(), await homeJobIdFromFile());
+
+  const bundle = await dailyBriefBundleDir();
+  if (!bundle) return job?.id ?? null;
+  const def = JSON.parse(await fs.readFile(path.join(bundle, "job.json"), "utf8")) as BundledBriefJob;
   const { normalizePortableJobPrompt } = await import("./jobs/normalizePortableJobPrompt.js");
   const command = normalizePortableJobPrompt(def.command);
 
-  let job = findDailyBriefJob(await svc.listJobs(), await homeJobIdFromFile());
   if (!job) {
     const id = randomUUID();
     await svc.installDefaultJob({
