@@ -42,6 +42,7 @@ import type {
   ClientTokenScope,
 } from "./types.js";
 import { rewriteSqlForTurso } from "./rewriteSqlForTurso.js";
+import { AclReadError, assertTableName, buildAclReadSql, type AclCaller, type AclReadRequest } from "./aclRead.js";
 import {
   CLIENT_SCOPE_SCHEMA_SQL,
   clientDeniedError,
@@ -679,6 +680,40 @@ export class TursoDbAdapter {
       : "";
 
     return { source, remoteSql, localTables: syncable };
+  }
+
+  /**
+   * Row-level read of one table for a signed-in caller (aclRead.ts): owner client,
+   * statement built server-side with the `_acl` filter for the caller's principals.
+   */
+  async aclRead(input: TursoDbActorInput & {
+    orgId: string;
+    namespaceId: string;
+    runtimeAuth: AppRuntimeRouteAuth;
+    config: AppDataSourcesFile;
+    sourceId?: string;
+    request: AclReadRequest;
+    caller: AclCaller;
+  }): Promise<DbQueryResult & { filtered: boolean }> {
+    const table = assertTableName(input.request.table);
+    const actors = this.toActors(input);
+    const { source } = await this.resolveSource(input.config, {
+      sourceId: input.sourceId,
+      sql: `SELECT * FROM ${quoteIdent(table)}`,
+      operation: "read",
+      orgId: input.orgId,
+      namespaceId: input.namespaceId,
+      actors,
+      runtimeAuth: input.runtimeAuth,
+    });
+    const client = await this.getClientForSource(input.orgId, input.namespaceId, actors, input.runtimeAuth, source);
+    const info = await client.execute(`PRAGMA table_info(${quoteIdent(table)})`);
+    const columns = info.rows.map((r) => String(r.name ?? "")).filter(Boolean);
+    if (!columns.length) throw new AclReadError(`No table named "${table}".`, 404, "table_missing");
+    const built = buildAclReadSql({ ...input.request, table }, columns, input.caller);
+    const result = await client.execute({ sql: built.sql, args: toLibsqlArgs(built.args) });
+    const rows = result.rows.map((row) => ({ ...row })) as Record<string, unknown>[];
+    return { rows, columns: rows.length ? Object.keys(rows[0]) : [], count: rows.length, source: source.alias, filtered: built.filtered };
   }
 
   async query(input: TursoDbActorInput & {

@@ -102,7 +102,9 @@ import {
 import { getMiniAppContentType } from "../../utils/miniAppStaticAssets.js";
 import {
   buildMiniAppAccessResponse,
+  isTeamAccessMode,
   mergeVerifiedCallerJobParams,
+  normalizeAppRole,
 } from "./miniAppAccess.js";
 import { configHasPerUserLinkedSources } from "./cloudAppPerUserAccess.js";
 import { applyPeopleAllowlist } from "./cloudAppPeopleAccess.js";
@@ -164,6 +166,7 @@ import {
   resolvePublishedAppRevision,
 } from "./publishedAppRevision.js";
 import { loadAppDataSourcesConfig } from "./cloudDatabaseRegistry.js";
+import { AclReadError, type AclReadRequest } from "./aclRead.js";
 import { getServiceSecret } from "../../../core/utils/serviceSecrets.js";
 
 export interface CloudAppHostDeps {
@@ -528,6 +531,7 @@ export class CloudAppHostService {
     registerNotifyRoutes(app, { caller: (req) => this.notifyCaller(req), people: (c) => this.notifyPeople(c) });
     app.get("/api/db/schema", (req, res) => this.handleSchema(req, res));
     app.post("/api/db/query", (req, res) => this.handleQuery(req, res));
+    app.post("/api/db/acl-read", (req, res) => void this.handleAclRead(req, res));
     const handleBatchQueryRoute = (req: Request, res: Response): void => {
       void this.handleBatchQuery(req, res);
     };
@@ -1586,6 +1590,65 @@ export class CloudAppHostService {
       res.json({ sources });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
+    }
+  }
+
+  /**
+   * Signed-in row-level read (Claude/ChatGPT papr_db_read, cards, apps): one table,
+   * filtered by `_acl` for the caller exactly like a backend action's
+   * acl_read_filter(). Publisher and app Admins read every row (desktop parity).
+   */
+  private async handleAclRead(req: Request, res: Response): Promise<void> {
+    try {
+      if (!this.enforceDbRateLimit(req, res, "read")) return;
+      const body = (req.body ?? {}) as { appId?: string; sourceId?: string } & Partial<AclReadRequest>;
+      const ctx = await this.resolveDbAppContext(req, res, body.appId);
+      if (!ctx) return;
+      const { runtimeAuth, access } = ctx;
+      if (!access.canRead) {
+        await this.respondAccessDenied(req, res, runtimeAuth);
+        return;
+      }
+      const caller = this.callerFor(req, runtimeAuth, access);
+      if (!caller.loggedIn || !caller.userId) {
+        res.status(401).json({ error: "Sign in to read private data.", code: "sign_in_required" });
+        return;
+      }
+      const role = normalizeAppRole(access.role);
+      const isPublisher = caller.userId === access.userId;
+      const config = await this.loadDataSources(runtimeAuth);
+      const result = await this.turso.aclRead({
+        orgId: access.orgId,
+        namespaceId: access.namespaceId,
+        ...this.tursoDbRequest(access, runtimeAuth),
+        runtimeAuth,
+        config,
+        sourceId: body.sourceId,
+        request: {
+          table: String(body.table ?? ""),
+          columns: body.columns,
+          where: body.where,
+          orderBy: body.orderBy,
+          limit: body.limit,
+        },
+        caller: {
+          userId: caller.userId,
+          role,
+          teamMember: isTeamAccessMode(access.mode),
+          fullAccess: isPublisher || role === "admin",
+        },
+      });
+      console.log(
+        `[CloudAppHost] acl-read ns=${runtimeAuth.namespaceId} slug=${runtimeAuth.slug} table=${String(body.table)} ` +
+          `caller=${caller.userId} role=${role ?? "-"} full=${isPublisher || role === "admin"} rows=${result.count} via=${req.get("x-papr-via") ?? "web"}`,
+      );
+      res.json(result);
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e instanceof AclReadError ? e.status : (e.status ?? 500)).json({
+        error: e.message,
+        ...(e.code ? { code: e.code } : {}),
+      });
     }
   }
 
