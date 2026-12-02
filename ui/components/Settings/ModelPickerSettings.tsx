@@ -10,6 +10,7 @@ import {
 } from "../../constants/modelPicker";
 import { useModelPickerSettings } from "../../hooks/useModelPickerSettings";
 import { DefaultChatModelSetting } from "./DefaultChatModelSetting";
+import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore";
 import "./ModelPickerSettings.css";
 
 const LOCAL_GROUP = "Ollama (On-Device)";
@@ -27,15 +28,30 @@ export function ModelPickerSettings({
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
 
-  // Wait for the list to load: the sections above (providers) also settle
-  // async, so scrolling on mount lands short or at the top.
+  // Scroll here when asked: via the prop (event path) or a pending section in
+  // the navigation store ("More models" in chat, which can fire before
+  // Settings is listening). Wait until the list has loaded, since the
+  // provider sections above settle async and an early scroll lands short.
+  const pendingSection = useSettingsNavigationStore((s) => s.pendingSection);
+  const [scrollRequest, setScrollRequest] = useState(0);
+
   useEffect(() => {
-    if (!scrollIntoView || !loaded) return;
+    if (scrollIntoView) setScrollRequest((n) => n + 1);
+  }, [scrollIntoView]);
+
+  useEffect(() => {
+    if (pendingSection !== "picker-models") return;
+    useSettingsNavigationStore.getState().acknowledgeSection();
+    setScrollRequest((n) => n + 1);
+  }, [pendingSection]);
+
+  useEffect(() => {
+    if (!scrollRequest || !loaded) return;
     const timer = window.setTimeout(() => {
       sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [scrollIntoView, loaded]);
+  }, [scrollRequest, loaded]);
 
   const persistIds = useCallback(
     async (ids: string[]) => {
