@@ -14,6 +14,14 @@ describe("papr-app-frame", () => {
 });
 
 describe("papr-app-frame refresh", () => {
+  it("leaves Refresh to the Papr card when nested inside it", async () => {
+    const src = await import("node:fs").then((fs) => fs.readFileSync("src/resources/mini-app-sdk/papr-app-frame.ts", "utf8"));
+    expect(src).toMatch(/hostInfo\?\.name !== "papr"\) addRefreshButton/);
+    const card = await import("node:fs").then((fs) => fs.readFileSync("src/gateway/services/mcp/spikeCard.ts", "utf8"));
+    expect(card).toContain("pc-refresh");
+    expect(card).toContain("nest?.reload()");
+  });
+
   it("adds one Refresh button that reloads the frame", async () => {
     const { addRefreshButton } = await import("../../src/resources/mini-app-sdk/papr-app-frame.ts");
     const reload = vi.fn();
