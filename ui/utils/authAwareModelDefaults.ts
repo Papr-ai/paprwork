@@ -52,6 +52,12 @@ export function isRestrictedChatGptOnly(status: AuthStatus): boolean {
   );
 }
 
+/** Signed in to ChatGPT on a Free / Go plan, whatever else is connected. */
+export function hasRestrictedChatGptPlan(status: AuthStatus): boolean {
+  const plan = status.openai.chatgptPlan;
+  return status.openai.oauth && !!plan && RESTRICTED_CHATGPT_PLANS.has(plan);
+}
+
 function hasDirectCloudAuth(status: AuthStatus): boolean {
   return (
     status.openai.oauth ||
@@ -118,8 +124,9 @@ export function filterAccessibleModels(
 }
 
 /**
- * Picker list for this user: their saved list, plus Luna for a Free / Go
- * ChatGPT sign-in (it is the one model that plan runs, and their default).
+ * Picker list for this user: their saved list, plus Luna for any Free / Go
+ * ChatGPT sign-in — it is the one GPT model that plan runs, so it must be
+ * pickable even when Claude or Gemini is connected too.
  * Inserted just before the first GPT entry so it sits with the OpenAI models.
  */
 export function withChatGptPlanModels<T extends { id: string }>(
@@ -128,7 +135,7 @@ export function withChatGptPlanModels<T extends { id: string }>(
   catalog: readonly T[] = CHAT_MODELS as unknown as T[],
 ): T[] {
   const list = [...models];
-  if (!isRestrictedChatGptOnly(status)) return list;
+  if (!hasRestrictedChatGptPlan(status)) return list;
   if (list.some((m) => m.id === CHATGPT_RESTRICTED_DEFAULT_MODEL_ID)) return list;
   const luna = catalog.find((m) => m.id === CHATGPT_RESTRICTED_DEFAULT_MODEL_ID);
   if (!luna) return list;

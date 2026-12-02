@@ -63,4 +63,9 @@ describe("withChatGptPlanModels", () => {
     expect(withChatGptPlanModels(withLuna, status())).toHaveLength(5);
     expect(withChatGptPlanModels(saved, status({ chatgptPlan: "plus" }))).toHaveLength(4);
   });
+
+  it("adds Luna for Free / Go even when Claude is connected too", () => {
+    const both = status({}, { anthropic: { oauth: true, apiKey: false, preference: "oauth" } });
+    expect(withChatGptPlanModels(saved, both).map((m) => m.id)).toContain("gpt-5-6-luna");
+  });
 });
