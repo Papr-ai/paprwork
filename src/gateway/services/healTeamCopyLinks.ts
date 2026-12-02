@@ -16,15 +16,31 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { parseCloudAppLineageFile } from "../../core/utils/cloudAppLineage.js";
-import { usesSharedData } from "../../core/utils/copyAxes.js";
 import { getPaprAppsRoot } from "../../core/utils/paprRoot.js";
 import { CLOUD_LINEAGE_FILENAME } from "./CloudAppLineageService.js";
 import { conflictingTeamSources, dataSourcesWithout } from "./cloudSync/proposalFileMerge.js";
+import { getDatabaseRegistryService } from "./DatabaseRegistryService.js";
 import { liveCodeDir } from "./liveCode/liveCodeCopy.js";
 
 export interface TeamCopyLinkFix {
   appId: string;
   dropped: Array<{ alias?: string; dbId?: string }>;
+}
+
+/**
+ * Draft check for one copy: a database this copy created (registry schema
+ * owner = this app) is the collaborator's own and is never dropped. Registry
+ * unavailable → every database counts as a draft, so nothing is dropped.
+ */
+export function isDraftDbForCopy(appId: string): (dbId: string) => boolean {
+  return (dbId) => {
+    try {
+      const owner = getDatabaseRegistryService().getById(dbId)?.schemaOwnerAppId?.trim();
+      return owner === appId;
+    } catch {
+      return true;
+    }
+  };
 }
 
 async function readOrUndefined(file: string): Promise<string | undefined> {
@@ -34,18 +50,29 @@ async function readOrUndefined(file: string): Promise<string | undefined> {
 /** Drop conflicting links on one team copy. Null when nothing changed. */
 export async function healTeamCopyLinks(
   appId: string,
-  options: { appsRoot?: string; publisherDataSources?: string; dryRun?: boolean; skipSideEffects?: boolean } = {},
+  options: {
+    appsRoot?: string;
+    publisherDataSources?: string;
+    dryRun?: boolean;
+    skipSideEffects?: boolean;
+    isDraftDb?: (dbId: string) => boolean;
+  } = {},
 ): Promise<TeamCopyLinkFix | null> {
   const appDir = path.join(options.appsRoot ?? getPaprAppsRoot(), appId);
   const lineageRaw = await readOrUndefined(path.join(appDir, CLOUD_LINEAGE_FILENAME));
   const lineage = lineageRaw ? parseCloudAppLineageFile(lineageRaw) : null;
-  if (!lineage || !usesSharedData(lineage)) return null;
+  // Explicit team-data installs only (older policy-less track installs may be
+  // on their own databases with the same link names).
+  if (!lineage || lineage.databasePolicy !== "shared") return null;
   const localRaw = await readOrUndefined(path.join(appDir, "data-sources.json"));
   const publisherRaw =
     options.publisherDataSources ??
     (await readOrUndefined(path.join(liveCodeDir(appId), "data-sources.json")));
   if (!localRaw || !publisherRaw) return null;
-  const conflicts = conflictingTeamSources(localRaw, publisherRaw);
+  const conflicts = conflictingTeamSources(localRaw, publisherRaw, {
+    isDraftDb: options.isDraftDb ?? isDraftDbForCopy(appId),
+    onlyDuplicates: true,
+  });
   const next = dataSourcesWithout(localRaw, conflicts);
   if (!next) return null;
   if (!options.dryRun) {

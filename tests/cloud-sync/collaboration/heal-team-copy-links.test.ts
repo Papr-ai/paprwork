@@ -39,12 +39,42 @@ const bad = [
 describe("healTeamCopyLinks", () => {
   it("drops the link that gives a publisher name to another database on a team copy", async () => {
     const { root, dir } = await app("shared", bad);
-    const fix = await healTeamCopyLinks("app-1", { appsRoot: root, publisherDataSources: publisher, skipSideEffects: true });
+    const fix = await healTeamCopyLinks("app-1", { appsRoot: root, publisherDataSources: publisher, skipSideEffects: true, isDraftDb: () => false });
     expect(fix?.dropped).toEqual([{ alias: "audit", dbId: "db-f87" }]);
     const after = JSON.parse(await fs.readFile(path.join(dir, "data-sources.json"), "utf8"));
     expect(after.sources.map((s: { dbId: string }) => s.dbId)).toEqual(["db-c78", "db-9"]);
     // Idempotent.
-    expect(await healTeamCopyLinks("app-1", { appsRoot: root, publisherDataSources: publisher, skipSideEffects: true })).toBeNull();
+    expect(await healTeamCopyLinks("app-1", { appsRoot: root, publisherDataSources: publisher, skipSideEffects: true, isDraftDb: () => false })).toBeNull();
+  });
+
+  it("no false positives", async () => {
+    const no = () => false;
+    const opts = (root: string, pub = publisher, isDraftDb = no) => ({ appsRoot: root, publisherDataSources: pub, skipSideEffects: true, isDraftDb });
+    // Lone link under the publisher's name (no duplicate): not dropped by the repair.
+    let a = await app("shared", [{ id: "db-f87:audit", dbId: "db-f87", alias: "audit", dbPath: "/f" }]);
+    expect(await healTeamCopyLinks("app-1", opts(a.root))).toBeNull();
+    // A collaborator's own draft database that reuses the name.
+    a = await app("shared", bad);
+    expect(await healTeamCopyLinks("app-1", opts(a.root, publisher, (id) => id === "db-f87"))).toBeNull();
+    // Job link sharing a name with a publisher database link.
+    a = await app("shared", [bad[1], { id: "job-7:auto-discovered", jobId: "job-7", alias: "audit", dbPath: "/j" }]);
+    expect(await healTeamCopyLinks("app-1", opts(a.root))).toBeNull();
+    // Publisher name only on a JOB link: a database link with that name is fine.
+    const jobPub = JSON.stringify({ sources: [{ id: "job-1:x", jobId: "job-1", alias: "audit", dbPath: "" }] });
+    a = await app("shared", [{ id: "db-f87:audit", dbId: "db-f87", alias: "audit", dbPath: "/f" }]);
+    expect(await healTeamCopyLinks("app-1", opts(a.root, jobPub))).toBeNull();
+    // Same database under a second name: allowed.
+    a = await app("shared", [bad[1], { id: "db-c78:audit2", dbId: "db-c78", alias: "audit2", dbPath: "/c" }]);
+    expect(await healTeamCopyLinks("app-1", opts(a.root))).toBeNull();
+  });
+
+  it("older track installs without databasePolicy are not touched", async () => {
+    const { root, dir } = await app("shared", bad);
+    const p = path.join(dir, "papr-cloud-lineage.json");
+    const l = JSON.parse(await fs.readFile(p, "utf8"));
+    delete l.databasePolicy;
+    await fs.writeFile(p, JSON.stringify(l));
+    expect(await healTeamCopyLinks("app-1", { appsRoot: root, publisherDataSources: publisher, skipSideEffects: true, isDraftDb: () => false })).toBeNull();
   });
 
   it("never touches a copy on its own data", async () => {

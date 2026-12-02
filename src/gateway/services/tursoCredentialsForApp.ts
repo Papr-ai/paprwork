@@ -104,11 +104,11 @@ function judgedTeamCopies(databaseName: string) {
   // Only judge copies the install explicitly put on team data. Older linked
   // installs have no databasePolicy; some of them (public/link access) are
   // legitimately on their own data, so an own-segment token is correct there.
-  return copies.filter(
-    (c) =>
-      c.databasePolicy === "shared" &&
-      Boolean(c.source.orgId && c.source.namespaceId && c.source.userId),
-  );
+  // If any copy using this database can't be judged, judge none (same as
+  // before: unknown → accept the token).
+  const judgeable = (c: TeamCopyUsingDatabase) =>
+    c.databasePolicy === "shared" && Boolean(c.source.orgId && c.source.namespaceId && c.source.userId);
+  return copies.every(judgeable) ? copies : [];
 }
 
 /**
