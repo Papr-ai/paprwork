@@ -186,3 +186,35 @@ describe("shouldAutoOpenArtifactTab", () => {
     ).toBe(false);
   });
 });
+
+describe("open_app_beside_chat auto-open", () => {
+  const appId = "76ce6b76-6671-4847-a8a5-5a063823c16f";
+
+  it("opens the app beside the chat when the tool succeeds", () => {
+    const parsedResult = { success: true, data: { appId, title: "Sports Scoreboard" } };
+    expect(
+      shouldAutoOpenArtifactTab({
+        toolName: "open_app_beside_chat",
+        hasError: false,
+        hasResult: true,
+        parsedResult,
+        args: { appId },
+      }),
+    ).toBe(true);
+    expect(
+      resolveAppIdForAutoOpen({ toolName: "open_app_beside_chat", args: { appId }, parsedResult }),
+    ).toBe(appId);
+  });
+
+  it("does not open anything when the app is not installed", () => {
+    expect(
+      shouldAutoOpenArtifactTab({
+        toolName: "open_app_beside_chat",
+        hasError: false,
+        hasResult: true,
+        parsedResult: { success: false, error: "App not found on this machine" },
+        args: { appId },
+      }),
+    ).toBe(false);
+  });
+});
