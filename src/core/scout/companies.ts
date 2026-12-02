@@ -42,8 +42,9 @@ export const FIND_COMPANIES_DESCRIPTION =
   "structured criteria, or both (lookalikes narrowed by filters). Returns domain, name and match score. " +
   "Free-text descriptions aren't supported yet: give example domains instead. Use enrich_companies for details.";
 export const ENRICH_COMPANIES_DESCRIPTION =
-  "Get details for companies you already have (by domain): name, description, location, size, tech used, " +
-  "open roles and authority. Unknown domains come back in notFound; brand-new ones may be pending.";
+  "Get details for companies you already have (by domain): name, description and web authority. " +
+  "Location, size, tech used and open roles are returned when known (coverage is still sparse). " +
+  "Unknown domains come back in notFound; brand-new ones may be pending.";
 
 /** POST/GET to memory /v1/commons as the caller. Returns parsed JSON or throws ScoutError. */
 export type CommonsCall = (method: "GET" | "POST", path: string, body?: unknown) => Promise<unknown>;
