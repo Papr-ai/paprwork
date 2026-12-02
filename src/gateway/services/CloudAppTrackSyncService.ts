@@ -558,9 +558,13 @@ export class CloudAppTrackSyncService {
         if (filename === "data-sources.json" && localContent !== undefined && !options.discardLocal) {
           // Keep this machine's paths; follow the publisher's additions and
           // removals; on team data the publisher's link names win.
+          // Only installs explicitly on team data: older track installs without
+          // a policy may be on their own databases (different ids, same names).
+          const { isDraftDbForCopy } = await import("./healTeamCopyLinks.js");
           const next = dataSourcesForPull(localContent, upstreamContent, {
             baseRaw: baseFiles.get(filename),
-            teamCopy: onTeamData(lineage),
+            teamCopy: lineage.databasePolicy === "shared",
+            isDraftDb: isDraftDbForCopy(appId),
           });
           if (next === null) {
             skippedFiles.push(filename);

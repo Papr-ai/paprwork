@@ -52,6 +52,10 @@ Read:
 1. `CLOUD_VS_DESKTOP_GUIDE.md` — three sync lanes, scheduler routing, Turso pull on wake
 2. `get_cloud_sync_status({ appId?, jobId? })` — start here before debugging
 
+### Team app copy can't reach the team's data ("cloud returned a different database", "Can't reach the team's data")
+Read:
+1. `CLOUD_VS_DESKTOP_GUIDE.md` → "Team copy can't reach the team's data": usually a bad link in the copy's `data-sources.json`. Fix the link; never delete the database.
+
 ### User asks to "set up my workspace/agent" or onboard workflows
 Read:
 1. `AGENT_SETUP_WORKFLOW.md` — Interview → configure → scaffold → test
