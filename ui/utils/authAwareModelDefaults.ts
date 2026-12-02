@@ -24,6 +24,34 @@ export const CURATED_MODEL_PRIORITY: readonly string[] = [
   GLOBAL_INITIAL_DEFAULT_MODEL_ID,
 ];
 
+/** What Free / Go ChatGPT plans can run through ChatGPT sign-in. */
+export const CHATGPT_RESTRICTED_DEFAULT_MODEL_ID = "gpt-5-6-luna";
+
+const RESTRICTED_CHATGPT_PLANS = new Set(["free", "go"]);
+
+/** GPT models a Free / Go ChatGPT plan does not include (everything but Luna). */
+export function isChatGptPlanGatedModel(modelId: string): boolean {
+  return /^gpt-/.test(modelId) && !/luna/.test(modelId);
+}
+
+/**
+ * The only direct cloud route is a Free / Go ChatGPT sign-in. Sol / Terra /
+ * Astra (and Auto's OpenAI ladder) get turned into Luna by the gateway anyway,
+ * so open new chats on Luna and say what will actually answer.
+ */
+export function isRestrictedChatGptOnly(status: AuthStatus): boolean {
+  const plan = status.openai.chatgptPlan;
+  return (
+    status.openai.oauth &&
+    !!plan &&
+    RESTRICTED_CHATGPT_PLANS.has(plan) &&
+    !status.openai.apiKey &&
+    !status.anthropic.oauth &&
+    !status.anthropic.apiKey &&
+    !status.google.apiKey
+  );
+}
+
 function hasDirectCloudAuth(status: AuthStatus): boolean {
   return (
     status.openai.oauth ||
@@ -49,6 +77,10 @@ export function resolveAuthAwareDefaultModelIds(
     ];
   }
 
+  if (isRestrictedChatGptOnly(status)) {
+    return [CHATGPT_RESTRICTED_DEFAULT_MODEL_ID, ...CURATED_MODEL_PRIORITY];
+  }
+
   if (hasDirectCloudAuth(status) || status.paprProxy) {
     return CURATED_MODEL_PRIORITY;
   }
@@ -61,6 +93,7 @@ export function resolveAuthAwareDefaultModelIds(
  * so new chats open on something reachable — not a stale disconnected model.
  */
 export function resolveGlobalDefaultForAuth(status: AuthStatus): string {
+  if (isRestrictedChatGptOnly(status)) return CHATGPT_RESTRICTED_DEFAULT_MODEL_ID;
   // Any cloud path (OAuth, BYOK, or Papr Cloud proxy) can run Auto: the
   // router picks from whichever provider ladder the user can reach.
   if (hasDirectCloudAuth(status) || status.paprProxy) return "auto";

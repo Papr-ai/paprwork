@@ -105,6 +105,8 @@ export interface ElectronAPI {
         accountId?: string;
         expiresAt?: string;
         isExpired?: boolean;
+        /** ChatGPT plan from the sign-in token ("free", "go", "plus", …). */
+        planType?: string | null;
         error?: string;
       }>;
       disconnect: () => Promise<{ success: boolean; error?: string }>;
