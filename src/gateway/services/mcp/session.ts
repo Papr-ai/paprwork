@@ -14,7 +14,10 @@
 import { createHash } from "node:crypto";
 import { invalidToken, serverError, type McpCaller } from "./auth.js";
 
-export type McpSessionExchange = (token: string, tokenExpiresAt?: number) => Promise<McpCaller>;
+export type McpSessionExchange = ((token: string, tokenExpiresAt?: number) => Promise<McpCaller>) & {
+  /** Drop the cached caller for this token (after a workspace switch). */
+  forget?: (token: string) => void;
+};
 
 export interface MemoryExchangeOptions {
   fetchImpl?: typeof fetch;
@@ -109,7 +112,7 @@ export function memorySessionExchange(baseUrl: string, serviceKey: string, opts:
     }
   }
 
-  return async (token, tokenExpiresAt) => {
+  const exchange: McpSessionExchange = async (token, tokenExpiresAt) => {
     const key = hashToken(token);
     const hit = cache.get(key);
     if (hit && now() < hit.until) return hit.caller;
@@ -128,4 +131,8 @@ export function memorySessionExchange(baseUrl: string, serviceKey: string, opts:
     inflight.set(key, p);
     return p;
   };
+  exchange.forget = (token) => {
+    cache.delete(hashToken(token));
+  };
+  return exchange;
 }

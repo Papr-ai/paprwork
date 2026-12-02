@@ -4,7 +4,9 @@
  *   1. memory: apps the caller can read (own private + team + public), across workspaces
  *   2. per app: dist/cards/cards.json through the host's app-file route, as the caller
  *      (so access is checked twice, by the same rules as apps.papr.ai)
- *   3. keep the ones with cards
+ *      only for apps published before memory stored capabilities; newer ones come with
+ *      their cards, actions and jobs in step 1 (one call, no repo reads)
+ *   3. list every app; the ones with cards also get card tools
  *
  * Cached per user for a minute: Claude calls tools/list often, and per-app tools only
  * change when someone publishes.
@@ -24,11 +26,20 @@ export interface AccessibleApp {
   updatedAt?: string;
   /** Monochrome SVG markup from the app's metadata, when the memory server sends it. */
   icon?: string;
+  /** Card views, stored by memory at publish. Undefined = older publish: fetch cards.json. */
+  cards?: CardsManifest | null;
+  /** Backend actions and jobs, stored by memory at publish. */
+  actions?: Array<{ name: string; description?: string; effect?: string }>;
+  jobs?: Array<{ id: string; name: string; needsDesktop?: boolean }>;
 }
 
 export interface ClaudeApp extends AccessibleApp {
+  /** Empty views when the app has no Claude cards (it still lists, with its actions/jobs). */
   cards: CardsManifest;
 }
+
+const NO_CARDS: CardsManifest = { version: 1, views: {} };
+export const hasCards = (a: ClaudeApp): boolean => Object.keys(a.cards.views).length > 0;
 
 export interface CatalogDeps {
   listAccessibleApps(caller: McpCaller): Promise<AccessibleApp[]>;
@@ -191,7 +202,7 @@ function loadClaudeCatalogNow(caller: McpCaller, deps: CatalogDeps, opts: Catalo
     const started = Date.now();
     running = buildCatalog(caller, deps, opts)
       .then((apps) => {
-        console.log(`[mcp] app catalog ready: ${apps.length} apps with cards in ${Date.now() - started}ms`);
+        console.log(`[mcp] app catalog ready: ${apps.length} apps (${apps.filter(hasCards).length} with cards) in ${Date.now() - started}ms`);
         return apps;
       })
       .finally(() => inflight.delete(caller.userId));
@@ -240,7 +251,9 @@ async function buildCatalog(caller: McpCaller, deps: CatalogDeps, opts: CatalogO
   for (const [k, v] of manifests) if (v) known.set(k.slice(0, k.lastIndexOf("@")), v);
   for (const a of cache.get(caller.userId)?.apps ?? []) known.set(`${a.namespaceId}/${a.slug}`, a.cards);
   let learned = false;
-  const loaded = await mapLimit(accessible, opts.concurrency ?? 4, async (app) => {
+  const loaded = await mapLimit(accessible, opts.concurrency ?? 4, async (app): Promise<ClaudeApp> => {
+    // Published with capabilities: memory already sent the cards (null = none). No repo read.
+    if (app.cards !== undefined) return { ...app, cards: app.cards ?? NO_CARDS };
     const key = app.updatedAt ? `${app.namespaceId}/${app.slug}@${app.updatedAt}` : "";
     try {
       let cards = key ? manifests.get(key) : undefined;
@@ -252,14 +265,15 @@ async function buildCatalog(caller: McpCaller, deps: CatalogDeps, opts: CatalogO
           learned = true;
         }
       }
-      return cards ? { ...app, cards } : null;
+      return { ...app, cards: cards ?? NO_CARDS };
     } catch {
       // One broken, slow or forbidden app never hides the rest; a transient failure keeps its last cards.
       const last = known.get(`${app.namespaceId}/${app.slug}`);
-      return last ? { ...app, cards: last } : null;
+      return { ...app, cards: last ?? NO_CARDS };
     }
   });
-  const apps = loaded.filter((a): a is ClaudeApp => a !== null);
+  // Every app the user can open is listed, cards or not (users asked "where are my apps?").
+  const apps = loaded;
   if (learned) saveMemo();
 
   if (cache.size >= MAX_CACHED_USERS) cache.delete(cache.keys().next().value as string);
@@ -286,8 +300,24 @@ export function memoryAccessibleApps(baseUrl: string, fetchImpl: typeof fetch = 
       author: typeof a.author === "string" ? a.author : undefined,
       updatedAt: typeof a.updatedAt === "string" ? a.updatedAt : undefined,
       icon: typeof a.icon === "string" && /^\s*<svg[\s>]/i.test(a.icon) && a.icon.length < 8_000 ? withSvgNs(a.icon) : undefined,
+      ...capabilitiesOf(a.capabilities),
     }));
   };
+}
+
+/** memory's stored capabilities → cards (null = published without cards), actions, jobs. */
+export function capabilitiesOf(raw: unknown): Pick<AccessibleApp, "cards" | "actions" | "jobs"> {
+  if (!raw || typeof raw !== "object" || (raw as { version?: unknown }).version !== 1) return {};
+  const c = raw as { cards?: unknown; actions?: unknown; jobs?: unknown; summary?: unknown; whenToUse?: unknown; examples?: unknown };
+  const cards = c.cards ? parseCardsManifest({ summary: c.summary, whenToUse: c.whenToUse, examples: c.examples, ...(c.cards as object) }) : null;
+  const str = (x: unknown): string | undefined => (typeof x === "string" && x.trim() ? x.trim() : undefined);
+  const actions = Array.isArray(c.actions)
+    ? c.actions.flatMap((a: Record<string, unknown>) => (str(a?.name) ? [{ name: str(a.name)!, ...(str(a.description) ? { description: str(a.description) } : {}), ...(str(a.effect) ? { effect: str(a.effect) } : {}) }] : [])).slice(0, 40)
+    : [];
+  const jobs = Array.isArray(c.jobs)
+    ? c.jobs.flatMap((j: Record<string, unknown>) => (str(j?.id) ? [{ id: str(j.id)!, name: str(j.name) ?? str(j.id)!, ...(j.needsDesktop === true ? { needsDesktop: true } : {}) }] : [])).slice(0, 40)
+    : [];
+  return { cards, ...(actions.length ? { actions } : {}), ...(jobs.length ? { jobs } : {}) };
 }
 
 /**

@@ -42,11 +42,14 @@ import { renderSpikeCardHtml } from "./spikeCard.js";
 import { HandoffError, memoryHandoff, type CreateHandoff } from "./handoff.js";
 import { memorySessionExchange, type McpSessionExchange } from "./session.js";
 import { buildInstructions } from "./routing.js";
+import { mcpClientFrom, mcpTracker, type McpTracker } from "./mcpTelemetry.js";
 import { paprIcons, registerPaprIconRoutes } from "./paprIcon.js";
 import { facadeIssuer, loadOAuthFacadeConfig, registerOAuthFacade, type OAuthFacadeConfig } from "./oauthFacade.js";
 import { allowedIn, LISTED_SUFFIX, loadListingPolicy, personalConnectorNote, splitForConnector, type ConnectorMode, type ListingPolicy } from "./listing.js";
 import { memoryAppSearch, registerSearchTool, type AppSearchFn } from "./searchTool.js";
+import { memoryFindTools, registerFindToolsTool, type FindToolsFn } from "./findTools.js";
 import { memoryAccountApi, registerAccountTools, type AccountApi } from "./accountTools.js";
+import { memoryWorkspaceApi, registerWorkspaceTools, type WorkspaceApi } from "./workspaceTools.js";
 import { loopbackTunnel, registerDataTools, type Tunnel } from "./dataTools.js";
 import { memoryBuildApi, registerBuildTools, type BuildApi } from "./buildTools.js";
 
@@ -104,7 +107,7 @@ export function parseAppRef(
 
 export const MCP_INSTRUCTIONS =
   "Papr runs the user's ongoing work as apps (outreach, research, ops). Each app's tools open a live card in the chat. " +
-  "Use papr_list_apps to see which apps the user has. " +
+  "Use papr_list_apps to see which apps the user has, and papr_find_tools to find which app can do a task. " +
   "When the user names one item loosely (a video, a lead), call papr_search first and pass its args to the card tool. " +
   "To make or change an app or job, use papr_build (Pen builds it in Papr Cloud) and check it with papr_build_status. " +
   "Confirm with the user before papr_build, papr_db_write, papr_run_job or anything that spends money.";
@@ -120,12 +123,39 @@ export interface BuildDeps {
   /** Listed mode: the user's apps that only the personal connector shows (named, never opened). */
   personalOnly?: ClaudeApp[];
   search?: AppSearchFn;
+  /** Tool search across apps (memory). Without it papr_find_tools ranks the catalog by words. */
+  findTools?: FindToolsFn;
   /** Account and billing tools (whoami, usage, credits, plan). */
   account?: AccountApi;
+  /** List/switch the workspace this connection works in. */
+  workspace?: WorkspaceApi;
   /** Data and job tools. Defaults to the loopback tunnel; null turns them off. */
   tunnel?: Tunnel | null;
+  /** Usage events (connector, tool, outcome). Absent in tests. */
+  track?: McpTracker;
   /** Build tools (Pen in Papr Cloud). */
   build?: BuildApi;
+}
+
+/** Time every tool call and report it (name, success, duration). Tool arguments are never sent. */
+function instrumentTools(server: McpServer, track: McpTracker): void {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  (server as unknown as { registerTool: (...args: unknown[]) => unknown }).registerTool = (...args: unknown[]) => {
+    const name = String(args[0]);
+    const cb = args[args.length - 1] as (...a: unknown[]) => Promise<unknown>;
+    args[args.length - 1] = async (...a: unknown[]) => {
+      const t0 = Date.now();
+      try {
+        const out = (await cb(...a)) as { isError?: boolean } | undefined;
+        track.toolCalled(name, !out?.isError, Date.now() - t0);
+        return out;
+      } catch (err) {
+        track.toolCalled(name, false, Date.now() - t0);
+        throw err;
+      }
+    };
+    return register(...args);
+  };
 }
 
 export function buildMcpServer(
@@ -144,6 +174,8 @@ export function buildMcpServer(
     { name: "papr", title: "Papr", version: "0.1.0", websiteUrl: "https://papr.ai", icons: paprIcons(cfg.resourceUrl) },
     { instructions: [buildInstructions(MCP_INSTRUCTIONS, apps, appTitle), personalNote].filter(Boolean).join("\n\n") },
   );
+
+  if (deps.track) instrumentTools(server, deps.track);
 
   registerAppResource(server, "Papr app card", SPIKE_CARD_URI, { description: "Papr app card (spike)" }, async () => ({
     // Same CSP as app cards: papr_open_app hosts the app's own card inside this one.
@@ -186,7 +218,7 @@ export function buildMcpServer(
     "papr_list_apps",
     {
       title: "List Papr apps",
-      description: "List the user's Papr apps that can open as cards in this chat, with the tool for each card.",
+      description: "List all the user's Papr apps: what each does, its card tools, backend actions and jobs.",
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -197,15 +229,21 @@ export function buildMcpServer(
         url: `${cfg.appsBaseUrl}/${app.namespaceId}/${app.slug}`,
         connectorUrl: appConnectorUrl(cfg, app.namespaceId, app.slug),
         tools: tools.filter((t) => t.app === app).map((t) => t.name),
+        actions: (app.actions ?? []).map((a) => a.name),
+        jobs: (app.jobs ?? []).map((j) => ({ id: j.id, name: j.name, ...(j.needsDesktop ? { needsDesktop: true } : {}) })),
       }));
       const firstRun = (caller.provisioned?.length ?? 0) > 0;
       const list = rows.length
-        ? rows.map((r) => `- ${r.title}${r.summary ? `: ${r.summary}` : ""}\n  card tools: ${r.tools.join(", ") || "none loaded"}\n  link (for papr_open_app if a card tool is missing): ${r.url}`).join("\n")
+        ? rows.map((r) =>
+            `- ${r.title}${r.summary ? `: ${r.summary}` : ""}\n` +
+            (r.tools.length ? `  card tools: ${r.tools.join(", ")}\n` : "") +
+            (r.jobs.length ? `  jobs (papr_run_job): ${r.jobs.map((j) => `${j.name} [${j.id}]`).join(", ")}\n` : "") +
+            `  link (papr_open_app): ${r.url}`).join("\n")
         : firstRun
           ? FIRST_RUN_NOTE
           : personalNote
             ? ""
-            : "No Papr apps with Claude cards yet. Ask Pen in Papr to make an app work in Claude, then publish it.";
+            : "No published Papr apps yet. Use papr_build to make one, or publish an app from Papr Work.";
       const text = [list, personalNote].filter(Boolean).join("\n\n");
       const personalOnly = (deps.personalOnly ?? []).map((a) => ({ title: appTitle(a), url: `${cfg.appsBaseUrl}/${a.namespaceId}/${a.slug}` }));
       return {
@@ -333,11 +371,14 @@ export function buildMcpServer(
     },
   );
 
+  registerFindToolsTool(server, { find: deps.findTools, apps, tools, appTitle });
+
   if (deps.search) {
     registerSearchTool(server, { search: deps.search, apps, tools, appsBaseUrl: cfg.appsBaseUrl, appTitle });
   }
 
   if (deps.account) registerAccountTools(server, caller, deps.account);
+  if (deps.workspace) registerWorkspaceTools(server, deps.workspace);
   if (deps.build) registerBuildTools(server, deps.build);
   if (deps.tunnel !== null) {
     registerDataTools(server, {
@@ -404,12 +445,12 @@ export function requestNeedsCatalog(body: unknown): boolean {
 const isOpening = (method: string | undefined): boolean => method === "initialize" || method === "server/discover";
 
 /**
- * Claude's connect check gives up after ~10s, so the opening request never waits long on the
- * app list (its instructions only name apps). tools/list waits a little longer for per-app tools.
+ * Never make Claude wait on the app list: built-in tools (incl. papr_find_tools) always answer.
+ * Apps published with capabilities load in one memory call (<1s), so 2.5s covers them; older
+ * publishes still reading cards.json finish in the background for the next request.
  */
-export function catalogBudgetMs(body: unknown): number {
-  const msgs = Array.isArray(body) ? body : [body];
-  return msgs.some((m) => isOpening((m as { method?: string } | null)?.method)) ? 2_500 : 7_000;
+export function catalogBudgetMs(_body: unknown): number {
+  return 2_500;
 }
 
 function isConnectNotification(body: unknown): boolean {
@@ -431,6 +472,8 @@ async function handleMcpPost(
   searchFor: ((caller: McpCaller) => AppSearchFn) | undefined,
   accountFor: ((caller: McpCaller) => AccountApi) | undefined,
   buildFor: ((caller: McpCaller) => BuildApi) | undefined,
+  findFor: ((caller: McpCaller) => FindToolsFn) | undefined,
+  workspaceFor: ((token: string) => WorkspaceApi) | undefined,
   req: Request,
   res: Response,
   scope?: AppScope,
@@ -452,7 +495,13 @@ async function handleMcpPost(
   }
   if (scope) apps = apps.filter((a) => a.namespaceId === scope.namespaceId && a.slug === scope.slug);
   const { shown, personalOnly } = splitForConnector(listing.mode, listing.policy, apps);
-  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}) };
+  // memory searches every app the user can open; the listed and per-app connectors show fewer, so they rank locally.
+  const findToolsFor = listing.mode === "personal" && !scope ? findFor : undefined;
+  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}), ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}) };
+  const connector = scope ? "app" : listing.mode;
+  const track = mcpTracker(caller.userId, mcpClientFrom(req.headers["user-agent"]), connector);
+  if (isConnectNotification(req.body)) track.connected();
+  deps.track = track;
   const mismatched = legacyBodyWithModernHeader(req, req.body);
   if (mismatched) console.info(`[mcp] 2025-style request sent with protocol header ${mismatched}; serving it as ${req.headers["mcp-protocol-version"]}`);
   // One request, one handler: it classifies the era (2026-07-28 envelope vs 2025) and builds the
@@ -483,6 +532,10 @@ export function registerMcpRoutes(
     account?: ((caller: McpCaller) => AccountApi) | null;
     /** null disables the build tools. */
     build?: ((caller: McpCaller) => BuildApi) | null;
+    /** null: papr_find_tools ranks the loaded catalog by words instead of asking memory. */
+    findTools?: ((caller: McpCaller) => FindToolsFn) | null;
+    /** null disables the workspace tools. Default: memory, when the session exchange is on. */
+    workspace?: ((token: string) => WorkspaceApi) | null;
     /** Shared-client OAuth facade. Defaults to PAPR_MCP_OAUTH_CLIENT_ID; null disables. */
     oauthFacade?: OAuthFacadeConfig | null;
   },
@@ -498,6 +551,15 @@ export function registerMcpRoutes(
   const searchFor = opts.search === null ? undefined : (opts.search ?? ((caller: McpCaller) => memoryAppSearch(memoryBaseUrl, caller)));
   const accountFor = opts.account === null ? undefined : (opts.account ?? ((caller: McpCaller) => memoryAccountApi(memoryBaseUrl, caller)));
   const buildFor = opts.build === null ? undefined : (opts.build ?? ((caller: McpCaller) => memoryBuildApi(memoryBaseUrl, caller)));
+  const findFor = opts.findTools === null ? undefined : (opts.findTools ?? ((caller: McpCaller) => memoryFindTools(memoryBaseUrl, caller)));
+  // Needs memory's exchange: the choice is per connection (token), and switching re-mints its session.
+  const workspaceFor =
+    opts.workspace === null
+      ? undefined
+      : (opts.workspace ??
+        (exchange && cfg.serviceKey
+          ? (token: string) => memoryWorkspaceApi(memoryBaseUrl, cfg.serviceKey as string, token, () => exchange.forget?.(token))
+          : undefined));
   const facade = opts.oauthFacade === null ? undefined : (opts.oauthFacade ?? loadOAuthFacadeConfig());
   if (facade) registerOAuthFacade(app, cfg, facade);
   registerProtectedResourceMetadata(app, cfg, facade ? facadeIssuer(cfg) : undefined);
@@ -507,10 +569,10 @@ export function registerMcpRoutes(
     resourceMetadataUrl: protectedResourceMetadataUrl(cfg),
   });
   app.post(MCP_PATH, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, req, res).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res).catch(next);
   });
   app.post(`${MCP_PATH}${LISTED_SUFFIX}`, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, req, res, undefined, { mode: "listed", policy }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, { mode: "listed", policy }).catch(next);
   });
   app.post(`${MCP_PATH}/a/:namespaceId/:slug`, bearer, (req, res, next: NextFunction) => {
     const { namespaceId, slug } = req.params as Record<string, string>;
@@ -518,7 +580,7 @@ export function registerMcpRoutes(
       res.status(404).json({ jsonrpc: "2.0", error: { code: -32000, message: "Unknown Papr app" }, id: null });
       return;
     }
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, req, res, { namespaceId, slug }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, { namespaceId, slug }).catch(next);
   });
   // Stateless server: no standalone SSE stream and no sessions to delete.
   const notAllowed = (_req: Request, res: Response): void => {

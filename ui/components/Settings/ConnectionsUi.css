@@ -500,3 +500,9 @@
 /* Texting (TextingRow.tsx) */
 .texting-row__form { margin-top: 10px; max-width: 420px; cursor: default; }
 .texting-row__note { display: block; margin-top: 4px; font-size: 12px; color: var(--text-secondary); }
+.texting-row__start { display: flex; gap: 16px; align-items: center; margin-top: 12px; cursor: default; }
+.texting-row__qr { width: 132px; height: 132px; flex: none; border-radius: 10px; border: 1px solid var(--border-subtle, rgba(127,127,127,.25)); }
+.texting-row__steps { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--text-secondary); max-width: 300px; }
+.texting-row__steps strong { font-size: 13px; color: var(--text-primary); font-weight: 600; }
+.texting-row__link { align-self: flex-start; padding: 0; border: 0; background: none; font: inherit; color: var(--accent, #0a84ff); cursor: pointer; }
+.texting-row__link:hover { text-decoration: underline; }

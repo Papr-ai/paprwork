@@ -99,20 +99,98 @@ import {
   writeDbTokenCache,
 } from "./dbTokenRuntimeCache.js";
 
+type DbTokenBundle = { tursoUrl: string; authToken: string; expiresAt?: string };
+
+/**
+ * In-flight db-token requests, keyed exactly like the cache. Concurrent callers
+ * for the same app + caller + database + scope share one memory call. The entry
+ * is removed as soon as it settles, so a failure is only seen by requests that
+ * were already waiting on it — nothing is remembered afterwards.
+ */
+const dbTokenInflight = new Map<string, Promise<DbTokenBundle>>();
+
+/** Per-minute tally of db-token traffic, logged so the next burst names its source. */
+const dbTokenTally = new Map<string, { fetched: number; shared: number; failed: number; lastStatus?: number }>();
+let dbTokenTallyTimer: ReturnType<typeof setTimeout> | null = null;
+const DB_TOKEN_TALLY_MS = 60_000;
+
+function tallyDbToken(
+  auth: AppRuntimeRouteAuth,
+  database: string,
+  clientScope: ClientTokenScope | undefined,
+  kind: "fetched" | "shared" | "failed",
+  status?: number,
+): void {
+  // App + database + scope only: never session tokens or keys.
+  const label = `${auth.namespaceId}/${auth.slug} db=${database}${clientScope ? ` scope=${clientScope.mode}:${clientScope.tables.length}t` : ""}`;
+  const row = dbTokenTally.get(label) ?? { fetched: 0, shared: 0, failed: 0 };
+  row[kind]++;
+  if (status !== undefined) row.lastStatus = status;
+  dbTokenTally.set(label, row);
+  if (!dbTokenTallyTimer) {
+    dbTokenTallyTimer = setTimeout(flushDbTokenTally, DB_TOKEN_TALLY_MS);
+    dbTokenTallyTimer.unref?.();
+  }
+}
+
+/** Exported for tests. */
+export function flushDbTokenTally(): string | undefined {
+  if (dbTokenTallyTimer) clearTimeout(dbTokenTallyTimer);
+  dbTokenTallyTimer = null;
+  if (dbTokenTally.size === 0) return undefined;
+  const rows = [...dbTokenTally.entries()].sort((a, b) => b[1].fetched - a[1].fetched);
+  dbTokenTally.clear();
+  const total = rows.reduce((n, [, r]) => n + r.fetched, 0);
+  const line =
+    `[DbToken] last 60s: ${total} memory call(s) across ${rows.length} app/db; ` +
+    rows
+      .slice(0, 8)
+      .map(([k, r]) => `${k} fetched=${r.fetched} shared=${r.shared} failed=${r.failed}${r.lastStatus ? ` last=${r.lastStatus}` : ""}`)
+      .join("; ");
+  console.log(line);
+  return line;
+}
+
+/** Reset in-flight map and tally (unit tests). */
+export function resetDbTokenInflightForTests(): void {
+  dbTokenInflight.clear();
+  dbTokenTally.clear();
+  if (dbTokenTallyTimer) clearTimeout(dbTokenTallyTimer);
+  dbTokenTallyTimer = null;
+}
+
 export async function fetchRuntimeDbToken(
   auth: AppRuntimeRouteAuth,
   database: string,
   clientScope?: ClientTokenScope,
-): Promise<{ tursoUrl: string; authToken: string; expiresAt?: string }> {
+): Promise<DbTokenBundle> {
   const cacheKey =
     dbTokenCacheKey(auth, database) +
     (clientScope ? `|client:${clientScope.mode}:${clientScope.tables.join(",")}` : "");
-  const now = Date.now();
-  const cached = readDbTokenCache(cacheKey, now);
+  const cached = readDbTokenCache(cacheKey, Date.now());
   if (cached) {
     return cached;
   }
+  const pending = dbTokenInflight.get(cacheKey);
+  if (pending) {
+    tallyDbToken(auth, database, clientScope, "shared");
+    return pending;
+  }
+  const request = requestRuntimeDbToken(auth, database, clientScope, cacheKey).finally(() => {
+    dbTokenInflight.delete(cacheKey);
+  });
+  dbTokenInflight.set(cacheKey, request);
+  return request;
+}
 
+async function requestRuntimeDbToken(
+  auth: AppRuntimeRouteAuth,
+  database: string,
+  clientScope: ClientTokenScope | undefined,
+  cacheKey: string,
+): Promise<DbTokenBundle> {
+  const now = Date.now();
+  tallyDbToken(auth, database, clientScope, "fetched");
   const res = await runtimeFetch(
     `${getMemoryServerBaseUrl()}/v1/cloud/apps/runtime/db-token`,
     {
@@ -128,15 +206,16 @@ export async function fetchRuntimeDbToken(
     },
   );
   if (!res.ok) {
+    tallyDbToken(auth, database, clientScope, "failed", res.status);
+    console.warn(
+      `[DbToken] ${res.status} for ${auth.namespaceId}/${auth.slug} db=${database}` +
+        (clientScope ? ` scope=${clientScope.mode}:${clientScope.tables.length}t` : ""),
+    );
     throw new Error(
       `Runtime db-token failed (${res.status}): ${(await res.text()).slice(0, 200)}`,
     );
   }
-  const json = (await res.json()) as {
-    tursoUrl: string;
-    authToken: string;
-    expiresAt?: string;
-  };
+  const json = (await res.json()) as DbTokenBundle;
   writeDbTokenCache(cacheKey, {
     tursoUrl: json.tursoUrl,
     authToken: json.authToken,

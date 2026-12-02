@@ -7,7 +7,12 @@
   --nch-card: var(--popover-bg, #fff);
   --nch-fill: rgba(0, 0, 0, 0.05);
   --nch-accent: var(--papr-blue-deep, #0060e0);
+  --nch-panel: #f2f3f5;
   overflow-y: auto;
+}
+.chat-container--home > .input-bar .input-bar__wrapper {
+  border-radius: 22px;
+  box-shadow: 0 18px 50px rgba(0, 60, 140, 0.16), 0 2px 6px rgba(20, 20, 50, 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -15,13 +20,14 @@
     --nch-card: rgba(255, 255, 255, 0.06);
     --nch-fill: rgba(255, 255, 255, 0.08);
     --nch-accent: #4c9bff;
+    --nch-panel: rgba(255, 255, 255, 0.05);
   }
 }
 
 /* The empty chat is one scrolling page: top, input, Discover. */
 .chat-container--home > .input-bar {
   width: min(720px, calc(100% - 40px));
-  /* Right under the greeting; the two sit low together (the gap lives in .nch-top). */
+  /* Right under the greeting; greeting + input are centred in the pane together. */
   margin: 0 auto;
   flex: none;
 }
@@ -32,8 +38,9 @@
   align-items: center;
   flex: none;
   padding: 18px 20px 0;
-  /* Pill at the top, greeting at the bottom, just above the input. */
-  min-height: calc(34vh + clamp(16px, 22vh, 240px));
+  /* Pill at the top, greeting at the bottom, just above the input. The block ends so the
+     greeting + input (~165px) are centred in the pane (50vh less the tab strip and half the block). */
+  min-height: calc(50vh - 55px);
   justify-content: space-between;
 }
 
@@ -76,12 +83,18 @@
 .nch-logos .svc-logo { margin-left: -7px; box-shadow: 0 0 0 2px var(--nch-card); }
 .nch-logos .svc-logo:first-child { margin-left: 0; }
 
-/* Your apps / Team / Discover: the Apps page lists, under the input. */
-.nch-bottom { flex: 1 0 auto; padding: 0 20px 28px; }
-.nch-discover.apps-view { width: min(1040px, 100%); height: auto; min-height: 0; margin: 36px auto 0; display: block; background: transparent; overflow: visible; }
-/* Tabs centred under the input; See all stays at the right edge. */
-.nch-discover__h { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin: 0 2px 16px; }
-.nch-discover__h .nch-link { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
+/* Your apps / Team / Discover: a rounded panel rising from the bottom of the pane, with room under the input. */
+.nch-bottom { flex: 1 0 auto; display: flex; padding: max(48px, calc(50vh - 300px)) 24px 0; }
+.nch-discover.apps-view {
+  flex: 1; width: min(1180px, 100%); height: auto; min-height: 0; margin: 0 auto; display: block; overflow: visible;
+  padding: 20px 24px 32px; border-radius: 28px 28px 0 0; background: var(--nch-panel);
+  border: 1px solid var(--nch-line); border-bottom: none;
+  box-shadow: 0 -8px 30px rgba(0, 60, 140, 0.06);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+}
+/* Tabs centred in the panel; See all stays at the right edge. */
+.nch-discover__h { position: relative; display: flex; align-items: center; justify-content: center; min-height: 34px; margin: 0 0 18px; }
+.nch-discover__h .nch-link { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 .nch-discover__t { margin: 0; font-size: 15px; font-weight: 650; color: var(--nch-ink); }
 .nch-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--nch-fill); }
 .nch-tab { height: 28px; padding: 0 14px; border: none; border-radius: 999px; background: transparent; color: var(--nch-mid); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -103,6 +116,6 @@
 .nch-chip-row__err { margin: 0 0 8px; font-size: 12.5px; color: var(--error, #e84c60); }
 
 @media (max-width: 560px) {
-  .nch-top { min-height: 36vh; padding-top: 12px; }
+  .nch-top { min-height: calc(46vh - 45px); padding-top: 12px; }
   .nch-greeting { font-size: 23px; }
 }

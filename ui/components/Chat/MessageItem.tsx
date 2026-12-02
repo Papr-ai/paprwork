@@ -65,6 +65,7 @@ import { AgentGlyph } from "../Agent/AgentGlyph";
 import { useAgentIdentity, useAgentName } from "../Agent/agentIdentityStore";
 import { MentionCard, parseMentionCard } from "./MentionCard";
 import { MentionAskCard, parseMentionAsk, type MentionAskData } from "./MentionAskCard";
+import { BrandChangeCard, parseBrandChange, type BrandChangeData } from "./BrandChangeCard";
 import "./MessageItem.css";
 
 function resolveDelegationAgentDisplay(
@@ -793,6 +794,23 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
     });
     return [...seen.values()];
   })();
+  // Pen's brand change cards (update_brand): before/after, Apply / Undo.
+  const brandCards = (() => {
+    if (isUser) return [] as Array<[string, BrandChangeData]>;
+    const seen = new Map<string, BrandChangeData>();
+    const add = (name: string | undefined, args: unknown, result: unknown) => {
+      const d = name ? parseBrandChange(name, args, result) : null;
+      if (d) seen.set(d.changeId ?? d.diff.map((x) => x.field + x.after).join("|"), d);
+    };
+    (message.toolCalls ?? []).forEach((tc) => add(tc.toolName, tc.args, tc.result));
+    (message.sequence ?? []).forEach((it) => {
+      if (it.type === "tool" && typeof it.data === "object") {
+        const t = it.data as { name?: string; input?: unknown; args?: unknown; output?: unknown };
+        add(t.name, t.input ?? t.args, t.output);
+      }
+    });
+    return [...seen.entries()];
+  })();
 
   // Check if message has V1-style sequence
   const hasSequence = message.sequence && message.sequence.length > 0;
@@ -1103,6 +1121,7 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
         )}
 
         {askCards.map((d) => <MentionAskCard key={`ask-${d.mentioned[0].mentionId}`} data={d} />)}
+        {brandCards.map(([k, d]) => <BrandChangeCard key={`brand-${k}`} data={d} />)}
 
         {showCopyButton && <MessageCopyButton text={copyText} />}
 

@@ -349,8 +349,8 @@ describe.each(ERAS)("%s-era client", (e) => {
       const client = await connect();
       const out = await client.callTool({ name: "papr_list_apps", arguments: {} });
       const apps = (out.structuredContent as { apps: Array<{ title: string; tools: string[] }> }).apps;
-      expect(apps).toHaveLength(1);
-      expect(apps[0]).toMatchObject({ title: "LinkedIn Outreach", tools: ["linkedin-outreach_status", "linkedin-outreach_draft", "linkedin-outreach_send"] });
+      expect(apps).toHaveLength(2); // apps without cards are listed too
+      expect(apps.find((a) => a.title === "LinkedIn Outreach")).toMatchObject({ tools: ["linkedin-outreach_status", "linkedin-outreach_draft", "linkedin-outreach_send"] });
       await client.close();
     });
 
@@ -376,7 +376,7 @@ describe.each(ERAS)("%s-era client", (e) => {
       expect(requestNeedsCatalog({ method: "initialize" })).toBe(true);
       expect(requestNeedsCatalog({ method: "server/discover" })).toBe(true);
       expect(catalogBudgetMs({ method: "server/discover" })).toBe(2_500);
-      expect(catalogBudgetMs({ method: "tools/list" })).toBe(7_000);
+      expect(catalogBudgetMs({ method: "tools/list" })).toBe(2_500);
       expect(requestNeedsCatalog({ method: "tools/call", params: { name: "x_status" } })).toBe(true);
       expect(requestNeedsCatalog({ method: "tools/call", params: { name: "papr_api" } })).toBe(false);
       expect(requestNeedsCatalog({ method: "resources/read" })).toBe(false);

@@ -27,4 +27,12 @@ describe("rewritePaprPathForCloudRun", () => {
       path.join(paprHome, "data/databases/gtm-audit/data.db"),
     );
   });
+
+  it("maps a non-default Papr home (e.g. ~/Papr-dev3) into the run", () => {
+    const paprHome = "/tmp/papr-cloud-session/s1/Papr/orgs/O/namespaces/N";
+    const input = "/Users/x/Papr-dev3/orgs/O/namespaces/N/data/databases/team-data-680/data.db";
+    expect(rewritePaprPathForCloudRun(input, paprHome)).toBe(
+      path.join(paprHome, "data/databases/team-data-680/data.db"),
+    );
+  });
 });

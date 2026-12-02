@@ -29,6 +29,7 @@ import { codeIndexTools } from "./codeIndex.js";
 import { cloudPublishTools } from "./cloudPublish.js";
 import { cloudInstallTools } from "./cloudInstall.js";
 import { collabTools } from "./collab.js";
+import { brandTools } from "./brand.js";
 import { cloudObservabilityTools } from "./cloudObservability.js";
 import { cloudPullTools } from "./cloudPull.js";
 import { mediaGenerationTools } from "./generateMedia.js";
@@ -95,6 +96,7 @@ export const allTools = [
   ...platformFeedbackTools,
   ...paprApiReferenceTools,
   ...collabTools,
+  ...brandTools,
 ];
 
 /**

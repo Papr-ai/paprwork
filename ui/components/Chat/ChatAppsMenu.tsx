@@ -21,6 +21,7 @@ import { usePaprNamespace } from "../../hooks/usePaprNamespace";
 import { useChat } from "../../hooks/useChat";
 import { useTabStore } from "../../stores/tabStore";
 import { discoverPicks } from "../../utils/newChatHome";
+import { trackEvent } from "../../lib/telemetry";
 import type { CommunityCatalogEntry } from "../../../src/core/types/communityCatalog";
 
 type Tab = "mine" | "team" | "discover";
@@ -56,7 +57,7 @@ export function ChatAppsMenu({ onGet, onOpenApp }: Props) {
         aria-haspopup="dialog"
         data-testid="chat-apps-pill"
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => { if (!open) trackEvent("paprwork_new_chat_home_action", { action: "apps_pill", surface: "chat_input" } as never); setOpen((o) => !o); }}
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <rect x="3" y="3" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="2" />
@@ -136,7 +137,10 @@ function AppsPopover({ popRef, close, onGet, onOpenApp }: Props & { popRef: RefO
       )}
       {rows.length ? (
         rows.map((r) => (
-          <button key={r.key} type="button" className="chat-apps__row" onClick={r.go}>
+          <button key={r.key} type="button" className="chat-apps__row" onClick={() => {
+            trackEvent("paprwork_new_chat_home_action", { action: r.tag === "Get" ? "get_app" : "open_app", tab, surface: "apps_pill" } as never);
+            r.go();
+          }}>
             <DropGlyph icon={r.icon} title={r.name} size={30} />
             <span className="chat-apps__t">
               <span className="chat-apps__n">{r.name}</span>

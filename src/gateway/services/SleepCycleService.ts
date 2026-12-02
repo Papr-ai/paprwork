@@ -22,7 +22,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const SLEEP_JOB_NAMES = ["Papr Sleep Cycle", "papr-sleep"] as const;
-export const SLEEP_PROMPT_VERSION = 26;
+export const SLEEP_PROMPT_VERSION = 28;
 
 export const SLEEP_JOB_DEFAULTS = {
   provider: "anthropic" as const,
@@ -353,7 +353,6 @@ export class SleepCycleService {
     try {
       const { loadGatewayProfile, getWorkspaceFileHealth, formatWorkspaceFileHealthForSleep } =
         await import("./identityAboutSeed.js");
-      const { BRAND_JSON_CANONICAL_EXAMPLE } = await import("./brandNormalize.js");
       const {
         listAppBrandOverrides,
         formatAppBrandOverridesForSleep,
@@ -367,13 +366,11 @@ export class SleepCycleService {
       sections.push(formatAppBrandOverridesForSleep(appBrands));
       sections.push("");
 
-      sections.push("## Brand JSON schema (canonical — use when writing brand.json)", "");
-      sections.push(
-        "Global: `$PAPR_HOME/workspace/brand.json`. Per-app: `$PAPR_HOME/apps/{appId}/brand.json`.",
-      );
-      sections.push("```json");
-      sections.push(BRAND_JSON_CANONICAL_EXAMPLE);
-      sections.push("```");
+      // Brand steward input, computed here so the run always sees it (the agent used to skip the scan).
+      const { findBrandDrift, formatBrandDriftForSleep } = await import("./brandDrift.js");
+      const { readLocalBrand } = await import("./brandCloudSync.js");
+      sections.push("## Brand drift (apps edited in the last 7 days)", "");
+      sections.push(formatBrandDriftForSleep(await findBrandDrift(await readLocalBrand())));
       sections.push("");
     } catch (error) {
       sections.push(

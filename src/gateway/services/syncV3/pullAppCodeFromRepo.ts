@@ -32,7 +32,8 @@ import {
   isWriterScaffoldPath,
 } from "./platformGeneratedAppPaths.js";
 import { MASS_DELETE_THRESHOLD, readSyncManifest, updateSyncManifest } from "./SyncManifest.js";
-import { localPathForRepoPath, planRemoteDeletes } from "./syncDeletes.js";
+import { localPathForRepoPath, planRemoteDeletes, readJobConfigJson } from "./syncDeletes.js";
+import { parseMonolithicJobJson } from "../jobs/jobRuntimeFields.js";
 import { writeAppRepoCommitCursor, readAppRepoCommitCursors } from "./appRepoCommittedFanout.js";
 import {
   isAppCodeRecentlyVerified,
@@ -136,6 +137,69 @@ async function collectTextFiles(rootDir: string): Promise<Map<string, string>> {
 
   await walk(rootDir);
   return files;
+}
+
+/** Repo paths under jobs/{id}/ whose job is linked here, mapped to the file in Jobs/{id}/. */
+async function resolveLinkedJobRealPaths(
+  paprDir: string,
+  appId: string,
+  repoPaths: Iterable<string>,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const { ownedRealPathFor } = await import("./collectAppOpFiles.js");
+  for (const repoPath of repoPaths) {
+    if (!repoPath.startsWith("jobs/")) continue;
+    if (repoPath.split("/").some((part) => part === ".." || part === "")) continue;
+    const real = await ownedRealPathFor(paprDir, appId, repoPath).catch(() => null);
+    if (real) out.set(repoPath, real);
+  }
+  return out;
+}
+
+/** The job file as publish reads it (job.json: definition only); null when absent. */
+async function readLinkedJobFile(repoPath: string, realPath: string): Promise<string | null> {
+  try {
+    if (path.basename(repoPath) === "job.json") return await readJobConfigJson(realPath);
+    return await fs.readFile(realPath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Write a pulled job file where the job runs (Jobs/{id}/), keeping this
+ * computer's run state in job.json. The app folder's copy is kept in step so
+ * nothing that reads it (installs, copies) sees an older job.
+ */
+async function writeLinkedJobFile(
+  appDir: string,
+  repoPath: string,
+  realPath: string,
+  content: string,
+): Promise<boolean> {
+  let toWrite = content;
+  if (path.basename(repoPath) === "job.json") {
+    try {
+      const upstream = JSON.parse(content) as Record<string, unknown>;
+      const existingRaw = await fs.readFile(realPath, "utf8").catch(() => null);
+      const existing = existingRaw ? (JSON.parse(existingRaw) as Record<string, unknown>) : null;
+      const runtime = existing ? parseMonolithicJobJson(existing).runtime : {};
+      toWrite = `${JSON.stringify({ ...upstream, ...runtime }, null, 2)}\n`;
+    } catch {
+      return false; // never write a job.json we couldn't read
+    }
+  }
+  try {
+    await fs.mkdir(path.dirname(realPath), { recursive: true });
+    await fs.writeFile(realPath, toWrite, "utf8");
+    const copy = path.join(appDir, repoPath);
+    if (await fs.stat(copy).then((st) => st.isFile(), () => false)) {
+      await fs.writeFile(copy, content, "utf8");
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function hashContent(content: string): string {
@@ -354,6 +418,14 @@ export async function pullAppCodeFromRepo(
     const localFiles = (await fs.stat(appDir).catch(() => null))
       ? await collectTextFiles(appDir)
       : new Map<string, string>();
+    // A linked job runs from Jobs/{id}/ and that's what publish sends; the
+    // app folder only holds a copy. Compare and write the real one.
+    const linkedJobPaths = await resolveLinkedJobRealPaths(getPaprRoot(), trimmed, upstreamFiles.keys());
+    for (const [repoPath, realPath] of linkedJobPaths) {
+      const content = await readLinkedJobFile(repoPath, realPath);
+      if (content === null) localFiles.delete(repoPath);
+      else localFiles.set(repoPath, content);
+    }
     timer.mark("collectLocal");
 
     const oidCache = await readOidCache();
@@ -543,6 +615,11 @@ export async function pullAppCodeFromRepo(
     // so the user never runs half of someone else's change.
     if (unresolved.length > 0 && resolution === "hold") {
       timer.logIfSlow(`PullAppCode held app=${trimmed}`, 200);
+      const heldJobs = planned.filter((f) => f.startsWith("jobs/")).length;
+      if (heldJobs && !options.dryRun) {
+        const { trackFeature } = await import("../featureTelemetry.js");
+        trackFeature("paprwork_app_pull_jobs", { job_files_written: 0, job_conflicts: heldJobs, held: true });
+      }
       return {
         ...empty,
         commitSha: head.commitSha,
@@ -555,6 +632,7 @@ export async function pullAppCodeFromRepo(
 
     // Phase 2 — apply.
     const keptLocalFiles: string[] = [];
+    let jobFilesWritten = false;
     const mergedFiles: string[] = [];
     const deletedFiles: string[] = [];
     /** Kept deleted over a web edit: the next publish deletes the web's version. */
@@ -621,11 +699,34 @@ export async function pullAppCodeFromRepo(
         }
       }
 
-      const written = await appService.writeAppFile(trimmed, item.filePath, contentToWrite);
+      const linkedJobPath = linkedJobPaths.get(item.filePath);
+      const written = linkedJobPath
+        ? await writeLinkedJobFile(appDir, item.filePath, linkedJobPath, contentToWrite)
+        : await appService.writeAppFile(trimmed, item.filePath, contentToWrite);
+      if (written && linkedJobPath) jobFilesWritten = true;
       if (written) {
         (item.action === "merge" ? mergedFiles : updatedFiles).push(item.filePath);
       } else {
         skippedFiles.push(item.filePath);
+      }
+    }
+
+    {
+      const jobWritten = [...updatedFiles, ...mergedFiles].filter((f) => linkedJobPaths.has(f)).length;
+      const jobConflicts = conflictFiles.filter((f) => f.startsWith("jobs/")).length;
+      if (jobWritten || jobConflicts) {
+        const { trackFeature } = await import("../featureTelemetry.js");
+        trackFeature("paprwork_app_pull_jobs", { job_files_written: jobWritten, job_conflicts: jobConflicts });
+      }
+    }
+
+    if (jobFilesWritten) {
+      // The scheduler holds jobs in memory: pick up the new definition now.
+      try {
+        const { getJobsService } = await import("../JobsService.js");
+        await getJobsService().reloadJobs();
+      } catch (err) {
+        console.warn(`[PullAppCode] ${trimmed}: jobs not reloaded:`, err instanceof Error ? err.message : err);
       }
     }
 

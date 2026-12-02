@@ -685,7 +685,16 @@ export class AgentService {
         }
       }
     }
-    if (!options?._isSilentRetry && !options?.isSubAgentTrigger) {
+    // Papr out of credits: Jev would 429 and the turn runs on the user's own
+    // account anyway, so skip routing; Auto falls back to the default below.
+    const { isPaprCreditsOut } = await import("../../core/utils/paprQuota.js");
+    const skipPaprExtras = isPaprCreditsOut() && !config.usePaprProxy;
+    if (skipPaprExtras) {
+      console.log(
+        `[AgentService] Papr credits out — skipping Jev routing and memory context for ${chatId} (own ${config.provider} account)`,
+      );
+    }
+    if (!options?._isSilentRetry && !options?.isSubAgentTrigger && !skipPaprExtras) {
       autoRoute = await routeTurn(
         config.provider,
         {
@@ -906,6 +915,10 @@ export class AgentService {
     }
     let turnStartedAt = Date.now();
     let turnMetricsRecorded = false;
+    // Where the turn was when it ended, and why it failed, for
+    // paprwork_agent_turn_completed. A 0-step turn used to report nothing.
+    let turnStage = "setup";
+    let turnError: string | undefined;
 
     // ── Incremental checkpoint persistence ─────────────────────────────
     // Stable message ID shared with the UI via stream-start. Reused on
@@ -1222,6 +1235,15 @@ export class AgentService {
             plan_completed_steps: summary.planCompletedSteps,
             plan_completed: summary.planCompleted,
             interrupted: outcome === "interrupted",
+            stage: turnStage,
+            papr_credits_out: skipPaprExtras,
+            silent_retry: options?._isSilentRetry === true,
+            empty_completion: summary.emptyCompletion,
+            loop_end_reason: summary.loopEndReason,
+            model_finish_reason: summary.modelFinishReason,
+            model_response_id: summary.modelResponseId,
+            ...(summary.providerError ? { provider_error: summary.providerError } : {}),
+            ...(turnError ? { error: turnError } : {}),
           },
         );
       } catch (error) {
@@ -1234,6 +1256,7 @@ export class AgentService {
 
     try {
       // 1. Save user message
+      turnStage = "save_user_message";
       t = performance.now();
       const userMsg: StoredMessage = {
         id: `msg-${uuidv4()}`,
@@ -1252,6 +1275,7 @@ export class AgentService {
       timings.saveUserMessage = performance.now() - t;
 
       // 2. Load message history for LLM context
+      turnStage = "load_history";
       t = performance.now();
       const historyRaw = await this.storageManager.loadMessagesForLLM(chatId);
 
@@ -1392,6 +1416,7 @@ export class AgentService {
       }
 
       // 3. Gather enabled skills for system prompt context
+      turnStage = "load_skills";
       t = performance.now();
       let enabledSkills:
         | Array<{ id: string; name: string; description: string }>
@@ -1426,6 +1451,7 @@ export class AgentService {
       timings.loadSkills = performance.now() - t;
 
       // 4. Build system prompt and messages
+      turnStage = "build_context";
       t = performance.now();
       const systemPrompt =
         config.systemPrompt ||
@@ -1441,7 +1467,7 @@ export class AgentService {
       try {
         const memoryContextService = getUserMemoryContextService();
         memoryContextBlocks =
-          runtime.memoryContext || runtime.wikiContext
+          (runtime.memoryContext || runtime.wikiContext) && !skipPaprExtras
             ? await memoryContextService.getMemoryContextBlocks(
                 chatId,
                 userMessage,
@@ -2854,6 +2880,7 @@ export class AgentService {
       // turn was saved with sequence=NULL and the UI rendered the legacy
       // duplicate-narration layout.
       sequence = [];
+      turnStage = "model_stream";
       const streamIterator = orchestrateModelStream(
         fullStream,
         chatId,
@@ -2962,6 +2989,7 @@ export class AgentService {
           const errorPayload = next.value.payload as ErrorPayload | undefined;
           const errorText =
             typeof errorPayload?.error === "string" ? errorPayload.error : "";
+          if (errorText) turnError = errorText.slice(0, 300);
           if (errorPayload?.code === RATE_LIMIT_EXHAUSTED_ERROR_CODE) {
             rateLimitExhausted = true;
             yield next.value;
@@ -3525,6 +3553,7 @@ export class AgentService {
         thinkingText.length === 0 &&
         toolCalls.length === 0 &&
         !abortController.signal.aborted;
+      turnMetrics.emptyCompletion = isEmpty;
 
       if (
         isEmpty &&
@@ -3746,6 +3775,7 @@ export class AgentService {
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "Unknown error";
+      turnError = errorMessage.slice(0, 300);
       const isAbort =
         abortController.signal.aborted ||
         errorMessage.toLowerCase().includes("abort") ||
