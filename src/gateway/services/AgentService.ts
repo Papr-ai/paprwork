@@ -2318,7 +2318,7 @@ export class AgentService {
 
         const piProvider = useCodex ? "openai-codex" : "anthropic";
         // For openai provider with OAuth, map model to pi-ai format (gpt-5.4-low -> gpt-5.4)
-        const piModelId =
+        let piModelId =
           useCodex && config.provider === "openai"
             ? (
                 await import("../utils/modelNormalizer.js")
@@ -2363,6 +2363,20 @@ export class AgentService {
         console.log(
           `[AgentService] Set ${envKey} in process.env (length: ${piToken.length})`,
         );
+
+        // Free / Go ChatGPT plans only get Luna through Codex; anything else is
+        // a 400 with no fallback. Route by the plan in the token up front.
+        if (useCodex && config.authType === "oauth") {
+          const { readChatGptPlanType, resolveChatGptPlanModel } =
+            await import("../utils/chatgptPlan.js");
+          const planType = readChatGptPlanType(piToken);
+          const planRoute = resolveChatGptPlanModel(piModelId, planType);
+          console.log(
+            `[AgentService] ChatGPT plan_type=${planType ?? "unknown"} requested=${piModelId}` +
+              (planRoute.downgraded ? ` → ${planRoute.model} (plan restricted)` : ""),
+          );
+          piModelId = planRoute.model;
+        }
 
         const piModel = (getModel as (p: string, m: string) => unknown)(
           piProvider,

@@ -8,6 +8,7 @@ import {
   providerFromRequestUrl,
   type ProviderErrorPayload,
 } from "./providerErrorMessage.js";
+import { describeChatGptModelUnsupported } from "../../utils/chatgptPlan.js";
 import {
   describeProviderRateLimit,
   describeQuotaExhaustion,
@@ -428,6 +429,18 @@ function isNoModelOutputError(error: unknown): boolean {
 export function extractErrorMessage(error: unknown): string {
   if (isNoModelOutputError(error)) {
     return formatNoModelOutputMessage();
+  }
+
+  const planRefusal = describeChatGptModelUnsupported(
+    typeof error === "string"
+      ? error
+      : typeof error === "object" && error !== null
+        ? ((error as { message?: unknown }).message as string | undefined) ??
+          extractProviderErrorPayload(error)?.message
+        : undefined,
+  );
+  if (planRefusal) {
+    return planRefusal;
   }
 
   if (typeof error === "string") {
