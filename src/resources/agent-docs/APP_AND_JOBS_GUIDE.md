@@ -459,6 +459,60 @@ const { stdout, stderr, exitCode } = await res.json();
 
 Handlers receive **`PAPR_ACTION_PARAMS`** (JSON string of all merged params), **`PAPR_PARAM_{key}`** (one env var per param — e.g. `passcode` → `PAPR_PARAM_passcode`), vault keys as env vars, and when signed in **`PAPR_CALLER_USER_ID`** / **`PAPR_CALLER_EMAIL`** (top-level env). **There is no `PAPR_PARAMS_JSON`.** Gateway **overwrites** spoofed identity in merged params too — `PAPR_PARAM_PAPR_CALLER_USER_ID` equals the session id (fail-safe). Prefer top-level `PAPR_CALLER_USER_ID` for ACL; never trust client `userId` / `role` params. Print JSON to stdout (Python: `json.dump`, Node/TS: `console.log(JSON.stringify(...))`).
 
+#### Webhooks into a backend action (published apps)
+
+Let an outside system (Salesforce Flow / Outbound Message, Stripe, GitHub, Slack, Zapier…) **push** into the app instead of polling. Add `webhook` to one action:
+
+```json
+"sf-opportunity-changed": {
+  "handler": "sf_opportunity_changed.py",
+  "runtime": "python",
+  "sourceId": "board",
+  "keys": ["SF_CLIENT_ID", "SF_CLIENT_SECRET"],
+  "timeoutMs": 60000,
+  "webhook": {
+    "methods": ["POST"],
+    "verify": { "type": "token", "key": "SF_HOOK_SECRET", "header": "x-papr-hook-token" },
+    "deliveryIdHeader": "x-delivery-id"
+  }
+}
+```
+
+URL after publish: `https://apps.papr.ai/hooks/{namespaceId}/{slug}/{action}`.
+
+**`verify` is required** — pick what the sender supports:
+
+| type | sender | fields |
+|---|---|---|
+| `token` | anything that can set a header (Salesforce Named Credential, Zapier) | `header` (preferred) or `query`, optional `prefix` (e.g. `"Bearer "`) |
+| `hmac-sha256` | generic signed payloads | `header`, `encoding` hex\|base64, optional `prefix` |
+| `github` | GitHub | — (uses `X-Hub-Signature-256`) |
+| `stripe` | Stripe | optional `toleranceSec` (30–900, default 300) |
+| `slack` | Slack | optional `toleranceSec` |
+
+Security model (what the platform guarantees — don't re-implement it in the handler):
+- `verify.key` is an **owner** vault key (declare it with `credentialScope: owner` in requirements). Memory checks the signature; the secret is **never** passed to the handler and must **not** be listed in `keys`.
+- Webhook actions only run from `/hooks/…`; `/api/app/backend/<action>` refuses them. `/hooks/…` refuses ordinary actions.
+- The run has **no caller**: shared linked databases only (per-user DBs, `:caller_id`, user-scoped keys all refuse). `acl` other than `public` and `runsOn: "mac"` are rejected.
+- Body ≤ 1 MB, timeout ≤ 240 s, rate-limited per hook and per IP. With `deliveryIdHeader` (or Stripe/Slack signatures) repeat deliveries are acknowledged without re-running; a failed run is released so the sender's retry runs again.
+- Refusals return only a status code. Handler `stderr` never reaches the sender.
+
+Handler env: `PAPR_WEBHOOK=1`, `PAPR_WEBHOOK_METHOD`, `PAPR_WEBHOOK_HEADERS` (JSON, credentials removed), `PAPR_WEBHOOK_QUERY` (JSON), `PAPR_WEBHOOK_BODY_FILE` (exact bytes), `PAPR_WEBHOOK_BODY` (≤ 64 KB only), `PAPR_WEBHOOK_DELIVERY_ID`. Stdout JSON becomes the 200 response; non-zero exit → 500.
+
+```python
+import json, os
+from papr_db import connect, write
+
+event = json.loads(open(os.environ["PAPR_WEBHOOK_BODY_FILE"], "rb").read())
+con = connect("board")
+write(con, "INSERT INTO sb_opps (id, stage, updated_at) VALUES (?, ?, ?) "
+           "ON CONFLICT(id) DO UPDATE SET stage = excluded.stage, updated_at = excluded.updated_at",
+      [event["Id"], event["StageName"], event["LastModifiedDate"]])
+print(json.dumps({"ok": True}))
+```
+
+Treat the payload as a **hint**: re-read the record from the source API when it matters (a valid signature proves who sent it, not that it is current). Writes are idempotent upserts keyed on the source id.
+
 **Older apps:** may lack `backend/` entirely — `POST /api/app/backend/:action` returns ENOENT on manifest (route exists). Scaffold `manifest.json` + handler before first use. New apps get this from `create_app`.
 
 **Three different “requirements” (do not conflate):**

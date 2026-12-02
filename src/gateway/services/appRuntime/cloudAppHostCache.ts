@@ -157,7 +157,9 @@ function runtimeAuthKey(auth: AppRuntimeRouteAuth): string {
   const apiKey = auth.paprApiKey ? `k:${auth.paprApiKey.slice(0, 12)}` : "";
   const share = auth.shareToken ?? "";
   const visitor = auth.externalUserId ? `u:${auth.externalUserId}` : "";
-  return `${auth.namespaceId}:${auth.slug}:${share}:${session}:${apiKey}:${visitor}`;
+  // Webhook runs never share an access entry with a visitor (and vice versa).
+  const hook = auth.webhookGrant ? `w:${auth.webhookGrant.slice(-16)}` : "";
+  return `${auth.namespaceId}:${auth.slug}:${share}:${session}:${apiKey}:${visitor}:${hook}`;
 }
 
 function readTimed<T>(cache: Map<string, TimedEntry<T>>, key: string): T | undefined {
