@@ -71,6 +71,8 @@ export function buildAclReadSql(
   const col = (name: string): string => {
     const real = IDENT_RE.test(name) ? known.get(name.toLowerCase()) : undefined;
     if (!real) throw new AclReadError(`Unknown column "${name}" on ${req.table}.`);
+    // The sharing list names other people: never selectable, filterable or sortable.
+    if (real.toLowerCase() === ACL_COLUMN) throw new AclReadError(`"${ACL_COLUMN}" holds who each row is shared with and can't be read here.`, 403, "acl_column");
     return real;
   };
   const hasAcl = known.has(ACL_COLUMN);
