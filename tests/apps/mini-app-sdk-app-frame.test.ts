@@ -1,5 +1,6 @@
 /** papr-app-frame: the full app inside Claude/ChatGPT survives opaque-origin storage errors. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { Window } from "happy-dom";
 import { ensureStorage } from "../../src/resources/mini-app-sdk/papr-app-frame.ts";
 
 describe("papr-app-frame", () => {
@@ -9,5 +10,27 @@ describe("papr-app-frame", () => {
     ensureStorage(win);
     win.localStorage.setItem("k", "v");
     expect(win.localStorage.getItem("k")).toBe("v");
+  });
+});
+
+describe("papr-app-frame refresh", () => {
+  it("adds one Refresh button that reloads the frame", async () => {
+    const { addRefreshButton } = await import("../../src/resources/mini-app-sdk/papr-app-frame.ts");
+    const reload = vi.fn();
+    const doc = new Window().document;
+    const win = { document: doc, location: { reload } } as unknown as typeof globalThis;
+    const b = addRefreshButton(win)!;
+    expect(b.getAttribute("aria-label")).toBe("Refresh");
+    expect(addRefreshButton(win)).toBeNull();
+    b.click();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("reuses the app ref saved in window.name after a reload", async () => {
+    const { savedRef } = await import("../../src/resources/mini-app-sdk/papr-app-frame.ts");
+    const ok = { name: 'papr-app-ref:{"namespaceId":"n1","slug":"s1"}' } as unknown as typeof globalThis;
+    expect(savedRef(ok)).toEqual({ namespaceId: "n1", slug: "s1" });
+    expect(savedRef({ name: "something-else" } as unknown as typeof globalThis)).toBeNull();
+    expect(savedRef({ name: "papr-app-ref:{bad" } as unknown as typeof globalThis)).toBeNull();
   });
 });
