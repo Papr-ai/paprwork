@@ -3,6 +3,8 @@
  * Handles shell resolution, path conventions, and UI differences
  */
 
+import { getWindowsBash, withGitPath } from "./windowsBash.js";
+
 export type Platform = "win32" | "darwin" | "linux";
 
 /**
@@ -60,6 +62,33 @@ export function getShellCommand(command: string): [string, string[]] {
   
   // Unix-like: bash -c "command"
   return [getShell(), ["-c", command]];
+}
+
+/**
+ * Shell for the agent's `bash` tool. Same as getShellCommand except on Windows,
+ * where it uses Git Bash (bundled or installed) when available so POSIX
+ * commands work like on macOS. `env(base)` returns the env to spawn with:
+ * base plus Git's bin dirs first on PATH. Jobs keep getShellCommand: their
+ * commands are written for cmd (e.g. `call activate.bat && …`).
+ */
+export function getAgentShellCommand(command: string): {
+  shell: string;
+  args: string[];
+  env: (base: NodeJS.ProcessEnv) => NodeJS.ProcessEnv;
+  name: string;
+} {
+  const bash = getWindowsBash();
+  if (bash) {
+    return {
+      shell: bash.shell,
+      args: ["-c", command],
+      env: (base) => ({ ...base, ...withGitPath(base, bash), CHERE_INVOKING: "1" }),
+      name: "git-bash",
+    };
+  }
+  const [shell, args] = getShellCommand(command);
+  const name = (shell.split(/[\\/]/).pop() ?? "").toLowerCase().replace(/\.exe$/, "") || "unknown";
+  return { shell, args, env: (base) => base, name };
 }
 
 /**
