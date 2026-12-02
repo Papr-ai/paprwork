@@ -9,6 +9,7 @@ import {
   PICKER_DEFAULT_MODEL_IDS,
 } from "../../constants/modelPicker";
 import { useModelPickerSettings } from "../../hooks/useModelPickerSettings";
+import { DefaultChatModelSetting } from "./DefaultChatModelSetting";
 import "./ModelPickerSettings.css";
 
 const LOCAL_GROUP = "Ollama (On-Device)";
@@ -109,6 +110,8 @@ export function ModelPickerSettings({
             )}
           </div>
         </div>
+
+        <DefaultChatModelSetting />
 
         {!loaded ? (
           <p className="model-picker-settings-card__loading">Loading…</p>

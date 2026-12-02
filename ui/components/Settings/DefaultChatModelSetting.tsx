@@ -67,39 +67,32 @@ export function DefaultChatModelSetting(): React.ReactElement {
   };
 
   return (
-    <div className="settings-section" id="default-chat-model">
-      <div className="model-picker-settings-card">
-        <div className="model-picker-settings-card__header">
-          <div>
-            <h3 className="model-picker-settings-card__title">
-              Default model for new chats
-            </h3>
-            <p className="model-picker-settings-card__description">
-              Pick a model if you'd rather not start on Auto. You can still
-              switch models inside any chat.
-            </p>
-          </div>
-          {saved && (
-            <span className="model-picker-settings-card__status model-picker-settings-card__status--saved">
-              Saved
-            </span>
-          )}
-        </div>
-        <select
-          className="default-chat-model__select"
-          aria-label="Default model for new chats"
-          value={value}
-          disabled={!loaded}
-          onChange={(event) => void choose(event.target.value)}
-        >
-          <option value={LAST_USED}>Last model used</option>
-          {options.map((model) => (
-            <option key={model.id} value={model.id}>
-              {model.name}
-            </option>
-          ))}
-        </select>
-      </div>
+    <div className="default-chat-model">
+      <label
+        className="default-chat-model__label"
+        htmlFor="default-chat-model-select"
+      >
+        Default for new chats
+        {saved && (
+          <span className="model-picker-settings-card__status model-picker-settings-card__status--saved">
+            Saved
+          </span>
+        )}
+      </label>
+      <select
+        id="default-chat-model-select"
+        className="default-chat-model__select"
+        value={value}
+        disabled={!loaded}
+        onChange={(event) => void choose(event.target.value)}
+      >
+        <option value={LAST_USED}>Last model used</option>
+        {options.map((model) => (
+          <option key={model.id} value={model.id}>
+            {model.name}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }
