@@ -385,6 +385,8 @@ export function buildMcpServer(
       tunnel: deps.tunnel ?? loopbackTunnel(cfg.loopbackPort, caller),
       resolve: (input) => parseAppRef(input, [...apps, ...(deps.personalOnly ?? [])]),
       allowed,
+      actionsOf: (ref) =>
+        [...apps, ...(deps.personalOnly ?? [])].find((a) => a.namespaceId === ref.namespaceId && a.slug === ref.slug)?.actions,
     });
   }
 
