@@ -20,6 +20,7 @@ import { useAuthStatus } from "../../hooks/useAuthStatus";
 import { useOllama } from "../../hooks/useOllama";
 import { useChat } from "../../hooks/useChat";
 import { useChatStore, defaultChatState } from "../../stores/chatStore";
+import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore";
 import { useTabStore } from "../../stores/tabStore";
 import type { Tab } from "../../stores/tabStore";
 import {
@@ -799,9 +800,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
   }, []);
 
   const handleOpenSettingsModels = useCallback(() => {
-    const { createTab, switchToTab } = useTabStore.getState();
-    const tabId = createTab("settings", "settings", "Settings");
-    switchToTab(tabId);
+    const { tabs, createTab, switchToTab } = useTabStore.getState();
+    const existing = tabs.find(
+      (tab) => tab.type === "settings" && tab.entityId === "settings",
+    );
+    // Settings may not be mounted yet, so the event alone can be missed and
+    // the view opens on its last tab (often Profile). The store survives that.
+    useSettingsNavigationStore
+      .getState()
+      .navigate({ tab: "models", section: "picker-models" });
+    switchToTab(existing?.id ?? createTab("settings", "settings", "Settings"));
     window.dispatchEvent(
       new CustomEvent("papr:open-settings", {
         detail: { tab: "models", section: "picker-models" },

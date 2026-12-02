@@ -40,7 +40,10 @@ import { useCloudMemoryStatus } from "./hooks/useCloudMemoryStatus";
 import { usePaprCloudFeatureContext } from "./hooks/usePaprCloudFeatureContext";
 import { CloudFeatureLockModal } from "./components/common/CloudFeatureLockModal";
 import { useChatStore } from "./stores/chatStore";
-import { writeNewChatDefaultModel } from "./utils/chatModelMemory";
+import {
+  writeNewChatDefaultModel,
+  writePinnedDefaultModel,
+} from "./utils/chatModelMemory";
 import {
   initializeAmplitudeBrowser,
   setTelemetryPaprUserId,
@@ -174,6 +177,7 @@ export function App() {
           data?: {
             uiPreferences?: {
               lastModelId?: string;
+              defaultChatModelId?: string | null;
             };
           };
         };
@@ -186,6 +190,9 @@ export function App() {
           if (lastModelId) {
             writeNewChatDefaultModel(lastModelId);
           }
+          writePinnedDefaultModel(
+            response.data.uiPreferences.defaultChatModelId ?? null,
+          );
           
           console.log('[App] UI preferences loaded from settings:', { lastModelId });
         } else {

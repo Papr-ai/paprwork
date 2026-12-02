@@ -22,6 +22,13 @@ const PER_CHAT_KEY = "paprwork_chat_model_ids";
 const NEW_CHAT_DEFAULT_KEY = "paprwork_last_model_id";
 
 /**
+ * A default the user chose in Settings. When set it outranks the last-used
+ * model, so picking something else in one chat no longer changes where the
+ * next new chat starts.
+ */
+const PINNED_DEFAULT_KEY = "paprwork_pinned_default_model_id";
+
+/**
  * Cap on remembered chats. Selections are tiny, but this map is written on
  * every model change for the life of the install, so it needs a ceiling.
  */
@@ -162,7 +169,9 @@ export function readNewChatDefaultModel(): string | undefined {
   }
   try {
     return (
-      store.getItem(NEW_CHAT_DEFAULT_KEY) || GLOBAL_INITIAL_DEFAULT_MODEL_ID
+      store.getItem(PINNED_DEFAULT_KEY) ||
+      store.getItem(NEW_CHAT_DEFAULT_KEY) ||
+      GLOBAL_INITIAL_DEFAULT_MODEL_ID
     );
   } catch {
     return undefined;
@@ -176,6 +185,28 @@ export function writeNewChatDefaultModel(modelId: string): void {
   }
   try {
     store.setItem(NEW_CHAT_DEFAULT_KEY, modelId);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** The default chosen in Settings, or null when new chats follow the last pick. */
+export function readPinnedDefaultModel(): string | null {
+  const store = storage();
+  if (!store) return null;
+  try {
+    return store.getItem(PINNED_DEFAULT_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function writePinnedDefaultModel(modelId: string | null): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    if (modelId) store.setItem(PINNED_DEFAULT_KEY, modelId);
+    else store.removeItem(PINNED_DEFAULT_KEY);
   } catch {
     /* ignore */
   }
