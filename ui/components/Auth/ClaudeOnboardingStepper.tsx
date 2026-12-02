@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { copyTextToClipboard } from "../../utils/copyToClipboard";
 import type { OAuthProviderSource } from "../../../src/core/telemetry/oauthProviderSteps";
 import {
@@ -33,6 +33,9 @@ export function ClaudeOnboardingStepper({
   const steps = useMemo(() => getClaudeOnboardingSteps(), []);
   const terminal = useMemo(() => getTerminalLabel(detectManualConnectionPlatform()), []);
   const stepCount = steps.length;
+  const isWindows = useMemo(() => detectManualConnectionPlatform() === "windows", []);
+  /** Windows: user skipped the "waiting for PowerShell" state with a token in hand. */
+  const skippedSignInWaitRef = useRef(false);
 
   const [stepIndex, setStepIndex] = useState(0);
   const [stepDone, setStepDone] = useState(() => Array<boolean>(stepCount).fill(false));
@@ -175,6 +178,23 @@ export function ClaudeOnboardingStepper({
     }
   };
 
+  /**
+   * Windows: the PowerShell launch can leave this step on "Waiting for
+   * PowerShell…" even though the user already has the token on screen.
+   * Let them jump straight to the paste field.
+   */
+  const handleHaveToken = () => {
+    skippedSignInWaitRef.current = true;
+    trackOAuthProviderStep("anthropic", "manual_step_marked_done", {
+      source: oauthSource,
+      stage: "2_have_token",
+    } as Parameters<typeof trackOAuthProviderStep>[2]);
+    setRunning(false);
+    setTerminalSignInReady(false);
+    setStepError(null);
+    completeStep(2, steps[2].defaultOk);
+  };
+
   const runActiveStep = async () => {
     const step = steps[stepIndex];
     if (!step || running) {
@@ -220,9 +240,13 @@ export function ClaudeOnboardingStepper({
       }
 
       if (stepIndex === 2) {
+        skippedSignInWaitRef.current = false;
         const result = await window.electronAPI.oauth.claude.openSetupTokenTerminal({
           source: oauthSource,
         });
+        if (skippedSignInWaitRef.current) {
+          return;
+        }
         if ("command" in result && result.command) {
           setSetupTokenCmd(result.command);
         }
@@ -349,10 +373,21 @@ export function ClaudeOnboardingStepper({
                 ) : (
                   <div className="claude-stepper__st-actions">
                     {running ? (
-                      <div className="claude-stepper__running" aria-live="polite">
-                        <span className="claude-stepper__running-dot" aria-hidden />
-                        {step.running}…
-                      </div>
+                      <>
+                        <div className="claude-stepper__running" aria-live="polite">
+                          <span className="claude-stepper__running-dot" aria-hidden />
+                          {step.running}…
+                        </div>
+                        {index === 2 && isWindows && (
+                          <button
+                            type="button"
+                            className="onboarding-cta onboarding-cta--small"
+                            onClick={handleHaveToken}
+                          >
+                            I have my token
+                          </button>
+                        )}
+                      </>
                     ) : manualSteps.has(index) && !(index === 2 && terminalSignInReady) ? (
                       <>
                         <button
