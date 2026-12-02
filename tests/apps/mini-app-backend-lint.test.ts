@@ -406,3 +406,40 @@ describe("backend lint ignores Python comments", () => {
     expect(rules).toContain("backend-no-raw-sqlite3");
   });
 });
+
+describe("webhook secret must be an owner key", () => {
+  const dirs: string[] = [];
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+  });
+
+  async function app(scope?: "owner" | "user") {
+    const dir = await mkdtemp(join(tmpdir(), "hook-lint-"));
+    dirs.push(dir);
+    await mkdir(join(dir, "backend"), { recursive: true });
+    await writeFile(join(dir, "backend", "hook.py"), "print('{}')\n");
+    await writeFile(join(dir, "backend", "manifest.json"), JSON.stringify({
+      version: 1,
+      actions: { "sf-hook": { handler: "hook.py", runtime: "python",
+        webhook: { methods: ["POST"], verify: { type: "token", key: "SF_HOOK_SECRET", header: "x-papr-hook-token" } } } },
+    }));
+    if (scope) {
+      await writeFile(join(dir, "requirements.json"), JSON.stringify({ requirements: [
+        { name: "SF_HOOK_SECRET", service: "Salesforce", category: "crm", description: "Checks deliveries", required: true, credentialScope: scope },
+      ] }));
+    }
+    return (await checkBackendManifestIntegrity(dir)).filter((i) => i.rule === "webhook-secret-not-owner-key");
+  }
+
+  it("errors when the secret is undeclared", async () => {
+    expect(await app()).toHaveLength(1);
+  });
+  it("errors when the secret is a visitor key", async () => {
+    const issues = await app("user");
+    expect(issues).toHaveLength(1);
+    expect(issues[0].message).toContain("visitor (user) key");
+  });
+  it("passes for an owner key", async () => {
+    expect(await app("owner")).toHaveLength(0);
+  });
+});
