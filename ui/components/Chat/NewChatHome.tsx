@@ -27,6 +27,7 @@ import { useHomeCatalog, useHomeServers, useInstalledLookup, useRecentApps, useT
 import { discoverPicks, greeting, pillState, toolsWantedBy } from "../../utils/newChatHome";
 import type { CommunityCatalogEntry } from "../../../src/core/types/communityCatalog";
 import { trackEvent } from "../../lib/telemetry";
+import { useProgressiveList } from "../../hooks/useProgressiveList";
 
 /** New chat screen clicks (which surface, which tab). No app names. */
 const homeAction = (action: string, extra: Record<string, string> = {}) =>
@@ -104,10 +105,12 @@ export function NewChatHomeTop({ home }: { home: NewChatHomeModel }) {
 
 type HomeTab = "mine" | "team" | "discover";
 
+/** All your apps, most recent first, a page at a time as you scroll. */
 function YourApps({ apps, onOpen }: { apps: Artifact[]; onOpen: (a: Artifact) => void }) {
+  const { visible, hasMore, sentinelRef } = useProgressiveList(apps, 12);
   return (
     <div className="nch-mine">
-      {apps.map((a) => (
+      {visible.map((a) => (
         <AppRow
           key={a.id}
           app={a}
@@ -119,6 +122,7 @@ function YourApps({ apps, onOpen }: { apps: Artifact[]; onOpen: (a: Artifact) =>
           menu={null}
         />
       ))}
+      {hasMore ? <div ref={sentinelRef} className="nch-more" aria-hidden="true" /> : null}
     </div>
   );
 }
@@ -133,7 +137,7 @@ export function NewChatHomeBottom({
   onOpenApp: (appId: string, title: string) => void;
 }) {
   const papr = usePaprNamespace();
-  const recent = useRecentApps(8);
+  const recent = useRecentApps(Number.POSITIVE_INFINITY);
   const teamCount = useTeamAppCount(papr.isLoggedIn ? papr.namespaceId : null);
   // Team only when your team actually shares something; otherwise it's an empty tab.
   const showTeam = papr.isLoggedIn && Boolean(papr.namespaceId) && teamCount > 0;
@@ -143,8 +147,8 @@ export function NewChatHomeBottom({
     ["discover", "Discover"],
   ];
   const [picked, setPicked] = useState<HomeTab | null>(null);
-  // Your apps when you have some, otherwise Discover (Team is the side door, never the default).
-  const tab: HomeTab = picked && tabs.some(([k]) => k === picked) ? picked : recent.length ? "mine" : "discover";
+  // Discover first; Your apps and Team are a click away.
+  const tab: HomeTab = picked && tabs.some(([k]) => k === picked) ? picked : "discover";
   const getInChat = (e: CommunityCatalogEntry) => {
     homeAction("get_app", { tab, installed: home.installed.localAppId(e) ? "yes" : "no" });
     onGet(e, home.installed.localAppId(e));

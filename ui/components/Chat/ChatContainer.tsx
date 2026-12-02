@@ -1309,9 +1309,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
    */
   const historyLoadFailed = chatState?.historyLoadFailed ?? false;
   const knownMessageCount = useChatStore((state) => state.chats.find((c) => c.id === chatId)?.messageCount);
+  // A chat that was never sent (temp id) or that the server says is empty can't be
+  // hiding history, so its history fetch doesn't swap the new chat screen out for a
+  // bare input for a second on open.
+  const knownEmpty = chatId.startsWith("temp-") || knownMessageCount === 0;
   const isHome =
     messages.length === 0 &&
-    !chatIsLoading &&
+    (!chatIsLoading || knownEmpty) &&
     !isSending &&
     !isWaitingForAgentSlot &&
     resolveEmptyChatPaneReason({ historyLoadFailed, knownMessageCount }) === "new-chat";

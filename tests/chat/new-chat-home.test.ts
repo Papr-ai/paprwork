@@ -183,7 +183,7 @@ describe("wiring", () => {
     const home = read("ui/components/Chat/NewChatHome.tsx");
     expect(home).toMatch(/scope="global"\s+hideFeatured/);
     expect(home).toContain("teamCount > 0");
-    expect(home).toMatch(/recent\.length \? "mine" : "discover"/);
+    expect(home).toMatch(/: "discover";/);
     expect(read("ui/components/Apps/CommunityAppsView.tsx")).toContain("!hideFeatured &&");
   });
 
@@ -225,5 +225,23 @@ describe("wiring", () => {
 
   it("the old 4-starter welcome is gone", () => {
     expect(fs.existsSync(path.join(ROOT, "ui/components/Chat/WelcomeMessage.tsx"))).toBe(false);
+  });
+});
+
+describe("new chat lists and first paint", () => {
+  it("opens on Discover and lists all your apps, a page at a time", () => {
+    const home = read("ui/components/Chat/NewChatHome.tsx");
+    expect(home).toContain("useRecentApps(Number.POSITIVE_INFINITY)");
+    expect(home).toContain("useProgressiveList(apps, 12)");
+    expect(read("ui/components/Apps/CommunityAppsView.tsx")).toMatch(/bare \?[\s\S]*<ProgressiveGrid/);
+    const hook = read("ui/hooks/useProgressiveList.ts");
+    expect(hook).toContain("IntersectionObserver");
+    expect(hook).toContain("items.slice(0, count)");
+  });
+
+  it("a brand-new chat shows the new chat screen while its history check runs", () => {
+    const chat = read("ui/components/Chat/ChatContainer.tsx");
+    expect(chat).toContain('const knownEmpty = chatId.startsWith("temp-") || knownMessageCount === 0;');
+    expect(chat).toContain("(!chatIsLoading || knownEmpty) &&");
   });
 });
