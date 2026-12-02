@@ -17,6 +17,8 @@ export interface OAuthStatus {
   accountId?: string;
   expiresAt?: string;
   isExpired?: boolean;
+  /** ChatGPT plan from the sign-in token ("free", "go", "plus", …); null if unknown. */
+  planType?: string | null;
   /**
    * Whether the stored refresh token can mint a new access token. An expired
    * token that can renew fixes itself on the next request and must not be

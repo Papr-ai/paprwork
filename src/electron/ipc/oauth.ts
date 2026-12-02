@@ -780,11 +780,17 @@ export async function initializeOAuthIPC(
 
       const isExpired = oauthTokenStorage!.isTokenExpired(token, 0);
 
+      // Free / Go only get Luna through ChatGPT sign-in; the UI defaults to it.
+      const planType = (
+        await import("../../gateway/utils/chatgptPlan.js")
+      ).readChatGptPlanType(token.accessToken);
+
       return {
         connected: true,
         accountId: token.accountId,
         expiresAt: token.expiresAt,
         isExpired,
+        planType,
         // An expired token that can still be refreshed renews itself on the
         // next request, so the card must not raise an alarm about it. Only one
         // that has expired with no way back needs the user. Without this the
