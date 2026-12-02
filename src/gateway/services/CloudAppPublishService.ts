@@ -1129,6 +1129,12 @@ export class CloudAppPublishService {
       });
     }
 
+    // Cloud session that never opened this app: load its code so the builds below run.
+    {
+      const { ensureAppFilesForCloudPublish } = await import("./cloudAgentGateway/ensureAppFilesForPublish.js");
+      await ensureAppFilesForCloudPublish(this.paprDir, appId);
+    }
+
     const { requirements: credentialRequirements } =
       await ensureAppRequirementsSyncedWithBackend(this.paprDir, appId);
 
