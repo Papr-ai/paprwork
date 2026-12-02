@@ -7,7 +7,7 @@
  * Papr-proxy-only (no BYOK/OAuth): Gemini first.
  */
 
-import type { AIModel } from "../constants/models";
+import { CHAT_MODELS, type AIModel } from "../constants/models";
 import type { AuthStatus } from "../hooks/useAuthStatus";
 
 /** Global default before the user picks a model or connects OAuth. */
@@ -115,4 +115,24 @@ export function filterAccessibleModels(
   isModelAvailable: (model: AIModel) => boolean,
 ): AIModel[] {
   return models.filter((model) => isModelAvailable(model));
+}
+
+/**
+ * Picker list for this user: their saved list, plus Luna for a Free / Go
+ * ChatGPT sign-in (it is the one model that plan runs, and their default).
+ * Inserted just before the first GPT entry so it sits with the OpenAI models.
+ */
+export function withChatGptPlanModels<T extends { id: string }>(
+  models: readonly T[],
+  status: AuthStatus,
+  catalog: readonly T[] = CHAT_MODELS as unknown as T[],
+): T[] {
+  const list = [...models];
+  if (!isRestrictedChatGptOnly(status)) return list;
+  if (list.some((m) => m.id === CHATGPT_RESTRICTED_DEFAULT_MODEL_ID)) return list;
+  const luna = catalog.find((m) => m.id === CHATGPT_RESTRICTED_DEFAULT_MODEL_ID);
+  if (!luna) return list;
+  const gptIndex = list.findIndex((m) => m.id.startsWith("gpt-"));
+  list.splice(gptIndex === -1 ? list.length : gptIndex, 0, luna);
+  return list;
 }

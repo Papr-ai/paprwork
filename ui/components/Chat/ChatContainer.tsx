@@ -26,7 +26,10 @@ import {
   CHAT_MODELS,
   getModelById,
 } from "../../constants/models";
-import { resolveAuthAwareDefaultModelIds } from "../../utils/authAwareModelDefaults";
+import {
+  resolveAuthAwareDefaultModelIds,
+  withChatGptPlanModels,
+} from "../../utils/authAwareModelDefaults";
 import type { AIModel } from "../../constants/models";
 import { migratePickerModelId } from "../../constants/modelPicker";
 import { useModelPickerSettings } from "../../hooks/useModelPickerSettings";
@@ -237,7 +240,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
   const { ensureModel, progress, installing } = useOllama({
     subscribeDownloadProgress: true,
   });
-  const { pickerModels } = useModelPickerSettings();
+  const { pickerModels: savedPickerModels } = useModelPickerSettings();
+  // Free / Go ChatGPT sign-ins only run Luna through ChatGPT, and it is their
+  // default — so it must be in the picker even if their saved list predates it.
+  const pickerModels = useMemo(
+    () => withChatGptPlanModels(savedPickerModels, authStatus),
+    [savedPickerModels, authStatus],
+  );
   const pickerModelIds = useMemo(
     () => pickerModels.map((m) => m.id),
     [pickerModels],

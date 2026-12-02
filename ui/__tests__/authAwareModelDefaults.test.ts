@@ -5,6 +5,7 @@ import {
   isRestrictedChatGptOnly,
   resolveAuthAwareDefaultModelIds,
   resolveGlobalDefaultForAuth,
+  withChatGptPlanModels,
 } from "../utils/authAwareModelDefaults";
 
 function status(over: Partial<AuthStatus["openai"]> = {}, extra: Partial<AuthStatus> = {}): AuthStatus {
@@ -45,5 +46,21 @@ describe("Free / Go ChatGPT default", () => {
     expect(isChatGptPlanGatedModel("gpt-6-astra")).toBe(true);
     expect(isChatGptPlanGatedModel("gpt-5-6-luna")).toBe(false);
     expect(isChatGptPlanGatedModel("gemini-3.8-flash")).toBe(false);
+  });
+});
+
+describe("withChatGptPlanModels", () => {
+  const saved = [{ id: "auto" }, { id: "claude-sonnet-5-5" }, { id: "gpt-5-6-sol" }, { id: "gemini-3.8-flash" }];
+
+  it("adds Luna next to the GPT models for Free / Go", () => {
+    expect(withChatGptPlanModels(saved, status()).map((m) => m.id)).toEqual([
+      "auto", "claude-sonnet-5-5", "gpt-5-6-luna", "gpt-5-6-sol", "gemini-3.8-flash",
+    ]);
+  });
+
+  it("does not duplicate Luna or touch paid plans", () => {
+    const withLuna = [...saved, { id: "gpt-5-6-luna" }];
+    expect(withChatGptPlanModels(withLuna, status())).toHaveLength(5);
+    expect(withChatGptPlanModels(saved, status({ chatgptPlan: "plus" }))).toHaveLength(4);
   });
 });
