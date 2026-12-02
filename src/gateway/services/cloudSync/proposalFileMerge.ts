@@ -88,19 +88,101 @@ export function dataSourcesForProposal(baseRaw: string | undefined, localRaw: st
   return JSON.stringify({ ...base.extra, sources: [...base.sources, ...added] }, null, 2);
 }
 
+interface DataSourcesPullOptions {
+  /** data-sources.json at the commit this copy was last synced to (ids already local). */
+  baseRaw?: string;
+  /**
+   * Copy on the team's shared data: the publisher's links are the team's
+   * links. A local source may not give one of the publisher's names (alias)
+   * to a different database.
+   */
+  teamCopy?: boolean;
+}
+
+function aliasOf(s: DataSourceEntry): string | undefined {
+  const alias = typeof s.alias === "string" ? s.alias.trim() : "";
+  return alias || undefined;
+}
+
 /**
- * Pull: keep this machine's sources (and their local dbPaths) and add any
- * source the publisher linked since. Returns null when nothing changes.
+ * Pull: merge the publisher's links into this machine's file.
+ *
+ * - Local dbPaths are kept for every source both sides have.
+ * - Sources the publisher added are added.
+ * - With the base (last synced version) we can tell a removal from a local
+ *   addition: a source that was in the base and is gone upstream was removed
+ *   by the publisher, so it goes here too. Without a base nothing is removed.
+ * - Team copy: a local-only source that reuses one of the publisher's names
+ *   for another database is dropped. That is the only way such a link could
+ *   ever be fixed, and the app would otherwise read the wrong database
+ *   (2026-12 GTM Gap Audit Report: "audit" pointed at another team app's db).
+ *
+ * Returns null when nothing changes.
  */
-export function dataSourcesForPull(localRaw: string | undefined, upstreamRaw: string): string | null {
+export function dataSourcesForPull(
+  localRaw: string | undefined,
+  upstreamRaw: string,
+  options: DataSourcesPullOptions = {},
+): string | null {
   const upstream = parseSources(upstreamRaw);
   if (!upstream) return null;
   const local = parseSources(localRaw);
   if (!local) return upstreamRaw;
-  const known = new Set(local.sources.map(sourceKey));
-  const added = upstream.sources.filter((s) => !known.has(sourceKey(s)));
-  if (added.length === 0) return null;
-  return JSON.stringify({ ...local.extra, sources: [...local.sources, ...added] }, null, 2);
+  const base = parseSources(options.baseRaw);
+
+  const upstreamKeys = new Set(upstream.sources.map(sourceKey));
+  const upstreamDbIds = new Set(upstream.sources.map((s) => s.dbId).filter(Boolean) as string[]);
+  const upstreamAliases = new Set(upstream.sources.map(aliasOf).filter(Boolean) as string[]);
+  const baseKeys = new Set((base?.sources ?? []).map(sourceKey));
+
+  const kept = local.sources.filter((s) => {
+    const key = sourceKey(s);
+    if (upstreamKeys.has(key)) return true;
+    // Removed (or re-pointed) by the publisher since the last sync.
+    if (base && baseKeys.has(key)) return false;
+    if (options.teamCopy) {
+      const alias = aliasOf(s);
+      if (alias && upstreamAliases.has(alias) && !(s.dbId && upstreamDbIds.has(s.dbId))) return false;
+    }
+    return true;
+  });
+  const keptKeys = new Set(kept.map(sourceKey));
+  const added = upstream.sources.filter((s) => !keptKeys.has(sourceKey(s)));
+  const next = [...kept, ...added];
+  if (next.length === local.sources.length && next.every((s, i) => s === local.sources[i])) return null;
+  return JSON.stringify({ ...local.extra, sources: next }, null, 2);
+}
+
+/**
+ * Team copy: local sources that give one of the publisher's link names to a
+ * different database than the publisher uses. Read from the Live copy (the
+ * publisher's files as last pulled). Empty when nothing conflicts.
+ */
+export function conflictingTeamSources(
+  localRaw: string | undefined,
+  publisherRaw: string | undefined,
+): DataSourceEntry[] {
+  const local = parseSources(localRaw);
+  const publisher = parseSources(publisherRaw);
+  if (!local || !publisher) return [];
+  const pubKeys = new Set(publisher.sources.map(sourceKey));
+  const pubDbIds = new Set(publisher.sources.map((s) => s.dbId).filter(Boolean) as string[]);
+  const pubAliases = new Set(publisher.sources.map(aliasOf).filter(Boolean) as string[]);
+  return local.sources.filter((s) => {
+    if (pubKeys.has(sourceKey(s))) return false;
+    const alias = aliasOf(s);
+    return Boolean(alias && pubAliases.has(alias) && !(s.dbId && pubDbIds.has(s.dbId)));
+  });
+}
+
+/** Local file minus the given sources (by key). Null when nothing to drop. */
+export function dataSourcesWithout(localRaw: string, drop: readonly DataSourceEntry[]): string | null {
+  const local = parseSources(localRaw);
+  if (!local || drop.length === 0) return null;
+  const dropKeys = new Set(drop.map(sourceKey));
+  const next = local.sources.filter((s) => !dropKeys.has(sourceKey(s)));
+  if (next.length === local.sources.length) return null;
+  return JSON.stringify({ ...local.extra, sources: next }, null, 2);
 }
 
 /** Replica / machine bookkeeping on a registry record — never shared. */
