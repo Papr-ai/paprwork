@@ -21,4 +21,16 @@ describe("prepareAppForCloudGitSync", () => {
     await expect(fs.stat(path.join(appDir, "dist", "app.js"))).resolves.toBeTruthy();
     await expect(fs.stat(path.join(appDir, "dist", "cards", "app.html"))).resolves.toBeTruthy();
   }, 60_000);
+
+  it("still builds the full-app view when the backend bundle throws", async () => {
+    dir = await fs.mkdtemp(path.join(os.tmpdir(), "prep-cards-"));
+    const appDir = path.join(dir, "apps", "app-2");
+    await fs.mkdir(path.join(appDir, "backend"), { recursive: true });
+    await fs.writeFile(path.join(appDir, "index.html"), '<html><head></head><body><div id="r"></div><script type="module" src="app.ts"></script></body></html>');
+    await fs.writeFile(path.join(appDir, "app.ts"), 'document.getElementById("r")!.textContent = "hi";\n');
+    // Manifest names a handler file that isn't there, as in a partial cloud checkout.
+    await fs.writeFile(path.join(appDir, "backend", "manifest.json"), JSON.stringify({ actions: { ping: { handler: "missing.py", runtime: "python" } } }));
+    await prepareAppForCloudGitSync(dir, "app-2");
+    await expect(fs.stat(path.join(appDir, "dist", "cards", "app.html"))).resolves.toBeTruthy();
+  }, 60_000);
 });

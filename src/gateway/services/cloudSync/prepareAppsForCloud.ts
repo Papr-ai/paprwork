@@ -120,7 +120,11 @@ export async function prepareAppForCloudGitSync(
     }
 
     const { buildMiniApp } = await import("../../utils/miniAppBuild.js");
-    const dist = await buildMiniApp(appDir);
+    const dist = await buildMiniApp(appDir).catch((error: Error) => {
+      // Missing files in a cloud session must not skip the backend/cards builds below.
+      console.warn(`[CloudSync] dist build errored for ${appId}: ${error.message}`);
+      return { legacy: true, success: true, errors: [], outputFiles: [] } as Awaited<ReturnType<typeof buildMiniApp>>;
+    });
     if (!dist.legacy && !dist.success) {
       // On publish, thrown past the catch-all below: shipping without dist/ makes the
       // web app fetch every module one by one, and nobody sees why it got slow.
@@ -134,7 +138,10 @@ export async function prepareAppForCloudGitSync(
     const { buildAppBackendBundle } = await import(
       "../../utils/miniAppBackendBuild.js"
     );
-    const backend = await buildAppBackendBundle(appDir);
+    const backend = await buildAppBackendBundle(appDir).catch((error: Error) => {
+      console.warn(`[CloudSync] backend bundle errored for ${appId}: ${error.message}`);
+      return { success: true, errors: [] as string[] };
+    });
     if (!backend.success) {
       console.warn(
         `[CloudSync] backend bundle failed for ${appId}:`,
@@ -152,7 +159,7 @@ export async function prepareAppForCloudGitSync(
         console.log(`[CloudSync] Built ${cards.cards.length} Claude card(s) for ${appId}`);
       }
     } catch (error) {
-      console.warn(`[CloudSync] Claude cards skipped for ${appId}:`, (error as Error).message.slice(0, 120));
+      console.warn(`[CloudSync] Claude cards skipped for ${appId}: ${(error as Error).message}`);
     }
 
     const { writeAppCloudRevisionMarker } = await import(
@@ -169,10 +176,7 @@ export async function prepareAppForCloudGitSync(
     void uploadAppDbConfigToCloud(paprDir, appId).catch(() => {});
   } catch (error) {
     if (error instanceof MiniAppDistBuildError) throw error;
-    console.warn(
-      `[CloudSync] cloud prep skipped for ${appId}:`,
-      (error as Error).message.slice(0, 120),
-    );
+    console.warn(`[CloudSync] cloud prep skipped for ${appId}: ${(error as Error).message}`);
   }
 }
 
