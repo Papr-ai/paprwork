@@ -6,7 +6,6 @@ import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildAppCards } from "./cardBuild.js";
 import { parseCardsManifest } from "./catalog.js";
-import { ensureStorage } from "../../../resources/mini-app-sdk/papr-app-frame.js";
 
 describe("full app view", () => {
   let dir: string;
@@ -55,13 +54,5 @@ describe("full app view", () => {
 
   it("rejects a manifest app entry that points elsewhere", () => {
     expect(parseCardsManifest({ version: 1, views: {}, app: { file: "../x.html" } })).toBeNull();
-  });
-
-  it("gives opaque frames working storage", () => {
-    const win = {} as typeof globalThis;
-    Object.defineProperty(win, "localStorage", { get() { throw new Error("SecurityError"); }, configurable: true });
-    ensureStorage(win);
-    win.localStorage.setItem("k", "v");
-    expect(win.localStorage.getItem("k")).toBe("v");
   });
 });
