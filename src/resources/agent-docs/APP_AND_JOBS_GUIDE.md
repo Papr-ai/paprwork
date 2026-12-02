@@ -1498,15 +1498,26 @@ const { text } = await window.paprAPI.invoke('clipboard.readText');
 console.log('Clipboard contains:', text);
 ```
 
-**Notifications:**
-```typescript
-// Show native OS notification
-await window.paprAPI.invoke('notification.show', {
-  title: 'Export Complete',
-  body: 'Your data has been saved successfully',
-  urgency: 'normal' // low, normal, or critical
-});
+**Notifications:** use `papr.notify`. Declare each kind once in `metadata.json`
+(ids are lowercase dotted, e.g. `export.done`; `app.*`, `mention.*`, `chat.*`, `job.*`, `billing.*` are reserved):
+```json
+"notifications": { "kinds": [
+  { "id": "export.done", "label": "An export finished", "level": "fyi" },
+  { "id": "comment.mention", "label": "Someone mentioned you", "level": "priority" }
+] }
 ```
+```typescript
+import { papr } from '/__papr__/papr-sdk.ts';
+// To yourself
+await papr.notify({ kind: 'export.done', title: 'Export complete' });
+// Mention a teammate (same org): reaches their Focus, bell and desktop under their own settings
+const people = await papr.people();             // [{ userId, name, email, me }]
+await papr.notify({ kind: 'comment.mention', to: [person.userId], key: comment.id,
+  title: `${me.name} mentioned you on ${deal.name}` });
+```
+Add `<papr-notifications></papr-notifications>` to the header for a bell on the published app.
+Action items with buttons: see papr-api-reference → Notifications. Users can turn each kind off in Settings.
+`notification.show` is legacy (no kinds, one switch for the whole app); validate_app warns on it.
 
 **Show Files in Finder/Explorer:**
 ```typescript
@@ -1538,22 +1549,15 @@ async function handleExport() {
     });
     
     if (!result.canceled) {
-      // Show success notification
-      await window.paprAPI.invoke('notification.show', {
-        title: 'Export Complete',
-        body: `Saved ${users.length} users to ${result.filePath}`
-      });
+      // Success notice (kind 'export.done' declared in metadata.json)
+      await papr.notify({ kind: 'export.done', title: `Saved ${users.length} users` });
       
       // Optionally reveal in Finder
       await window.paprAPI.invoke('shell.showItemInFolder', result.filePath);
     }
   } catch (error) {
-    console.error('Export failed:', error);
-    await window.paprAPI.invoke('notification.show', {
-      title: 'Export Failed',
-      body: error.message,
-      urgency: 'critical'
-    });
+    // Failures the user is looking at belong in the UI, not a notification
+    showError(`Export failed: ${error.message}`);
   }
 }
 ```
@@ -1582,9 +1586,8 @@ All mini-apps have access to these APIs via `window.paprAPI.invoke(method, ...ar
 - `clipboard.writeText(text)` - Copy text to clipboard
 - `clipboard.readText()` - Read text from clipboard (returns `{ text }`)
 
-**notification module:**
-- `notification.show(options)` - Show native OS notification
-  - Options: `{ title, body, urgency: 'low'|'normal'|'critical' }`
+**Notifications:** `papr.notify({ kind, title, to?, key?, needsAction?, actions? })` from `/__papr__/papr-sdk.ts`
+(see Notifications above). `notification.show` is legacy: don't use it in new apps.
 
 **app module:**
 - `app.getPath(name)` - Get standard paths
