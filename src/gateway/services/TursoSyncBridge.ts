@@ -59,6 +59,7 @@ import { getPaprUserId } from "../utils/paprUserId.js";
 import {
   cachedTokenMatchesInstall,
   SharedDatabaseUnreachableError,
+  teamCopiesExpectingOtherOwner,
   tokenScopeAppIdFor,
 } from "./tursoCredentialsForApp.js";
 import { recordTursoPushQuarantine } from "./tursoSyncState.js";
@@ -534,7 +535,10 @@ export class TursoSyncBridge {
       console.warn(
         `[TursoSyncBridge] Refusing token for ${databaseName}: server returned a different database than the team copy uses`,
       );
-      throw new SharedDatabaseUnreachableError(databaseName);
+      throw new SharedDatabaseUnreachableError(
+        databaseName,
+        teamCopiesExpectingOtherOwner(databaseName, creds.tursoUrl),
+      );
     }
     return {
       creds,

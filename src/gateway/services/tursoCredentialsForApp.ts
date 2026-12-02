@@ -9,8 +9,8 @@
  *
  * - `tokenScopeAppIdFor` sends the app id the server can match (the publisher's
  *   app id for a copy on team data, not the local copy's id).
- * - `cachedTokenMatchesInstall` rejects a cached token that points at a
- *   different segment than the installed copy expects.
+ * - `cachedTokenMatchesInstall` rejects a token that points at none of the
+ *   publishers of the team copies on this desktop that use the database.
  * - `forgetTursoCredentialsForApp` drops tokens + clients when an app is
  *   installed or deleted, so no stale token outlives the app.
  */
@@ -23,7 +23,7 @@ import { getPaprAppsRoot } from "../../core/utils/paprRoot.js";
 import { parseDataSourcesFile } from "./appDataSources.js";
 import { CLOUD_LINEAGE_FILENAME } from "./CloudAppLineageService.js";
 import { resolveTursoDatabaseNameForSource } from "./DatabaseRegistryService.js";
-import { resolveSharedPrimaryTursoEntry } from "./sharedPrimaryTursoResolve.js";
+import { listTeamCopiesUsingDatabase, type TeamCopyUsingDatabase } from "./sharedPrimaryTursoResolve.js";
 
 /**
  * A team copy could not get a token for the team's database (the server
@@ -32,9 +32,17 @@ import { resolveSharedPrimaryTursoEntry } from "./sharedPrimaryTursoResolve.js";
  */
 export class SharedDatabaseUnreachableError extends Error {
   readonly code = "shared_database_unreachable";
-  constructor(readonly databaseName: string) {
+  constructor(
+    readonly databaseName: string,
+    /** Team copies that expected a different owner, e.g. `Report ("audit")`. */
+    readonly expectedBy: readonly string[] = [],
+  ) {
     super(
-      `Can't reach the team's data for ${databaseName}: the cloud returned a different database than this team copy uses. Will retry.`,
+      expectedBy.length > 0
+        ? `Can't reach the team's data for ${databaseName}: ${expectedBy.join(", ")} ` +
+            `expects this database from its publisher, but the cloud gave a copy owned by someone else. ` +
+            `That app's link may point at another app's database — check its data sources. Will retry.`
+        : `Can't reach the team's data for ${databaseName}: the cloud returned a different database than this team copy uses. Will retry.`,
     );
     this.name = "SharedDatabaseUnreachableError";
   }
@@ -85,31 +93,48 @@ export function tokenScopeAppIdFor(localAppId: string | undefined): string | und
   return trimmed;
 }
 
+/** Team copies on shared data that use `databaseName`, with a known publisher. */
+function judgedTeamCopies(databaseName: string) {
+  let copies: TeamCopyUsingDatabase[] = [];
+  try {
+    copies = listTeamCopiesUsingDatabase(databaseName);
+  } catch {
+    return [];
+  }
+  // Only judge copies the install explicitly put on team data. Older linked
+  // installs have no databasePolicy; some of them (public/link access) are
+  // legitimately on their own data, so an own-segment token is correct there.
+  return copies.filter(
+    (c) =>
+      c.databasePolicy === "shared" &&
+      Boolean(c.source.orgId && c.source.namespaceId && c.source.userId),
+  );
+}
+
 /**
- * False when a team copy on this desktop uses `databaseName` but the cached
- * token points somewhere other than the publisher's segment. Unknown → true
- * (never throw away a token we cannot judge).
+ * False when team copies on this desktop use `databaseName` but the token
+ * points at none of their publishers' segments. Every copy counts: the token
+ * is right when it matches the publisher of any of them (a bad link in one
+ * app no longer decides for all). Unknown → true (never throw away a token we
+ * cannot judge).
  */
 export function cachedTokenMatchesInstall(
   databaseName: string,
   tursoUrl: string,
 ): boolean {
-  let entry: ReturnType<typeof resolveSharedPrimaryTursoEntry> = null;
-  try {
-    entry = resolveSharedPrimaryTursoEntry(databaseName);
-  } catch {
-    return true;
-  }
-  if (!entry) return true;
-  const lineage = readLineage(entry.localAppId);
-  // Only judge copies the install explicitly put on team data. Older linked
-  // installs have no databasePolicy; some of them (public/link access) are
-  // legitimately on their own data, so an own-segment token is correct there.
-  if (lineage?.databasePolicy !== "shared") return true;
-  if (!lineage.source.orgId || !lineage.source.namespaceId || !lineage.source.userId) {
-    return true;
-  }
-  return tursoUrl.startsWith(tursoSegmentUrlPrefix(lineage.source));
+  const copies = judgedTeamCopies(databaseName);
+  if (copies.length === 0) return true;
+  return copies.some((c) => tursoUrl.startsWith(tursoSegmentUrlPrefix(c.source)));
+}
+
+/** Labels for the refusal message: `Report ("audit")` per expecting copy. */
+export function teamCopiesExpectingOtherOwner(databaseName: string, tursoUrl: string): string[] {
+  return judgedTeamCopies(databaseName)
+    .filter((c) => !tursoUrl.startsWith(tursoSegmentUrlPrefix(c.source)))
+    .map((c) => {
+      const title = c.appTitle ?? c.localAppId;
+      return c.aliases.length > 0 ? `${title} (${c.aliases.map((a) => `"${a}"`).join(", ")})` : title;
+    });
 }
 
 /** Turso short names an app links (registry DBs + job DBs). */

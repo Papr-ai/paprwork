@@ -122,6 +122,75 @@ function discoverSharedPrimaryTursoEntryFromApps(
   return null;
 }
 
+/** One team copy on this desktop that links a Turso database. */
+export interface TeamCopyUsingDatabase {
+  localAppId: string;
+  appTitle?: string;
+  /** Link names (aliases) in the copy's data-sources.json for this database. */
+  aliases: string[];
+  source: CloudAppLineageFile["source"];
+  databasePolicy?: CloudAppLineageFile["databasePolicy"];
+}
+
+function readAppTitleSync(appDir: string): string | undefined {
+  try {
+    const meta = JSON.parse(readFileSync(path.join(appDir, "metadata.json"), "utf8")) as { title?: unknown };
+    return typeof meta.title === "string" && meta.title.trim() ? meta.title.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function aliasesForDbIds(appDir: string, dbIds: ReadonlySet<string>): string[] {
+  try {
+    const raw = readFileSync(path.join(appDir, "data-sources.json"), "utf8");
+    return parseDataSourcesFile(raw)
+      .sources.filter((s) => s.dbId && dbIds.has(s.dbId.trim()))
+      .map((s) => s.alias || s.id);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Every team copy on this desktop that uses `tursoShortName` as team data.
+ * The token check must consider all of them: the first one found used to
+ * decide alone, so whichever app folder sorted first picked the publisher.
+ */
+export function listTeamCopiesUsingDatabase(tursoShortName: string): TeamCopyUsingDatabase[] {
+  const name = tursoShortName.trim();
+  if (!name) return [];
+  const appsRoot = getPaprAppsRoot();
+  let appIds: string[];
+  try {
+    appIds = readdirSync(appsRoot);
+  } catch {
+    return [];
+  }
+  const registry = getDatabaseRegistryService();
+  const out: TeamCopyUsingDatabase[] = [];
+  for (const appId of appIds) {
+    const appDir = path.join(appsRoot, appId);
+    const lineage = readLineageSync(appDir);
+    if (!lineage || !lineageUsesSharedPrimaryDatabase(lineage)) continue;
+    const matching = new Set<string>();
+    for (const dbId of teamDbIdsForCopy(appId, appDir, lineage)) {
+      const record = registry.getById(dbId);
+      if (!record || record.isolation === "per-user") continue;
+      if (tursoNameForRecord(record, lineage.source.userId) === name) matching.add(dbId);
+    }
+    if (matching.size === 0) continue;
+    out.push({
+      localAppId: appId,
+      appTitle: readAppTitleSync(appDir),
+      aliases: aliasesForDbIds(appDir, matching),
+      source: lineage.source,
+      databasePolicy: lineage.databasePolicy,
+    });
+  }
+  return out;
+}
+
 function readLineageSync(appDir: string): CloudAppLineageFile | null {
   try {
     const raw = readFileSync(

@@ -176,6 +176,36 @@ describe("Turso tokens for a copy on team data", () => {
     expect(cachedTokenMatchesInstall(DB, OWN_URL)).toBe(true);
   });
 
+  it("accepts the token when ANY team copy using the database expects that publisher", async () => {
+    // A second team copy (another publisher) links the same database: the
+    // first folder found must not decide alone.
+    const OTHER_APP = "0c56fd0e-0000-4000-8000-000000000002";
+    const otherDir = path.join(ws.paprHome, "apps", OTHER_APP);
+    await fs.mkdir(otherDir, { recursive: true });
+    await fs.writeFile(
+      path.join(otherDir, "papr-cloud-lineage.json"),
+      JSON.stringify({
+        schemaVersion: "1.2.0",
+        lineageId: "l-2",
+        mode: "track",
+        databasePolicy: "shared",
+        installedAt: new Date().toISOString(),
+        source: { orgId: ORG, namespaceId: NS, userId: "DaleUser01", appId: "aaaaaaaa-0000-4000-8000-000000000009", slug: "other" },
+      }),
+    );
+    await fs.writeFile(path.join(otherDir, "metadata.json"), JSON.stringify({ title: "Report" }));
+    await fs.writeFile(
+      path.join(otherDir, "data-sources.json"),
+      JSON.stringify({ sources: [{ type: "sqlite", alias: "audit", dbId: DB_ID, dbPath: "x.db" }] }),
+    );
+    const { cachedTokenMatchesInstall, teamCopiesExpectingOtherOwner } = await import(
+      "../../../src/gateway/services/tursoCredentialsForApp.js"
+    );
+    expect(cachedTokenMatchesInstall(DB, PUB_URL)).toBe(true);
+    expect(cachedTokenMatchesInstall(DB, OWN_URL)).toBe(false);
+    expect(teamCopiesExpectingOtherOwner(DB, PUB_URL)).toEqual(['Report ("audit")']);
+  });
+
   it("forgetTursoCredentialsForApp removes the app's tokens (delete / reinstall)", async () => {
     const { saveTursoCredentialsEntry, getTursoCredentialsEntry } = await import(
       "../../../src/gateway/services/tursoCredentialsStore.js"

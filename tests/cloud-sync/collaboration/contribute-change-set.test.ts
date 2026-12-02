@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { buildProposalChangeSet } from "../../../src/gateway/services/cloudSync/contributeChangeSet.js";
 import {
   dataSourcesForProposal,
+  conflictingTeamSources,
   dataSourcesForPull,
+  dataSourcesWithout,
   isLocalScratchPath,
   isReadmeStub,
   jobJsonForProposal,
@@ -170,6 +172,49 @@ describe("platform file rules", () => {
     expect(out.sources[0].dbPath).toBe("/Users/me/x.db");
     expect(out.sources.map((s: { id: string }) => s.id)).toEqual(["db-1:a", "j1"]);
     expect(dataSourcesForPull(pub, pub)).toBeNull();
+  });
+
+  it("data-sources pull drops links the publisher removed since the base", () => {
+    const base = JSON.stringify({ sources: [{ id: "db-1:a", dbId: "db-1" }, { id: "db-2:b", dbId: "db-2" }] });
+    const local = JSON.stringify({ sources: [{ id: "db-1:a", dbId: "db-1", dbPath: "/me/1" }, { id: "db-2:b", dbId: "db-2", dbPath: "/me/2" }] });
+    const up = JSON.stringify({ sources: [{ id: "db-1:a", dbId: "db-1", dbPath: "" }] });
+    const out = JSON.parse(dataSourcesForPull(local, up, { baseRaw: base })!);
+    expect(out.sources.map((s: { id: string }) => s.id)).toEqual(["db-1:a"]);
+    expect(out.sources[0].dbPath).toBe("/me/1");
+    // Without a base we can't tell removal from local addition: keep.
+    expect(dataSourcesForPull(local, up)).toBeNull();
+  });
+
+  it("data-sources pull follows a re-pointed link", () => {
+    const base = JSON.stringify({ sources: [{ id: "db-1:audit", dbId: "db-1", alias: "audit" }] });
+    const local = JSON.stringify({ sources: [{ id: "db-1:audit", dbId: "db-1", alias: "audit", dbPath: "/me/1" }] });
+    const up = JSON.stringify({ sources: [{ id: "db-2:audit", dbId: "db-2", alias: "audit", dbPath: "" }] });
+    const out = JSON.parse(dataSourcesForPull(local, up, { baseRaw: base })!);
+    expect(out.sources.map((s: { dbId: string }) => s.dbId)).toEqual(["db-2"]);
+  });
+
+  it("data-sources pull keeps a collaborator's own new link", () => {
+    const base = JSON.stringify({ sources: [{ id: "db-1:a", dbId: "db-1", alias: "a" }] });
+    const local = JSON.stringify({ sources: [{ id: "db-1:a", dbId: "db-1", alias: "a" }, { id: "db-9:mine", dbId: "db-9", alias: "mine" }] });
+    expect(dataSourcesForPull(local, base, { baseRaw: base, teamCopy: true })).toBeNull();
+  });
+
+  it("team copy: a local link reusing a publisher name for another database is dropped", () => {
+    // GTM Gap Audit Report, 2026-12: second "audit" pointed at another app's db.
+    const up = JSON.stringify({ sources: [{ id: "db-c78:audit", dbId: "db-c78", alias: "audit", dbPath: "" }] });
+    const local = JSON.stringify({
+      sources: [
+        { id: "db-f87:audit", dbId: "db-f87", alias: "audit", dbPath: "/me/f" },
+        { id: "db-c78:audit", dbId: "db-c78", alias: "audit", dbPath: "/me/c" },
+      ],
+    });
+    const out = JSON.parse(dataSourcesForPull(local, up, { teamCopy: true })!);
+    expect(out.sources.map((s: { dbId: string }) => s.dbId)).toEqual(["db-c78"]);
+    expect(out.sources[0].dbPath).toBe("/me/c");
+    // Own-data copy: not judged.
+    expect(dataSourcesForPull(local, up)).toBeNull();
+    expect(conflictingTeamSources(local, up).map((s) => s.dbId)).toEqual(["db-f87"]);
+    expect(JSON.parse(dataSourcesWithout(local, conflictingTeamSources(local, up))!).sources).toHaveLength(1);
   });
 
   it("linked-databases: only new databases, without machine state", () => {
