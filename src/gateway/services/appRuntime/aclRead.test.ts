@@ -43,6 +43,14 @@ describe("buildAclReadSql", () => {
     expect(() => buildAclReadSql({ table: "notes", orderBy: { column: "x" } }, COLS, c)).toThrow(/Unknown column/);
   });
 
+  it("never exposes the _acl column, even to the owner", () => {
+    for (const c of [{ userId: "u1" }, { userId: "u1", fullAccess: true }]) {
+      expect(() => buildAclReadSql({ table: "notes", columns: ["_acl"] }, COLS, c)).toThrow(/can't be read/);
+      expect(() => buildAclReadSql({ table: "notes", where: [{ column: "_ACL", op: "like", value: "%u2%" }] }, COLS, c)).toThrow(/can't be read/);
+      expect(() => buildAclReadSql({ table: "notes", orderBy: { column: "_acl" } }, COLS, c)).toThrow(/can't be read/);
+    }
+  });
+
   it("filters, order and limit cap", () => {
     const { sql, args } = buildAclReadSql(
       { table: "notes", columns: ["title"], where: [{ column: "owner_id", op: "in", value: ["a", "b"] }, { column: "title", op: "is_null" }], orderBy: { column: "id", desc: true }, limit: 9999 },
