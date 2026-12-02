@@ -9,17 +9,14 @@ import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
 
 const openAppBesideChatSchema = z.object({
-  appId: z.string().min(1).describe("Mini-app id from list_apps"),
+  appId: z.string().min(1).describe("App id from list_apps"),
 });
 
 export const openAppBesideChatTool = createTool({
   id: "open_app_beside_chat",
   description:
-    "Open a mini-app for the user on the right of this chat (split view, side by side). " +
-    "Use when the user asks to open / show / pull up an app here, beside or next to the chat. " +
-    "The app must be installed: get its id from list_apps. If it is only in Team or Community Apps, " +
-    "install it first (list_community_apps → install_cloud_app), then call this. " +
-    "Not for testing: webview_launch_app is a hidden preview the user does not see.",
+    "Show an installed mini-app to the user on the right of this chat (split view). " +
+    "Not installed? install_cloud_app first. webview_launch_app is a hidden test preview.",
   inputSchema: openAppBesideChatSchema,
   execute: async (input) => {
     const args =
