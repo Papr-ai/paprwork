@@ -237,4 +237,23 @@ describe("agent stream orchestrator — caller-owned sequence on abort", () => {
       { type: "text", data: "only text" },
     ]);
   });
+
+  test("a tool error is recorded as that call's result, not as an interrupted call", async () => {
+    const chunks = [
+      { type: "tool-call", toolCallId: "call-q", toolName: "papr_db_query", input: { sql: "SELECT 1" } },
+      { type: "tool-error", toolCallId: "call-q", toolName: "papr_db_query", error: "dbId or localPath is required" },
+      { type: "finish" },
+    ];
+    const iterator = orchestrateModelStream(chunkStream(chunks), "chat-err", []);
+    let finalState: { toolResults: Array<{ toolCallId: string; result: unknown }> } | undefined;
+    while (true) {
+      const next = await iterator.next();
+      if (next.done) {
+        finalState = next.value;
+        break;
+      }
+    }
+    expect(finalState?.toolResults).toHaveLength(1);
+    expect(finalState?.toolResults[0].result).toEqual({ error: "dbId or localPath is required" });
+  });
 });
