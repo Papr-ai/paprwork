@@ -41,7 +41,7 @@ export class SharedDatabaseUnreachableError extends Error {
       expectedBy.length > 0
         ? `Can't reach the team's data for ${databaseName}: ${expectedBy.join(", ")} ` +
             `expects this database from its publisher, but the cloud gave a copy owned by someone else. ` +
-            `That app's link may point at another app's database — check its data sources. Will retry.`
+            `That app's link may point at another app's database: compare its data-sources.json with the publisher's (Ask Pen). Will retry.`
         : `Can't reach the team's data for ${databaseName}: the cloud returned a different database than this team copy uses. Will retry.`,
     );
     this.name = "SharedDatabaseUnreachableError";
