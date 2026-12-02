@@ -30,6 +30,32 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const host = window.parent;
 let seq = 1, ctx = {}, nest = null;
+// Auto-refresh: reload the nested app when Claude changed its data (papr_app_version moves)
+// or when the card comes back into view after a while. ↻ stays as the manual fallback.
+let watch = null;
+function watchApp(sc) {
+  if (watch) clearInterval(watch.timer);
+  const ref = { namespaceId: sc.namespaceId, slug: sc.slug };
+  const w = (watch = { v: null, hiddenAt: 0, timer: 0, check: null });
+  w.check = async () => {
+    if (watch !== w || document.hidden || !nest) return;
+    let v = null;
+    try { v = (await request("tools/call", { name: "papr_app_version", arguments: ref }))?.structuredContent?.version ?? null; } catch { return; }
+    if (watch !== w || v === null) return;
+    if (w.v !== null && v !== w.v) nest?.reload();
+    w.v = v;
+  };
+  w.check();
+  w.timer = setInterval(w.check, 8000);
+}
+function unwatch() { if (watch) { clearInterval(watch.timer); watch = null; } }
+document.addEventListener("visibilitychange", () => {
+  if (!watch) return;
+  if (document.hidden) { watch.hiddenAt = Date.now(); return; }
+  if (watch.hiddenAt && Date.now() - watch.hiddenAt > 30000) nest?.reload();
+  watch.hiddenAt = 0;
+  watch.check();
+});
 const pending = new Map();
 const send = (m) => host.postMessage({ jsonrpc: "2.0", ...m }, "*");
 const request = (method, params) => new Promise((ok, no) => { const id = "c" + seq++; pending.set(id, { ok, no }); send({ id, method, params }); });
@@ -89,7 +115,7 @@ async function expand(sc, text) {
   document.body.append(re, back);
 }
 function collapse(sc, text) {
-  nest?.frame.remove(); nest = null;
+  nest?.frame.remove(); nest = null; unwatch();
   document.querySelectorAll(".pc-back").forEach((b) => b.remove());
   document.body.classList.remove("is-nested", "pc-full", "pc-inline");
   request("ui/request-display-mode", { mode: "inline" }).catch(() => {});
@@ -127,8 +153,9 @@ async function nested(sc, text, opt = {}) {
   });
   document.body.classList.add("is-nested");
   f.srcdoc = html;
+  watchApp(sc);
   document.body.appendChild(f);
-  setTimeout(() => { if (!started) { f.remove(); nest = null; document.body.classList.remove("is-nested", "pc-full", "pc-inline"); document.querySelectorAll(".pc-back").forEach((b) => b.remove()); generic(sc, text); size(); } }, opt.full ? 15000 : 6000);
+  setTimeout(() => { if (!started) { f.remove(); nest = null; unwatch(); document.body.classList.remove("is-nested", "pc-full", "pc-inline"); document.querySelectorAll(".pc-back").forEach((b) => b.remove()); generic(sc, text); size(); } }, opt.full ? 15000 : 6000);
   return true;
 }
 

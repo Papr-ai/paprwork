@@ -23,6 +23,8 @@ export interface DataToolDeps {
   allowed: (ref: AppRef) => boolean;
   /** Backend actions the app declares (catalog); papr_run_read_action only runs effect=read ones. */
   actionsOf?: (ref: AppRef) => Array<{ name: string; description?: string; effect?: string }> | undefined;
+  /** Claude changed this app's data (write, job, write action): open cards refresh. */
+  changed?: (ref: AppRef) => void;
 }
 
 export function loopbackTunnel(port: number, caller: McpCaller): Tunnel {
@@ -62,6 +64,8 @@ function rowsResult(body: unknown, note = "") {
 export function capRows(rows: unknown[], max = 200): { rows: unknown[]; truncated: boolean } {
   return rows.length > max ? { rows: rows.slice(0, max), truncated: true } : { rows, truncated: false };
 }
+
+const seenRuns = new Set<string>();
 
 export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
   const call = async (input: Record<string, unknown>, req: Omit<TunnelRequest, "namespaceId" | "slug">) => {
@@ -201,6 +205,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       if (r.out.status >= 400) return fail(errorText(r.out));
       const body = (r.out.body ?? {}) as { rowsAffected?: number; changes?: number };
       const n = body.rowsAffected ?? body.changes;
+      if (r.ref) deps.changed?.(r.ref);
       return { ...text(`Done${typeof n === "number" ? `: ${n} row(s) changed` : ""}.`), structuredContent: r.out.body as Record<string, unknown> };
     },
   );
@@ -241,6 +246,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
         return { ...text(`${body.message} Get it at ${body.downloadUrl ?? "https://papr.ai/download"}`), structuredContent: body };
       }
       if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.ref) deps.changed?.(r.ref);
       return { ...text(`Started ${args.jobId}. Check it with papr_job_status.`), structuredContent: body };
     },
   );
@@ -260,6 +266,14 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       if (r.out.status >= 400) return fail(errorText(r.out));
       const j = (r.out.body ?? {}) as Record<string, unknown>;
       const output = String(j.lastOutput ?? j.stdout ?? "").slice(-4_000);
+      // A finished run has usually written new rows: let open cards catch up.
+      // Once per finished run, so Claude polling the status doesn't keep reloading cards.
+      const runKey = `${r.ref?.namespaceId}/${r.ref?.slug}/${args.jobId}@${String(j.lastRunAt ?? j.finishedAt ?? j.completedAt ?? j.updatedAt ?? "")}`;
+      if (r.ref && (j.status === "completed" || j.status === "failed") && !seenRuns.has(runKey)) {
+        if (seenRuns.size > 2_000) seenRuns.clear();
+        seenRuns.add(runKey);
+        deps.changed?.(r.ref);
+      }
       return {
         ...text(`${j.name ?? args.jobId}: ${j.status ?? "unknown"}${j.error ? `\nError: ${j.error}` : ""}${output ? `\nOutput:\n${output}` : ""}`),
         structuredContent: j,

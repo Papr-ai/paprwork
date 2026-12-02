@@ -39,6 +39,7 @@ import { inputSchemaToZodShape, planAppTools, toolResultFor, appTitle, type AppT
 import { loadClaudeCatalog, loadClaudeCatalogWithin, memoryAccessibleApps, parseCardsManifest, type CatalogDeps, type ClaudeApp, withSvgNs } from "./catalog.js";
 import { loadMcpEndpointConfig, MCP_PATH, protectedResourceMetadataUrl, type McpEndpointConfig } from "./config.js";
 import { renderSpikeCardHtml } from "./spikeCard.js";
+import { appVersion, bumpAppVersion } from "./appVersion.js";
 import { HandoffError, memoryHandoff, type CreateHandoff } from "./handoff.js";
 import { memorySessionExchange, type McpSessionExchange } from "./session.js";
 import { buildInstructions } from "./routing.js";
@@ -378,6 +379,23 @@ export function buildMcpServer(
     registerSearchTool(server, { search: deps.search, apps, tools, appsBaseUrl: cfg.appsBaseUrl, appTitle });
   }
 
+  registerAppTool(
+    server,
+    "papr_app_version",
+    {
+      title: "Papr app data version (cards only)",
+      description: "Internal: open cards poll this to refresh after Claude changes the app's data. Not for direct use.",
+      inputSchema: z.object({ namespaceId: z.string(), slug: z.string() }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: SPIKE_CARD_URI, visibility: ["app"] } },
+    },
+    async (args) => {
+      if (!allowed(args)) return { isError: true, content: [{ type: "text", text: "That app isn't available in this connector." }] };
+      const version = await appVersion(args);
+      return { content: [{ type: "text", text: String(version) }], structuredContent: { version } };
+    },
+  );
+
   if (deps.account) registerAccountTools(server, caller, deps.account);
   if (deps.workspace) registerWorkspaceTools(server, deps.workspace);
   if (deps.build) registerBuildTools(server, deps.build);
@@ -388,6 +406,7 @@ export function buildMcpServer(
       allowed,
       actionsOf: (ref) =>
         [...apps, ...(deps.personalOnly ?? [])].find((a) => a.namespaceId === ref.namespaceId && a.slug === ref.slug)?.actions,
+      changed: (ref) => void bumpAppVersion(ref),
     });
   }
 
