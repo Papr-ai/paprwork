@@ -16,6 +16,10 @@ import { CARD_CSS, frameHtml } from "../../../resources/mini-app-sdk/papr-card-s
 
 const PROTOCOL = "2026-01-26";
 
+/** Papr Work's Discover / Community glyph (ui/utils/shareAudienceGlyphs.ts "public"), so Discover looks the same everywhere. */
+export const GLOBE_PATH = "M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM1.5 8h13M8 1.5c1.7 1.8 2.6 4.1 2.6 6.5S9.7 12.7 8 14.5c-1.7-1.8-2.6-4.1-2.6-6.5S6.3 3.3 8 1.5Z";
+export const GLOBE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#0161e0" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="${GLOBE_PATH}"/></svg>`;
+
 export const GRID_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#0161e0" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>';
 
@@ -47,6 +51,7 @@ background:linear-gradient(160deg,#fff 0%,#eef3fa 100%);box-shadow:inset 0 1px 0
 font-size:13px;font-weight:700;color:var(--pc-ac);background:var(--pc-soft);border:1px solid var(--pc-bd)}
 .ap-open:hover{background:var(--pc-ac-bg)}.ap-open:active{transform:scale(.95)}
 .ap-more{all:unset;cursor:pointer;justify-self:start;font-size:12px;color:var(--pc-mu)}.ap-more:hover{color:var(--pc-fg)}
+#pc-open svg{vertical-align:-2px;margin-right:6px}
 .ap-empty{margin:0;color:var(--pc-mu);font-size:14px;line-height:1.55}
 @media (max-width:420px){.ap-head{flex-direction:column;align-items:flex-start}}
 `;
@@ -84,7 +89,13 @@ const tile = (a) => '<span class="ap-tile">' + (a.icon && /^\s*<svg[\s>]/i.test(
 const seg = (act, cur, opts) => '<nav class="ap-seg">' + opts.map(([v, l]) =>
   '<button data-' + act + '="' + esc(v) + '" class="' + (cur === v ? "on" : "") + '" aria-pressed="' + (cur === v) + '">' + esc(l) + "</button>").join("") + "</nav>";
 
-function head(title, sub) { $("pc-title").textContent = title; $("pc-sub").textContent = sub; }
+const TILE = { mine: ${JSON.stringify(GRID_ICON)}, discover: ${JSON.stringify(GLOBE_ICON)} };
+const GLOBE_INLINE = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${GLOBE_PATH}"/></svg>';
+function head(title, sub) {
+  $("pc-title").textContent = title; $("pc-sub").textContent = sub;
+  const img = document.querySelector("#pc-tile img");
+  if (img) img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(TILE[st.view === "discover" ? "discover" : "mine"]);
+}
 
 function mine() {
   const all = st.mine?.apps || [];
@@ -133,7 +144,8 @@ function discover() {
 function foot(label, to) {
   $("pc-note").textContent = to === "discover" ? "Ask for any app by name" : "Popular with teams on Papr";
   const b = $("pc-open");
-  b.hidden = false; b.textContent = label; b.classList.remove("pc-solid");
+  b.hidden = false; b.classList.remove("pc-solid");
+  b.innerHTML = (to === "discover" ? GLOBE_INLINE : "") + esc(label);
   b.onclick = () => go(to);
   const build = $("pc-exp");
   build.hidden = false; build.textContent = "Build an app"; build.classList.add("pc-quiet");
