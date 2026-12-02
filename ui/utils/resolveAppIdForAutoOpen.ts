@@ -12,6 +12,13 @@ const APP_CREATE_TOOL_NAMES = new Set(["create_app"]);
 
 const APP_PREVIEW_TOOL_NAMES = new Set(["validate_app"]);
 
+/** Tools whose whole job is to show the app beside the chat (only on success). */
+const APP_OPEN_TOOL_NAMES = new Set(["open_app_beside_chat"]);
+
+export function isAppOpenToolName(toolName: string): boolean {
+  return APP_OPEN_TOOL_NAMES.has(toolName);
+}
+
 export function isAppEditToolName(toolName: string): boolean {
   return APP_EDIT_TOOL_NAMES.has(toolName);
 }
@@ -28,7 +35,8 @@ export function isAppAutoOpenToolName(toolName: string): boolean {
   return (
     isAppCreateToolName(toolName) ||
     isAppEditToolName(toolName) ||
-    isAppPreviewToolName(toolName)
+    isAppPreviewToolName(toolName) ||
+    isAppOpenToolName(toolName)
   );
 }
 

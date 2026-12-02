@@ -314,6 +314,7 @@ export const TOOL_DESCRIPTIONS: Record<
   },
   search_files: { running: "Searching files", complete: "Files searched" },
   search_app_files: { running: "Searching app files", complete: "App files searched" },
+  open_app_beside_chat: { running: "Opening app beside chat", complete: "Opened app beside chat" },
   // Documents
   create_document: {
     running: "Creating document",
