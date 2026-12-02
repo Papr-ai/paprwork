@@ -21,6 +21,8 @@ export interface DataToolDeps {
   resolve: (input: { url?: string; namespaceId?: string; slug?: string }) => AppRef;
   /** Listed-connector policy: false = this connector doesn't show the app. */
   allowed: (ref: AppRef) => boolean;
+  /** Backend actions the app declares (catalog); papr_run_read_action only runs effect=read ones. */
+  actionsOf?: (ref: AppRef) => Array<{ name: string; description?: string; effect?: string }> | undefined;
 }
 
 export function loopbackTunnel(port: number, caller: McpCaller): Tunnel {
@@ -38,10 +40,22 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const fail = (t: string, extra?: Record<string, unknown>) => ({ isError: true, ...text(t), ...(extra ? { structuredContent: extra } : {}) });
 
 function errorText(out: TunnelResponse): string {
-  const b = (out.body ?? {}) as { error?: unknown; message?: unknown };
+  const b = (out.body ?? {}) as { error?: unknown; message?: unknown; code?: unknown };
   const msg = typeof b.message === "string" ? b.message : typeof b.error === "string" ? b.error : `HTTP ${out.status}`;
+  if (b.code === "table_private") return `${msg} From here, read it with papr_db_read (rows the user may see) or one of the app's read actions.`;
   if (out.status === 401 || out.status === 403) return `Papr refused: ${msg}`;
   return msg;
+}
+
+const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+const ident = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
+function rowsResult(body: unknown, note = "") {
+  const b = (body ?? {}) as { rows?: unknown[] };
+  const { rows, truncated } = capRows(Array.isArray(b.rows) ? b.rows : []);
+  return {
+    ...text(`${rows.length}${truncated ? "+" : ""} rows${note}\n${JSON.stringify(rows).slice(0, 40_000)}`),
+    structuredContent: { rows, truncated },
+  };
 }
 
 /** Cap what goes back to the model; the app keeps the full data. */
@@ -85,7 +99,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     "papr_db_query",
     {
       title: "Query a Papr app database",
-      description: "Run a read-only SQL query (SELECT/WITH) on a Papr app's database. Use ? placeholders with params. Returns up to 200 rows.",
+      description: "Run a read-only SQL query (SELECT/WITH) on a Papr app's public tables. Use ? placeholders with params. Returns up to 200 rows. For private tables use papr_db_read.",
       inputSchema: z.object({ ...appInput, sql: z.string().min(1).max(10_000), params: sqlParams, sourceId: z.string().optional() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -93,12 +107,81 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       const r = await call(args, { method: "POST", path: "/api/db/query", body: { sql: args.sql, params: args.params ?? [], ...(args.sourceId ? { sourceId: args.sourceId } : {}) } });
       if (r.error) return r.error;
       if (r.out.status >= 400) return fail(errorText(r.out));
-      const body = (r.out.body ?? {}) as { rows?: unknown[] };
-      const { rows, truncated } = capRows(Array.isArray(body.rows) ? body.rows : []);
-      return {
-        ...text(`${rows.length}${truncated ? "+" : ""} rows\n${JSON.stringify(rows).slice(0, 40_000)}`),
-        structuredContent: { rows, truncated },
-      };
+      return rowsResult(r.out.body);
+    },
+  );
+
+  server.registerTool(
+    "papr_db_read",
+    {
+      title: "Read rows the user can see",
+      description:
+        "Read one table of a Papr app as the signed-in user, private tables included. Returns only the rows the user may see in the app " +
+        "(their own, shared with them, or open to their role/team); the app's owner and Admins see every row. " +
+        "Pick columns and simple filters; no SQL. Use papr_db_schema for table and column names.",
+      inputSchema: z.object({
+        ...appInput,
+        table: ident,
+        columns: z.array(ident).max(50).optional(),
+        where: z
+          .array(
+            z.object({
+              column: ident,
+              op: z.enum(["=", "!=", "<", "<=", ">", ">=", "like", "in", "is_null", "not_null"]).optional(),
+              value: z.union([scalar, z.array(scalar).max(100)]).optional(),
+            }),
+          )
+          .max(10)
+          .optional(),
+        orderBy: z.object({ column: ident, desc: z.boolean().optional() }).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        sourceId: z.string().optional(),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      const { table, columns, where, orderBy, limit, sourceId } = args;
+      const r = await call(args, { method: "POST", path: "/api/db/acl-read", body: { table, columns, where, orderBy, limit, sourceId } });
+      if (r.error) return r.error;
+      if (r.out.status >= 400) return fail(errorText(r.out));
+      const filtered = (r.out.body as { filtered?: boolean } | null)?.filtered;
+      return rowsResult(r.out.body, filtered ? " (only rows shared with the user)" : "");
+    },
+  );
+
+  server.registerTool(
+    "papr_run_read_action",
+    {
+      title: "Run a Papr app read action",
+      description:
+        "Run one of a Papr app's read-only backend actions (papr_list_apps shows them with effect read) as the signed-in user " +
+        "and return its result. The action applies the app's own access rules. Actions that change data run from the app's cards.",
+      inputSchema: z.object({
+        ...appInput,
+        action: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+        params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      let ref: AppRef;
+      try {
+        ref = deps.resolve(args);
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+      const declared = deps.actionsOf?.(ref);
+      const spec = declared?.find((a) => a.name === args.action);
+      if (!spec) {
+        const list = declared?.filter((a) => a.effect === "read").map((a) => a.name) ?? [];
+        return fail(`${ref.slug} has no read action "${args.action}".${list.length ? ` Its read actions: ${list.join(", ")}.` : ""}`);
+      }
+      if (spec.effect !== "read") return fail(`"${args.action}" changes data, so it runs from the app's card where the user confirms it.`);
+      const params = Object.fromEntries(Object.entries(args.params ?? {}).map(([k, v]) => [k, String(v)]));
+      const r = await call(args, { method: "POST", path: `/api/app/backend/${args.action}`, body: { params } });
+      if (r.error) return r.error;
+      if (r.out.status >= 400) return fail(errorText(r.out));
+      return { ...text(JSON.stringify(r.out.body).slice(0, 40_000)), structuredContent: { result: r.out.body as unknown } };
     },
   );
 

@@ -34,7 +34,7 @@ const ALLOWED: Array<[TunnelMethod, RegExp]> = [
   ["GET", /^\/api\/access$/],
   ["GET", /^\/api\/members$/],
   ["GET", /^\/api\/db\/schema$/],
-  ["POST", /^\/api\/db\/(query|batch|query-batch|read-batch|write|write-batch)$/],
+  ["POST", /^\/api\/db\/(query|batch|query-batch|read-batch|write|write-batch|acl-read)$/],
   ["POST", /^\/api\/app\/backend\/[A-Za-z0-9_-]{1,64}$/],
   ["GET", /^\/api\/jobs\/list$/],
   ["GET", /^\/api\/jobs\/status\/[A-Za-z0-9_-]{1,64}$/],
