@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npx vitest run tests/providers/claude-windows-setup.test.ts tests/providers/claude-manual-connection.test.ts
+          npx vitest run tests/providers/claude-windows-setup.test.ts tests/providers/claude-manual-connection.test.ts tests/unit/windows-bash.test.ts
 
       - name: Check command shown in UI parses in Windows PowerShell 5.1
         shell: powershell

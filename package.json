@@ -200,7 +200,7 @@
     "build:native:coreml": "node scripts/build-coreml-helper.mjs --strict",
     "dist:mac": "npm run build && npm run build:native:coreml && electron-builder --mac --arm64",
     "dist:mac:universal": "npm run build && npm run build:native:coreml && electron-builder --mac --arm64 --x64",
-    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:win": "npm run build && node scripts/fetch-win-git.mjs && electron-builder --win --x64",
     "dist:linux": "npm run build && electron-builder --linux --x64",
     "dev:devenv": "node scripts/dev-devenv.mjs"
   },
