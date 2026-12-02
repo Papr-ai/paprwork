@@ -4338,10 +4338,15 @@ async function startGateway(): Promise<void> {
         {
           const { getSyncCoordinator } =
             await import("./services/cloudSync/SyncCoordinator.js");
-          const { buildCoordinatorStatusReport } =
+          const { buildCoordinatorStatusReport, forProposeOnlyCopy } =
             await import("./services/cloudSync/coordinatorStatusReport.js");
           const coordinator = getSyncCoordinator();
           upload = buildCoordinatorStatusReport(coordinator, appId);
+          if (appId && upload?.waitingReason === "dirty") {
+            const { isProposeOnlyCopy } =
+              await import("./services/syncV3/appSyncV3StatusReport.js");
+            if (await isProposeOnlyCopy(appId)) upload = forProposeOnlyCopy(upload);
+          }
           timer.mark("uploadCoordinator");
           if (appId) {
             const coordErr = coordinator?.getFlushError(appId);
