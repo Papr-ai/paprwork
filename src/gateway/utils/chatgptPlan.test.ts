@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   describeChatGptModelUnsupported,
+  isChatGptModelUnsupported,
   isRestrictedChatGptPlan,
   readChatGptPlanType,
   resolveChatGptPlanModel,
@@ -54,6 +55,22 @@ describe("describeChatGptModelUnsupported", () => {
     );
     expect(msg).toContain("doesn't include gpt-5.6-sol");
     expect(msg).toContain("GPT-5.6 Luna");
+    expect(msg).toContain("stay signed in");
+  });
+
+  it("does not suggest Luna when Luna itself was refused", () => {
+    const msg = describeChatGptModelUnsupported(
+      "The 'gpt-5.6-luna' model is not supported when using Codex with a ChatGPT account.",
+    );
+    expect(msg).not.toContain("Try GPT-5.6 Luna");
+    expect(msg).toContain("upgrade to ChatGPT Plus");
+  });
+
+  it("detects the refusal raw or already rewritten", () => {
+    const raw = "The 'gpt-5.6-luna' model is not supported when using Codex with a ChatGPT account.";
+    expect(isChatGptModelUnsupported(raw)).toBe(true);
+    expect(isChatGptModelUnsupported(describeChatGptModelUnsupported(raw)!)).toBe(true);
+    expect(isChatGptModelUnsupported("Invalid API key")).toBe(false);
   });
 
   it("ignores other errors", () => {

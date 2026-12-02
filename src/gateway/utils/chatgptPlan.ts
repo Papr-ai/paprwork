@@ -69,6 +69,19 @@ export function resolveChatGptPlanModel(
 }
 
 /**
+ * True for the Codex plan refusal in either form: the raw provider sentence or
+ * the user-facing copy below (the stream orchestrator rewrites errors before
+ * AgentService sees them, so both must match).
+ */
+export function isChatGptModelUnsupported(text: string | undefined): boolean {
+  if (!text) return false;
+  return (
+    /not supported when using Codex with a ChatGPT account/i.test(text) ||
+    /Your ChatGPT plan doesn't include /.test(text)
+  );
+}
+
+/**
  * The Codex backend's refusal for a model the ChatGPT plan does not include.
  * Returns a user-facing sentence, or null when this is some other error.
  */
@@ -80,9 +93,15 @@ export function describeChatGptModelUnsupported(
     /['"]?([\w.-]+)['"]? model is not supported when using Codex with a ChatGPT account/i,
   );
   if (!match) return null;
+  // Reached only when no API key or Papr proxy could take the retry, so the
+  // advice is what unblocks them — no need to disconnect ChatGPT for any of it.
+  const model = match[1];
+  const isLuna = /luna/i.test(model);
   return (
-    `Your ChatGPT plan doesn't include ${match[1]}. ` +
-    "Switch to GPT-5.6 Luna in the model picker, upgrade to ChatGPT Plus, " +
-    "or add an OpenAI API key or Papr credits in Settings to use this model."
+    `Your ChatGPT plan doesn't include ${model} in third-party apps like Papr. ` +
+    (isLuna ? "" : "Try GPT-5.6 Luna in the model picker, or ") +
+    (isLuna ? "To keep going: " : "") +
+    "upgrade to ChatGPT Plus, add Papr credits in Settings → Plan & usage, " +
+    "or add an OpenAI API key in Settings. You can stay signed in to ChatGPT."
   );
 }

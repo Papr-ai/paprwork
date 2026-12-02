@@ -3012,6 +3012,43 @@ export class AgentService {
             );
             break;
           }
+          // ChatGPT plan refused this model through Codex (Free / Go, or a plan
+          // that lost it). Same provider, other credential: Platform key first,
+          // then Papr proxy. No disconnect needed — the sign-in stays for models
+          // the plan does include.
+          if (
+            !producedOutput &&
+            !options?._isAuthFallbackRetry &&
+            config.authType === "oauth" &&
+            (config.provider === "openai" || config.provider === "openai-codex")
+          ) {
+            const { isChatGptModelUnsupported } = await import(
+              "../utils/chatgptPlan.js"
+            );
+            if (isChatGptModelUnsupported(errorText)) {
+              const { resolveOAuthRateLimitRetryCredentials } = await import(
+                "../utils/resolveJobSessionAuth.js"
+              );
+              const retry = await resolveOAuthRateLimitRetryCredentials(
+                config.provider,
+                config.model,
+              );
+              if (retry) {
+                console.warn(
+                  `[AgentService] ChatGPT plan refused ${config.model} — retrying via ` +
+                    `${retry.usePaprProxy ? "Papr proxy" : "OpenAI API key"}. chatId=${chatId}`,
+                );
+                authFallbackConfig = {
+                  ...config,
+                  provider: "openai",
+                  apiKey: retry.apiKey,
+                  authType: retry.authType,
+                  usePaprProxy: retry.usePaprProxy ?? false,
+                };
+                break;
+              }
+            }
+          }
           if (
             autoRequested &&
             !producedOutput &&
