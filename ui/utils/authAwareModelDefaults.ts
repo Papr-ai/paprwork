@@ -40,9 +40,9 @@ export function isChatGptPlanGatedModel(modelId: string): boolean {
  * so open new chats on Luna and say what will actually answer.
  */
 export function isRestrictedChatGptOnly(status: AuthStatus): boolean {
-  const plan = status.openai.chatgptPlan;
+  const plan = status?.openai?.chatgptPlan;
   return (
-    status.openai.oauth &&
+    !!status?.openai?.oauth &&
     !!plan &&
     RESTRICTED_CHATGPT_PLANS.has(plan) &&
     !status.openai.apiKey &&
@@ -54,8 +54,8 @@ export function isRestrictedChatGptOnly(status: AuthStatus): boolean {
 
 /** Signed in to ChatGPT on a Free / Go plan, whatever else is connected. */
 export function hasRestrictedChatGptPlan(status: AuthStatus): boolean {
-  const plan = status.openai.chatgptPlan;
-  return status.openai.oauth && !!plan && RESTRICTED_CHATGPT_PLANS.has(plan);
+  const plan = status?.openai?.chatgptPlan;
+  return !!status?.openai?.oauth && !!plan && RESTRICTED_CHATGPT_PLANS.has(plan);
 }
 
 function hasDirectCloudAuth(status: AuthStatus): boolean {
