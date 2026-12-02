@@ -513,6 +513,16 @@ print(json.dumps({"ok": True}))
 
 Treat the payload as a **hint**: re-read the record from the source API when it matters (a valid signature proves who sent it, not that it is current). Writes are idempotent upserts keyed on the source id.
 
+**Setup checklist (in this order — skipping a step gives a bare 404):**
+1. Add the `webhook` block to the action in `backend/manifest.json` and write the handler.
+2. Declare the secret as an **owner** key: `declare_app_keys({ appId, keys: [{ name: "SF_HOOK_SECRET", purpose: "Checks that deliveries really come from Salesforce", provider: "owner", required: true }] })`. Declared as `user` (or not declared) → every delivery is refused with 404. `validate_app` flags this.
+3. The user puts the secret value in **Settings → Integration Keys** under that exact name (never paste it in chat). For token/hmac types they generate it (e.g. `openssl rand -hex 32`) and paste the same value into the sender; for GitHub/Stripe/Slack they copy the signing secret from that service.
+4. **Publish** (or publish again). Memory learns which keys are owner keys only on publish, so adding a webhook to an app that is already live does nothing until the next publish.
+5. Give the user the URL `https://apps.papr.ai/hooks/{namespaceId}/{slug}/{action}` (from the publish result's `shareUrl` host + namespace + slug) and tell them which header carries the token/signature. Webhooks only work on the published app — the desktop preview has no `/hooks` route.
+6. Test: one correctly signed request should return the handler's JSON; an unsigned one returns 401.
+
+Not a webhook: if the outside system can be **polled** on a schedule, or the "event" comes from the user's own Mac, use a scheduled job instead.
+
 **Older apps:** may lack `backend/` entirely — `POST /api/app/backend/:action` returns ENOENT on manifest (route exists). Scaffold `manifest.json` + handler before first use. New apps get this from `create_app`.
 
 **Three different “requirements” (do not conflate):**
