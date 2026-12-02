@@ -27,11 +27,15 @@ export function ModelPickerSettings({
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
 
+  // Wait for the list to load: the sections above (providers) also settle
+  // async, so scrolling on mount lands short or at the top.
   useEffect(() => {
-    if (scrollIntoView && sectionRef.current) {
-      sectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }, [scrollIntoView]);
+    if (!scrollIntoView || !loaded) return;
+    const timer = window.setTimeout(() => {
+      sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [scrollIntoView, loaded]);
 
   const persistIds = useCallback(
     async (ids: string[]) => {
