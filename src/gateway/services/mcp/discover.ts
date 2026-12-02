@@ -1,0 +1,88 @@
+/**
+ * papr_discover_apps: Community apps the user doesn't have yet, so they can browse instead of search.
+ *
+ * Source: memory GET /v1/cloud/apps/community (public, listed apps, with installCount,
+ * catalogCategory and catalogHeadline). Ranked by how many teams installed each one; apps the
+ * user can already open are left out. Categories become one row of chips, most common first.
+ */
+import type { McpCaller } from "./auth.js";
+import { withSvgNs } from "./catalog.js";
+
+export interface CommunityApp {
+  appId: string;
+  namespaceId: string;
+  slug: string;
+  title: string;
+  headline?: string;
+  category?: string;
+  author?: string;
+  installs: number;
+  icon?: string;
+  url: string;
+}
+
+export type CommunityAppsFn = () => Promise<CommunityApp[]>;
+
+const str = (x: unknown): string | undefined => (typeof x === "string" && x.trim() ? x.trim() : undefined);
+
+/** One Community entry from memory → the card's shape. Untrusted input: every field checked. */
+export function toCommunityApp(a: Record<string, unknown>): CommunityApp | null {
+  const namespaceId = str(a.namespaceId);
+  const slug = str(a.slug);
+  if (!namespaceId || !slug) return null;
+  const icon = str(a.icon);
+  return {
+    appId: str(a.appId) ?? "",
+    namespaceId,
+    slug,
+    title: str(a.name) ?? slug,
+    headline: (str(a.catalogHeadline) ?? str(a.description))?.slice(0, 140),
+    category: str(a.catalogCategory)?.slice(0, 40),
+    author: str(a.author),
+    installs: typeof a.installCount === "number" && a.installCount > 0 ? Math.floor(a.installCount) : 0,
+    icon: icon && /^\s*<svg[\s>]/i.test(icon) && icon.length < 8_000 ? withSvgNs(icon) : undefined,
+    url: str(a.shareUrl) ?? "",
+  };
+}
+
+export function memoryCommunityApps(memoryBaseUrl: string, caller: McpCaller, fetchImpl: typeof fetch = fetch): CommunityAppsFn {
+  return async () => {
+    const res = await fetchImpl(`${memoryBaseUrl.replace(/\/$/, "")}/v1/cloud/apps/community`, {
+      headers: { accept: "application/json", "X-Session-Token": caller.sessionToken },
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { apps?: Array<Record<string, unknown>> };
+    return (data.apps ?? []).flatMap((a) => toCommunityApp(a) ?? []);
+  };
+}
+
+export interface DiscoverResult {
+  view: "discover";
+  apps: CommunityApp[];
+  categories: string[];
+}
+
+/** Leave out what they already have, most-installed first, at most `limit`; categories by frequency. */
+export function rankDiscover(
+  community: CommunityApp[],
+  have: Array<{ appId?: string; namespaceId: string; slug: string }>,
+  opts: { limit?: number; category?: string } = {},
+): DiscoverResult {
+  const owned = new Set(have.flatMap((a) => [a.appId ? `id:${a.appId}` : "", `${a.namespaceId}/${a.slug}`]).filter(Boolean));
+  const fresh = community.filter((a) => !owned.has(`id:${a.appId}`) && !owned.has(`${a.namespaceId}/${a.slug}`));
+  const byInstalls = [...fresh].sort((x, y) => y.installs - x.installs || x.title.localeCompare(y.title));
+  const counts = new Map<string, number>();
+  for (const a of byInstalls) if (a.category) counts.set(a.category, (counts.get(a.category) ?? 0) + 1);
+  const categories = [...counts.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 5).map(([c]) => c);
+  const want = opts.category?.trim().toLowerCase();
+  const picked = want ? byInstalls.filter((a) => a.category?.toLowerCase() === want) : byInstalls;
+  return { view: "discover", apps: picked.slice(0, opts.limit ?? 24), categories };
+}
+
+/** What Claude reads when the host can't show cards. */
+export function discoverText(r: DiscoverResult): string {
+  if (!r.apps.length) return "Nothing new in Papr Community right now. Use papr_build to make the app you need.";
+  const lines = r.apps.slice(0, 8).map((a) => `- ${a.title}${a.headline ? `: ${a.headline}` : ""}${a.installs ? ` (${a.installs} teams)` : ""} — ${a.url}`);
+  return `Popular in Papr Community that you don't have yet:\n${lines.join("\n")}`;
+}
