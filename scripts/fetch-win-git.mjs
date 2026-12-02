@@ -38,8 +38,12 @@ fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 const zip = path.join(root, "build", FILE);
 fs.writeFileSync(zip, buf);
-// bsdtar reads zip on Windows 10+, macOS and the GitHub runners.
-execFileSync("tar", ["-xf", zip, "-C", outDir], { stdio: "inherit" });
+// bsdtar reads zip. On Windows call System32's tar.exe explicitly: under Git Bash
+// (as in release CI) "tar" is GNU tar, which reads "D:\\..." as a remote host.
+const tar = process.platform === "win32"
+  ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+  : "tar";
+execFileSync(tar, ["-xf", zip, "-C", outDir], { stdio: "inherit" });
 fs.rmSync(zip);
 
 const sh = path.join(outDir, "usr", "bin", "sh.exe");
