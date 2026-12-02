@@ -7,7 +7,7 @@
  * Papr-proxy-only (no BYOK/OAuth): Gemini first.
  */
 
-import type { AIModel } from "../constants/models";
+import { CHAT_MODELS, type AIModel } from "../constants/models";
 import type { AuthStatus } from "../hooks/useAuthStatus";
 
 /** Global default before the user picks a model or connects OAuth. */
@@ -40,9 +40,9 @@ export function isChatGptPlanGatedModel(modelId: string): boolean {
  * so open new chats on Luna and say what will actually answer.
  */
 export function isRestrictedChatGptOnly(status: AuthStatus): boolean {
-  const plan = status.openai.chatgptPlan;
+  const plan = status?.openai?.chatgptPlan;
   return (
-    status.openai.oauth &&
+    !!status?.openai?.oauth &&
     !!plan &&
     RESTRICTED_CHATGPT_PLANS.has(plan) &&
     !status.openai.apiKey &&
@@ -50,6 +50,12 @@ export function isRestrictedChatGptOnly(status: AuthStatus): boolean {
     !status.anthropic.apiKey &&
     !status.google.apiKey
   );
+}
+
+/** Signed in to ChatGPT on a Free / Go plan, whatever else is connected. */
+export function hasRestrictedChatGptPlan(status: AuthStatus): boolean {
+  const plan = status?.openai?.chatgptPlan;
+  return !!status?.openai?.oauth && !!plan && RESTRICTED_CHATGPT_PLANS.has(plan);
 }
 
 function hasDirectCloudAuth(status: AuthStatus): boolean {
@@ -115,4 +121,25 @@ export function filterAccessibleModels(
   isModelAvailable: (model: AIModel) => boolean,
 ): AIModel[] {
   return models.filter((model) => isModelAvailable(model));
+}
+
+/**
+ * Picker list for this user: their saved list, plus Luna for any Free / Go
+ * ChatGPT sign-in — it is the one GPT model that plan runs, so it must be
+ * pickable even when Claude or Gemini is connected too.
+ * Inserted just before the first GPT entry so it sits with the OpenAI models.
+ */
+export function withChatGptPlanModels<T extends { id: string }>(
+  models: readonly T[],
+  status: AuthStatus,
+  catalog: readonly T[] = CHAT_MODELS as unknown as T[],
+): T[] {
+  const list = [...models];
+  if (!hasRestrictedChatGptPlan(status)) return list;
+  if (list.some((m) => m.id === CHATGPT_RESTRICTED_DEFAULT_MODEL_ID)) return list;
+  const luna = catalog.find((m) => m.id === CHATGPT_RESTRICTED_DEFAULT_MODEL_ID);
+  if (!luna) return list;
+  const gptIndex = list.findIndex((m) => m.id.startsWith("gpt-"));
+  list.splice(gptIndex === -1 ? list.length : gptIndex, 0, luna);
+  return list;
 }
