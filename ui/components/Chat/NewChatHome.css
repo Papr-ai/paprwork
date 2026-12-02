@@ -100,6 +100,7 @@
 .nch-tab { height: 28px; padding: 0 14px; border: none; border-radius: 999px; background: transparent; color: var(--nch-mid); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .nch-tab.is-on { background: var(--nch-card); color: var(--nch-ink); box-shadow: 0 1px 4px rgba(10, 16, 32, 0.08); }
 .nch-link { border: none; background: none; padding: 0; color: var(--nch-accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.nch-more { height: 1px; }
 .nch-mine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; }
 @media (max-width: 760px) { .nch-mine { grid-template-columns: 1fr; } }
 
