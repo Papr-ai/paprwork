@@ -34,13 +34,24 @@ export const PAPR_API_TOOL = "papr_api";
 
 /** Returns "/api/…?q" for app API URLs, else null. */
 export function apiPathOf(input: string, base = "http://card.invalid/"): string | null {
+  // Root-relative "/api/…" is always the app's API. Checked first because Claude renders
+  // cards in about:srcdoc / blob: frames, where new URL(path, location.href) throws — the
+  // call then fell through to the real fetch and hit Claude's sandbox host ("Not Found").
+  if (input.startsWith("/api/")) return input.split("#", 1)[0];
+  let baseUrl: URL;
+  try {
+    baseUrl = new URL(base);
+  } catch {
+    // Opaque card origin: only root-relative paths (handled above) can be app API calls.
+    return null;
+  }
   let url: URL;
   try {
-    url = new URL(input, base);
+    url = new URL(input, baseUrl);
   } catch {
     return null;
   }
-  const sameOrigin = url.origin === new URL(base).origin;
+  const sameOrigin = url.origin !== "null" && url.origin === baseUrl.origin;
   if (!sameOrigin || !url.pathname.startsWith("/api/")) return null;
   return url.pathname + url.search;
 }
