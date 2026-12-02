@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "./auth.js";
 import type { AppToolSpec } from "./appTools.js";
-import type { ClaudeApp } from "./catalog.js";
+import type { AppScope, ClaudeApp } from "./catalog.js";
 
 export interface ToolHit {
   namespaceId: string;
@@ -21,16 +21,18 @@ export interface ToolHit {
   title: string;
   description?: string;
   score: number;
+  /** "community" = a public Community app, not one of the user's own. */
+  catalogScope?: string;
 }
 
-export type FindToolsFn = (query: string, limit: number) => Promise<ToolHit[]>;
+export type FindToolsFn = (query: string, limit: number, scope?: AppScope) => Promise<ToolHit[]>;
 
 export function memoryFindTools(memoryBaseUrl: string, caller: McpCaller, fetchImpl: typeof fetch = fetch): FindToolsFn {
-  return async (query, limit) => {
+  return async (query, limit, scope = "mine") => {
     const res = await fetchImpl(`${memoryBaseUrl.replace(/\/$/, "")}/v1/cloud/apps/accessible/tools/search`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json", "X-Session-Token": caller.sessionToken },
-      body: JSON.stringify({ query, limit }),
+      body: JSON.stringify({ query, limit, ...(scope !== "mine" ? { scope } : {}) }),
       signal: AbortSignal.timeout(8_000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -66,41 +68,59 @@ export function nextStep(hit: ToolHit, tools: AppToolSpec[]): { tool: string; ar
   const own = tools.filter((t) => t.app.namespaceId === hit.namespaceId && t.app.slug === hit.slug);
   if (hit.kind === "job") return { tool: "papr_run_job", args: { ...ref, jobId: hit.name } };
   const card = hit.kind === "card" ? own.find((t) => t.view === hit.name) : own.find((t) => t.spec.action === hit.name);
-  return card ? { tool: card.name, args: {} } : { tool: "papr_open_app", args: ref };
+  if (card) return { tool: card.name, args: {} };
+  // Search-first: one generic tool opens any app's card, on the view that matched.
+  return { tool: "papr_open_app", args: hit.kind === "card" && hit.name ? { ...ref, view: hit.name } : ref };
 }
 
 export function registerFindToolsTool(
   server: McpServer,
-  deps: { find?: FindToolsFn; apps: ClaudeApp[]; tools: AppToolSpec[]; appTitle: (a: ClaudeApp) => string },
+  deps: {
+    find?: FindToolsFn;
+    apps: ClaudeApp[];
+    tools: AppToolSpec[];
+    appTitle: (a: ClaudeApp) => string;
+    /** Listed connector: drop hits it can't open. */
+    allowed?: (ref: { namespaceId: string; slug: string }) => boolean;
+  },
 ): void {
   server.registerTool(
     "papr_find_tools",
     {
       title: "Find a Papr tool",
       description:
-        "Find which of the user's Papr apps can do something (\"move a deal to the next stage\", \"send the weekly digest\"), " +
-        "across all their apps, by meaning. Returns the app, what it does, and the Papr tool to call next with its arguments.",
+        "Find which Papr app can do something (\"move a deal to the next stage\", \"send the weekly digest\"), by meaning. " +
+        "Searches the user's own and team apps by default; scope \"community\" searches public Papr Community apps they can use too. " +
+        "Returns the app, what it does, and the Papr tool to call next with its arguments.",
       inputSchema: z.object({
         query: z.string().min(1).max(500).describe("What the user wants done, in their words"),
         limit: z.number().int().min(1).max(20).optional(),
+        scope: z
+          .enum(["mine", "community", "all"])
+          .optional()
+          .describe("mine (default): the user's own and team apps. community: public Papr Community apps. all: both."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async (args) => {
       const limit = args.limit ?? 6;
+      const scope = args.scope ?? "mine";
       let hits: ToolHit[] = [];
       try {
-        hits = deps.find ? await deps.find(args.query, limit) : rankLocally(args.query, deps.apps, deps.appTitle, limit);
+        hits = deps.find ? await deps.find(args.query, limit, scope) : scope === "community" ? [] : rankLocally(args.query, deps.apps, deps.appTitle, limit);
       } catch (err) {
         console.warn("[mcp] tool search fell back to words:", (err as Error).message.slice(0, 120));
-        hits = rankLocally(args.query, deps.apps, deps.appTitle, limit);
+        hits = scope === "community" ? [] : rankLocally(args.query, deps.apps, deps.appTitle, limit);
       }
+      if (deps.allowed) hits = hits.filter((h) => deps.allowed!(h));
       const rows = hits.map((h) => ({ ...h, next: nextStep(h, deps.tools) }));
       const text = rows.length
-        ? rows.map((r) => `- ${r.app} · ${r.title} (${r.kind})${r.description ? `: ${r.description}` : ""}\n  call: ${r.next.tool} ${JSON.stringify(r.next.args)}`).join("\n")
-        : deps.apps.length
-          ? "None of the user's Papr apps does that yet. Offer papr_build to make one."
-          : "The user has no Papr apps yet. Offer papr_build to make one.";
+        ? rows.map((r) => `- ${r.app}${r.catalogScope === "community" ? " (Papr Community)" : ""} · ${r.title} (${r.kind})${r.description ? `: ${r.description}` : ""}\n  call: ${r.next.tool} ${JSON.stringify(r.next.args)}`).join("\n")
+        : scope === "community"
+          ? "No Papr Community app does that. Offer papr_build to make one."
+          : deps.apps.length
+            ? "None of the user's Papr apps does that yet. Try scope \"community\" for public Papr apps, or offer papr_build to make one."
+            : "The user has no Papr apps yet. Try scope \"community\" for public Papr apps, or offer papr_build to make one.";
       return { content: [{ type: "text", text }], structuredContent: { results: rows } };
     },
   );

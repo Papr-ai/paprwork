@@ -35,8 +35,8 @@ import {
 import { callerOf, createAuth0Verifier, registerProtectedResourceMetadata, type McpCaller } from "./auth.js";
 import { dispatchTunnel, fetchPublishedCard, fetchPublishedCardsManifest, TunnelError, type TunnelMethod } from "./apiTunnel.js";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
-import { inputSchemaToZodShape, planAppTools, toolResultFor, appTitle, type AppToolSpec } from "./appTools.js";
-import { loadClaudeCatalog, loadClaudeCatalogWithin, memoryAccessibleApps, parseCardsManifest, type CatalogDeps, type ClaudeApp, withSvgNs } from "./catalog.js";
+import { inputSchemaToZodShape, MAX_APP_TOOLS, planAppTools, toolResultFor, appTitle, type AppToolSpec } from "./appTools.js";
+import { asClaudeApp, loadClaudeCatalog, loadClaudeCatalogWithin, memoryAccessibleApps, parseCardsManifest, type CatalogDeps, type ClaudeApp, withSvgNs } from "./catalog.js";
 import { loadMcpEndpointConfig, MCP_PATH, protectedResourceMetadataUrl, type McpEndpointConfig } from "./config.js";
 import { renderSpikeCardHtml } from "./spikeCard.js";
 import { appVersion, bumpAppVersion } from "./appVersion.js";
@@ -110,7 +110,8 @@ export function parseAppRef(
 
 export const MCP_INSTRUCTIONS =
   "Papr runs the user's ongoing work as apps (outreach, research, ops). Each app's tools open a live card in the chat. " +
-  "Use papr_list_apps to see which apps the user has, and papr_find_tools to find which app can do a task. " +
+  "Use papr_find_tools to find which app can do a task, then call the tool it names (usually papr_open_app with that view). " +
+  "Use papr_list_apps to see which apps the user has. Both take scope \"community\" for public Papr Community apps the user can use too. " +
   "When the user names one item loosely (a video, a lead), call papr_search first and pass its args to the card tool. " +
   "To make or change an app or job, use papr_build (Pen builds it in Papr Cloud) and check it with papr_build_status. " +
   "Confirm with the user before papr_build, papr_db_write, papr_run_job or anything that spends money.";
@@ -140,6 +141,19 @@ export interface BuildDeps {
   build?: BuildApi;
   /** Scout company tools (memory /v1/commons as the caller). */
   companies?: CommonsCall;
+  /** Public Community apps for papr_list_apps scope community/all (memory decides which). */
+  community?: () => Promise<ClaudeApp[]>;
+  /** How many dedicated {slug}_{view} tools to register. 0 = search-first (papr_find_tools → papr_open_app). */
+  maxAppTools?: number;
+}
+
+/**
+ * Dedicated per-app tools on the main connectors. Default 0: search-first, so the tool list
+ * stays the same size however many apps the user has. PAPR_MCP_DEDICATED_APP_TOOLS raises it.
+ */
+export function dedicatedAppToolCap(): number {
+  const n = Number(process.env.PAPR_MCP_DEDICATED_APP_TOOLS ?? 0);
+  return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), MAX_APP_TOOLS) : 0;
 }
 
 /** Time every tool call and report it (name, success, duration). Tool arguments are never sent. */
@@ -202,7 +216,7 @@ export function buildMcpServer(
     },
   );
 
-  const tools = planAppTools(apps);
+  const tools = planAppTools(apps, deps.maxAppTools ?? MAX_APP_TOOLS);
   for (const tool of tools) {
     registerAppTool(
       server,
@@ -223,12 +237,26 @@ export function buildMcpServer(
     "papr_list_apps",
     {
       title: "List Papr apps",
-      description: "List all the user's Papr apps: what each does, its card tools, backend actions and jobs.",
-      inputSchema: z.object({}),
+      description:
+        "List the user's Papr apps: what each does, its card tools, backend actions and jobs. " +
+        "scope \"community\" lists public Papr Community apps the user can open and use too; \"all\" lists both.",
+      inputSchema: z.object({
+        scope: z.enum(["mine", "community", "all"]).optional().describe("mine (default), community, or all"),
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async () => {
-      const rows = apps.map((app) => ({
+    async (args) => {
+      const scope = args.scope ?? "mine";
+      let community: ClaudeApp[] = [];
+      if (scope !== "mine") {
+        try {
+          community = (deps.community ? await deps.community() : []).filter((a) => allowed(a));
+        } catch (err) {
+          console.warn("[mcp] community apps unavailable:", (err as Error).message.slice(0, 160));
+        }
+      }
+      const listedApps = scope === "community" ? community : scope === "all" ? [...apps, ...community] : apps;
+      const rows = listedApps.map((app) => ({
         title: appTitle(app),
         summary: app.cards.summary ?? app.description ?? null,
         url: `${cfg.appsBaseUrl}/${app.namespaceId}/${app.slug}`,
@@ -236,15 +264,18 @@ export function buildMcpServer(
         tools: tools.filter((t) => t.app === app).map((t) => t.name),
         actions: (app.actions ?? []).map((a) => a.name),
         jobs: (app.jobs ?? []).map((j) => ({ id: j.id, name: j.name, ...(j.needsDesktop ? { needsDesktop: true } : {}) })),
+        ...(app.community ? { community: true, ...(app.author ? { publisher: app.author } : {}) } : {}),
       }));
       const firstRun = (caller.provisioned?.length ?? 0) > 0;
       const list = rows.length
         ? rows.map((r) =>
-            `- ${r.title}${r.summary ? `: ${r.summary}` : ""}\n` +
+            `- ${r.title}${r.community ? " (Papr Community)" : ""}${r.summary ? `: ${r.summary}` : ""}\n` +
             (r.tools.length ? `  card tools: ${r.tools.join(", ")}\n` : "") +
             (r.jobs.length ? `  jobs (papr_run_job): ${r.jobs.map((j) => `${j.name} [${j.id}]`).join(", ")}\n` : "") +
             `  link (papr_open_app): ${r.url}`).join("\n")
-        : firstRun
+        : scope === "community"
+          ? "No Papr Community apps are available here right now."
+          : firstRun
           ? FIRST_RUN_NOTE
           : personalNote
             ? ""
@@ -253,7 +284,7 @@ export function buildMcpServer(
       const personalOnly = (deps.personalOnly ?? []).map((a) => ({ title: appTitle(a), url: `${cfg.appsBaseUrl}/${a.namespaceId}/${a.slug}` }));
       return {
         content: [{ type: "text", text }],
-        structuredContent: { connector: mode, apps: rows, ...(personalOnly.length ? { personalOnly, personalConnectorUrl: cfg.resourceUrl } : {}) },
+        structuredContent: { connector: mode, scope, apps: rows, ...(personalOnly.length ? { personalOnly, personalConnectorUrl: cfg.resourceUrl } : {}) },
       };
     },
   );
@@ -264,11 +295,13 @@ export function buildMcpServer(
     {
       title: "Open a Papr app",
       description:
-        "Show a published Papr app as a simple card, from its apps.papr.ai link or its slug (from papr_list_apps). Prefer the app's own card tools when they are loaded.",
+        "Open a Papr app's live card in the chat: the user's own apps or Papr Community apps. Pass the app's apps.papr.ai link or " +
+        "namespaceId + slug (from papr_find_tools or papr_list_apps), and the view papr_find_tools named.",
       inputSchema: z.object({
         url: z.string().url().optional().describe("https://apps.papr.ai/{namespaceId}/{slug}"),
         namespaceId: z.string().optional(),
         slug: z.string().optional(),
+        view: z.string().max(80).optional().describe("Card view to open (from papr_find_tools). Default: the app's first view."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
       _meta: { ui: { resourceUri: SPIKE_CARD_URI } },
@@ -288,7 +321,7 @@ export function buildMcpServer(
       const known = apps.find((a) => a.namespaceId === ref.namespaceId && a.slug === ref.slug);
       // The app's own card when it has one, even if its tools weren't in this conversation's list.
       const cards = known?.cards ?? parseCardsManifest(await fetchPublishedCardsManifest(cfg.loopbackPort, caller, ref).catch(() => null));
-      const view = cards ? Object.keys(cards.views)[0] : undefined;
+      const view = cards ? (args.view && cards.views[args.view] ? args.view : Object.keys(cards.views)[0]) : undefined;
       const app = (known ?? { ...ref, cards }) as ClaudeApp;
       const title = known ? appTitle(known) : ref.slug;
       const card =
@@ -377,7 +410,7 @@ export function buildMcpServer(
     },
   );
 
-  registerFindToolsTool(server, { find: deps.findTools, apps, tools, appTitle });
+  registerFindToolsTool(server, { find: deps.findTools, apps, tools, appTitle, allowed });
 
   if (deps.search) {
     registerSearchTool(server, { search: deps.search, apps, tools, appsBaseUrl: cfg.appsBaseUrl, appTitle });
@@ -488,6 +521,7 @@ function isConnectNotification(body: unknown): boolean {
 export function defaultCatalogDeps(cfg: McpEndpointConfig, memoryBaseUrl: string): CatalogDeps {
   return {
     listAccessibleApps: memoryAccessibleApps(memoryBaseUrl),
+    listCommunityApps: memoryAccessibleApps(memoryBaseUrl, fetch, "community"),
     loadCardsManifest: (caller, ref) => fetchPublishedCardsManifest(cfg.loopbackPort, caller, ref),
   };
 }
@@ -524,8 +558,15 @@ async function handleMcpPost(
   if (scope) apps = apps.filter((a) => a.namespaceId === scope.namespaceId && a.slug === scope.slug);
   const { shown, personalOnly } = splitForConnector(listing.mode, listing.policy, apps);
   // memory searches every app the user can open; the listed and per-app connectors show fewer, so they rank locally.
-  const findToolsFor = listing.mode === "personal" && !scope ? findFor : undefined;
+  // Hits the listed connector can't open are dropped in papr_find_tools (allowed()).
+  const findToolsFor = !scope ? findFor : undefined;
   const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}), ...(companiesFor ? { companies: companiesFor(caller) } : {}), ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}) };
+  if (catalog.listCommunityApps && !scope) {
+    const list = catalog.listCommunityApps.bind(catalog);
+    deps.community = async () => (await list(caller)).map(asClaudeApp);
+  }
+  // Per-app connector: that app's own tools. Main connectors: search-first unless configured.
+  deps.maxAppTools = scope ? MAX_APP_TOOLS : dedicatedAppToolCap();
   const connector = scope ? "app" : listing.mode;
   const track = mcpTracker(caller.userId, mcpClientFrom(req.headers["user-agent"]), connector);
   if (isConnectNotification(req.body)) track.connected();
