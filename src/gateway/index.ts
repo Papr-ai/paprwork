@@ -5356,6 +5356,18 @@ async function startGateway(): Promise<void> {
               (err as Error).message.slice(0, 120),
             ),
           );
+        // Team copies whose link names point at a different database than the
+        // publisher's (only fixable here: updates never removed local links).
+        void import("./services/healTeamCopyLinks.js")
+          .then(({ healAllTeamCopyLinks }) => healAllTeamCopyLinks())
+          .then((fixes) => {
+            if (fixes.length > 0) {
+              console.log(`[Gateway] Fixed data links on ${fixes.length} team app copy(ies) to match the publisher`);
+            }
+          })
+          .catch((err) =>
+            console.warn("[Gateway] Team copy link repair failed (non-fatal):", (err as Error).message.slice(0, 160)),
+          );
         // Two databases sharing one data.db (name-collision installs) read each
         // other's rows. Split them before anything opens the shared file.
         void import("./services/repairRegistryPathCollisions.js")

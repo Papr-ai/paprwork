@@ -539,8 +539,12 @@ export class CloudAppTrackSyncService {
         // the publisher; id-bearing wiring files that differ locally keep the
         // local copy — the linked-resource install below rewrites them.
         if (filename === "data-sources.json" && localContent !== undefined && !options.discardLocal) {
-          // Keep this machine's links (and dbPaths); add any the publisher added.
-          const next = dataSourcesForPull(localContent, upstreamContent);
+          // Keep this machine's paths; follow the publisher's additions and
+          // removals; on team data the publisher's link names win.
+          const next = dataSourcesForPull(localContent, upstreamContent, {
+            baseRaw: baseFiles.get(filename),
+            teamCopy: onTeamData(lineage),
+          });
           if (next === null) {
             skippedFiles.push(filename);
           } else {
