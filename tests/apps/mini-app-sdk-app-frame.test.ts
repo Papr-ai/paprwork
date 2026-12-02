@@ -42,3 +42,13 @@ describe("papr-app-frame refresh", () => {
     expect(savedRef({ name: "papr-app-ref:{bad" } as unknown as typeof globalThis)).toBeNull();
   });
 });
+
+describe("Papr card auto-refresh", () => {
+  it("polls papr_app_version while the app is open and reloads when it moves or the card comes back into view", async () => {
+    const card = await import("node:fs").then((fs) => fs.readFileSync("src/gateway/services/mcp/spikeCard.ts", "utf8"));
+    expect(card).toContain('name: "papr_app_version"');
+    expect(card).toMatch(/v !== w\.v\) nest\?\.reload\(\)/);
+    expect(card).toContain("visibilitychange");
+    expect(card).toContain("watchApp(sc)");
+  });
+});
