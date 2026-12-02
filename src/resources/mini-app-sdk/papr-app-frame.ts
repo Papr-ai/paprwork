@@ -111,13 +111,11 @@ export function startAppFrame(win: typeof globalThis = globalThis): McpHostBridg
       }
     }
   };
-  const doc = (win as unknown as Window).document;
-  if (doc) {
-    if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", () => addRefreshButton(win));
-    else addRefreshButton(win);
-  }
+
   void bridge.connect().then((h) => {
     theme(h.theme);
+    // Inside the Papr card the card shows Refresh next to "Back to card"; only add ours elsewhere.
+    if (bridge.hostInfo?.name !== "papr") addRefreshButton(win);
     bridge.autoResize();
   }).catch(() => {});
   return bridge;

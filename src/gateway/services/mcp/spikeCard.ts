@@ -83,11 +83,14 @@ async function expand(sc, text) {
   const back = document.createElement("button");
   back.className = "pc-back"; back.textContent = "Back to card";
   back.onclick = () => collapse(sc, text);
-  document.body.appendChild(back);
+  const re = document.createElement("button");
+  re.className = "pc-back pc-refresh"; re.textContent = "↻"; re.title = "Refresh"; re.setAttribute("aria-label", "Refresh");
+  re.onclick = () => nest?.reload();
+  document.body.append(re, back);
 }
 function collapse(sc, text) {
   nest?.frame.remove(); nest = null;
-  document.querySelector(".pc-back")?.remove();
+  document.querySelectorAll(".pc-back").forEach((b) => b.remove());
   document.body.classList.remove("is-nested", "pc-full", "pc-inline");
   request("ui/request-display-mode", { mode: "inline" }).catch(() => {});
   generic(sc, text); size();
@@ -105,7 +108,8 @@ async function nested(sc, text, opt = {}) {
   const toNest = (m) => f.contentWindow && f.contentWindow.postMessage({ jsonrpc: "2.0", ...m }, "*");
   const result = { content: [{ type: "text", text: text || "" }], structuredContent: sc.card.result };
   let started = false;
-  nest = { frame: f, toNest };
+  // Reloading the same srcdoc restarts the app; it asks for ui/initialize again and gets fresh data.
+  nest = { frame: f, toNest, reload: () => { started = false; f.srcdoc = html + "<!-- " + Date.now() + " -->"; } };
   window.addEventListener("message", async (e) => {
     if (e.source !== f.contentWindow) return;
     const m = e.data;
@@ -124,7 +128,7 @@ async function nested(sc, text, opt = {}) {
   document.body.classList.add("is-nested");
   f.srcdoc = html;
   document.body.appendChild(f);
-  setTimeout(() => { if (!started) { f.remove(); nest = null; document.body.classList.remove("is-nested", "pc-full", "pc-inline"); document.querySelector(".pc-back")?.remove(); generic(sc, text); size(); } }, opt.full ? 15000 : 6000);
+  setTimeout(() => { if (!started) { f.remove(); nest = null; document.body.classList.remove("is-nested", "pc-full", "pc-inline"); document.querySelectorAll(".pc-back").forEach((b) => b.remove()); generic(sc, text); size(); } }, opt.full ? 15000 : 6000);
   return true;
 }
 
@@ -143,7 +147,7 @@ window.addEventListener("message", (e) => {
     sc.card?.view && sc.card?.result ? nested(sc, text) : generic(sc, text);
   } else if (m.method === "ui/notifications/host-context-changed") {
     theme(params);
-    if (params.displayMode === "inline" && document.body.classList.contains("pc-full") && !document.body.classList.contains("pc-inline")) document.querySelector(".pc-back")?.click();
+    if (params.displayMode === "inline" && document.body.classList.contains("pc-full") && !document.body.classList.contains("pc-inline")) document.querySelector(".pc-back:not(.pc-refresh)")?.click();
     nest?.toNest({ method: m.method, params });
   } else if (m.method === "ui/resource-teardown") nest?.toNest({ id: "t" + seq++, method: m.method, params });
   if (m.id !== undefined && m.method) send({ id: m.id, result: {} });

@@ -65,6 +65,7 @@ export class McpHostBridge {
   private pending = new Map<number | string, { resolve: (r: Json) => void; reject: (e: Error) => void }>();
   private unlisten: (() => void) | null = null;
   hostContext: HostContext = {};
+  hostInfo: { name?: string } = {};
   onToolInput?: (args: Json) => void;
   onToolResult?: (result: ToolResult) => void;
   onHostContext?: (ctx: HostContext) => void;
@@ -83,6 +84,7 @@ export class McpHostBridge {
       protocolVersion: MCP_APPS_PROTOCOL_VERSION,
     });
     this.hostContext = (result.hostContext as HostContext) ?? {};
+    this.hostInfo = (result.hostInfo as { name?: string } | undefined) ?? {};
     this.notify("ui/notifications/initialized", {});
     return this.hostContext;
   }
