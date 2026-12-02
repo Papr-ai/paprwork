@@ -149,6 +149,7 @@ import {
 import { rasterizePreviewIconForOpenGraph } from "../../utils/openGraphIconRaster.js";
 import { registerDiscoverRoutes } from "./cloudAppDiscoverPage.js";
 import { registerNotifyRoutes, type NotifyCaller } from "./cloudAppNotifyRoutes.js";
+import { registerWebhookRoutes } from "./cloudAppWebhookRoutes.js";
 import {
   PAPR_APP_META_RELATIVE_PATH,
   readCloudAppMetaFromContent,
@@ -398,6 +399,42 @@ export class CloudAppHostService {
   async stopJobEventsPush(): Promise<void> {
     await this.jobEventsPush?.stop();
     this.jobEventsPush = null;
+  }
+
+  /**
+   * Signed webhooks (POST /hooks/{ns}/{slug}/{action}). Must be registered
+   * BEFORE the global JSON body parser: signatures cover the raw bytes.
+   */
+  registerWebhookRoutes(app: Express): void {
+    registerWebhookRoutes(app, {
+      run: async ({ auth, verified, action, webhook }) => {
+        const [dataSources, manifestFile] = await Promise.all([
+          this.loadDataSources(auth),
+          fetchCachedRuntimeRepoFile(auth, "backend/manifest.json"),
+        ]);
+        if (!manifestFile) {
+          throw Object.assign(new Error("Webhook not found"), { status: 404 });
+        }
+        return new CloudAppBackendService().runAction(auth, {
+          appId: verified.appId,
+          action,
+          dataSources,
+          manifestContent: manifestFile.content,
+          // No caller: owner-backend access to shared data only. Per-user
+          // databases, user-scoped keys and :caller_id all refuse.
+          loggedIn: false,
+          cloudAccess: {
+            orgId: verified.orgId,
+            namespaceId: verified.namespaceId,
+            userId: verified.userId,
+            canRead: true,
+            canWrite: true,
+            mode: "owner",
+          },
+          webhook,
+        });
+      },
+    });
   }
 
   registerRoutes(app: Express): void {

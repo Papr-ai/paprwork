@@ -38,6 +38,7 @@ export function dbTokenCacheKey(auth: AppRuntimeRouteAuth, database: string): st
     auth.shareToken ?? "",
     auth.paprApiKey ?? "",
     auth.externalUserId ?? "",
+    auth.webhookGrant ? "webhook" : "",
     database,
   ].join("|");
 }
