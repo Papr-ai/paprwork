@@ -52,6 +52,8 @@ import { memoryAccountApi, registerAccountTools, type AccountApi } from "./accou
 import { memoryWorkspaceApi, registerWorkspaceTools, type WorkspaceApi } from "./workspaceTools.js";
 import { loopbackTunnel, registerDataTools, type Tunnel } from "./dataTools.js";
 import { memoryBuildApi, registerBuildTools, type BuildApi } from "./buildTools.js";
+import { memoryCommons, registerCompanyTools } from "./companyTools.js";
+import type { CommonsCall } from "../../../core/scout/companies.js";
 
 export interface AppScope {
   namespaceId: string;
@@ -135,6 +137,8 @@ export interface BuildDeps {
   track?: McpTracker;
   /** Build tools (Pen in Papr Cloud). */
   build?: BuildApi;
+  /** Scout company tools (memory /v1/commons as the caller). */
+  companies?: CommonsCall;
 }
 
 /** Time every tool call and report it (name, success, duration). Tool arguments are never sent. */
@@ -381,6 +385,7 @@ export function buildMcpServer(
   if (deps.account) registerAccountTools(server, caller, deps.account);
   if (deps.workspace) registerWorkspaceTools(server, deps.workspace);
   if (deps.build) registerBuildTools(server, deps.build);
+  if (deps.companies) registerCompanyTools(server, deps.companies);
   if (deps.tunnel !== null) {
     registerDataTools(server, {
       tunnel: deps.tunnel ?? loopbackTunnel(cfg.loopbackPort, caller),
@@ -481,6 +486,7 @@ async function handleMcpPost(
   res: Response,
   scope?: AppScope,
   listing: { mode: ConnectorMode; policy: ListingPolicy } = { mode: "personal", policy: { reviewed: new Set() } },
+  companiesFor?: (caller: McpCaller) => CommonsCall,
 ): Promise<void> {
   const caller = callerOf(req.auth);
   let apps: ClaudeApp[] = [];
@@ -500,7 +506,7 @@ async function handleMcpPost(
   const { shown, personalOnly } = splitForConnector(listing.mode, listing.policy, apps);
   // memory searches every app the user can open; the listed and per-app connectors show fewer, so they rank locally.
   const findToolsFor = listing.mode === "personal" && !scope ? findFor : undefined;
-  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}), ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}) };
+  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}), ...(companiesFor ? { companies: companiesFor(caller) } : {}), ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}) };
   const connector = scope ? "app" : listing.mode;
   const track = mcpTracker(caller.userId, mcpClientFrom(req.headers["user-agent"]), connector);
   if (isConnectNotification(req.body)) track.connected();
@@ -535,6 +541,8 @@ export function registerMcpRoutes(
     account?: ((caller: McpCaller) => AccountApi) | null;
     /** null disables the build tools. */
     build?: ((caller: McpCaller) => BuildApi) | null;
+    /** null disables the company tools (papr_find_companies, papr_enrich_companies). */
+    companies?: ((caller: McpCaller) => CommonsCall) | null;
     /** null: papr_find_tools ranks the loaded catalog by words instead of asking memory. */
     findTools?: ((caller: McpCaller) => FindToolsFn) | null;
     /** null disables the workspace tools. Default: memory, when the session exchange is on. */
@@ -554,6 +562,7 @@ export function registerMcpRoutes(
   const searchFor = opts.search === null ? undefined : (opts.search ?? ((caller: McpCaller) => memoryAppSearch(memoryBaseUrl, caller)));
   const accountFor = opts.account === null ? undefined : (opts.account ?? ((caller: McpCaller) => memoryAccountApi(memoryBaseUrl, caller)));
   const buildFor = opts.build === null ? undefined : (opts.build ?? ((caller: McpCaller) => memoryBuildApi(memoryBaseUrl, caller)));
+  const companiesFor = opts.companies === null ? undefined : (opts.companies ?? ((caller: McpCaller) => memoryCommons(memoryBaseUrl, caller)));
   const findFor = opts.findTools === null ? undefined : (opts.findTools ?? ((caller: McpCaller) => memoryFindTools(memoryBaseUrl, caller)));
   // Needs memory's exchange: the choice is per connection (token), and switching re-mints its session.
   const workspaceFor =
@@ -572,10 +581,10 @@ export function registerMcpRoutes(
     resourceMetadataUrl: protectedResourceMetadataUrl(cfg),
   });
   app.post(MCP_PATH, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, undefined, companiesFor).catch(next);
   });
   app.post(`${MCP_PATH}${LISTED_SUFFIX}`, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, { mode: "listed", policy }).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, { mode: "listed", policy }, companiesFor).catch(next);
   });
   app.post(`${MCP_PATH}/a/:namespaceId/:slug`, bearer, (req, res, next: NextFunction) => {
     const { namespaceId, slug } = req.params as Record<string, string>;
