@@ -45,14 +45,16 @@ async function main(): Promise<void> {
   }
 
   const app = express();
-  app.use(express.json({ limit: "5mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "1mb" }));
   app.set("trust proxy", 1);
 
   const host = new CloudAppHostService({
     tursoCredentials: new MemoryServerTursoCredentials(),
     publishResolver: new MemoryServerPublishResolver(),
   });
+  // Webhooks read the raw body (signatures cover exact bytes): before any parser.
+  host.registerWebhookRoutes(app);
+  app.use(express.json({ limit: "5mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "1mb" }));
   // Claude-facing MCP endpoint (PR 0 spike). Mounted before app routes; off unless enabled.
   if (isMcpEndpointEnabled()) {
     const mcp = registerMcpRoutes(app, { port: PORT });
