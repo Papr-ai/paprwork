@@ -38,6 +38,9 @@ export async function prepareAppForCloudGitSync(
   },
 ): Promise<void> {
   const appDir = path.join(paprDir, "apps", appId);
+  // Metadata prep (data sources, dependencies, schema, requirements) is best-effort: in a cloud
+  // session some of its files don't exist, and one ENOENT used to skip every build below — so
+  // apps published from Papr Cloud never got Claude cards or the full-app view.
   try {
     const {
       reconcileAppDataSourcesForPublish,
@@ -86,6 +89,11 @@ export async function prepareAppForCloudGitSync(
     }
 
     await ensureAppRequirementsSyncedWithBackend(paprDir, appId);
+  } catch (error) {
+    console.warn(`[CloudSync] publish metadata prep incomplete for ${appId}:`, (error as Error).message.slice(0, 160));
+  }
+
+  try {
 
     // Agent-job instructions carry the app's own id as literal text. Convert
     // exactly that id (nothing else) to {{papr.app_id}} so every copy runs with
