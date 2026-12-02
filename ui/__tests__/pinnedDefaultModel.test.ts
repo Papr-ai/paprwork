@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   readNewChatDefaultModel,
   readPinnedDefaultModel,
@@ -7,7 +7,15 @@ import {
 } from "../utils/chatModelMemory";
 
 describe("pinned default model for new chats", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, String(v)),
+      removeItem: (k: string) => void data.delete(k),
+      clear: () => data.clear(),
+    });
+  });
 
   it("follows the last pick when nothing is pinned", () => {
     writeNewChatDefaultModel("gpt-5-6-sol");
