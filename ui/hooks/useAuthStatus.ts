@@ -13,6 +13,7 @@ import { usePremiumAccessStore } from "../stores/premiumAccessStore";
 import { isPremiumProxyModel } from "../../src/core/agents/premiumModels";
 import {
   CHATGPT_RESTRICTED_DEFAULT_MODEL_ID,
+  hasRestrictedChatGptPlan,
   isChatGptPlanGatedModel,
   isRestrictedChatGptOnly,
   resolveGlobalDefaultForAuth,
@@ -227,10 +228,17 @@ export function useAuthStatus() {
   // Already-connected Free / Go accounts never hit the connect edge above, so
   // move their new-chat default off a model ChatGPT will not run for them.
   useEffect(() => {
-    if (!isRestrictedChatGptOnly(status)) return;
+    if (!hasRestrictedChatGptPlan(status)) return;
     const current = readNewChatDefaultModel();
-    if (current && current !== CHATGPT_RESTRICTED_DEFAULT_MODEL_ID &&
-        (current === "auto" || isChatGptPlanGatedModel(current))) {
+    // A GPT model the plan lacks always becomes Luna (that is what answers).
+    // Auto only does when ChatGPT is the sole provider; with Claude or Gemini
+    // connected, Auto can still route somewhere better.
+    const replace =
+      !!current &&
+      current !== CHATGPT_RESTRICTED_DEFAULT_MODEL_ID &&
+      (isChatGptPlanGatedModel(current) ||
+        (current === "auto" && isRestrictedChatGptOnly(status)));
+    if (replace) {
       writeNewChatDefaultModel(CHATGPT_RESTRICTED_DEFAULT_MODEL_ID);
       gateway
         .send("settings:save-ui-preferences", {
