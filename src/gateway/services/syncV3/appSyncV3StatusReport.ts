@@ -41,6 +41,8 @@ export interface AppSyncV3Report {
   inflightWriterOps: number;
   deadLetterWriterOps: number;
   hasLocalChanges: boolean;
+  /** Linked copy on the team's data: code goes to the owner as a proposal, never Publish. */
+  proposeOnly?: boolean;
   /** Owner Preview data: a schema change waiting to publish (never auto-uploaded). */
   pendingDataChange?: boolean;
   queuedForUpload: boolean;
@@ -160,6 +162,31 @@ function buildLabels(input: {
   }
 }
 
+/**
+ * A copy linked to the publisher on the team's shared data never publishes
+ * code: changes go back as a proposal. "Local changes waiting / click Publish
+ * changes" is meaningless there (and per-machine files like data-sources.json
+ * or backend/papr_db.py always differ), so the report says what is true.
+ */
+export async function isProposeOnlyCopy(appId: string): Promise<boolean> {
+  try {
+    const [{ promises: fs }, path, { getPaprAppsRoot }, { CLOUD_LINEAGE_FILENAME }, { parseCloudAppLineageFile }, { usesSharedData }] =
+      await Promise.all([
+        import("node:fs"),
+        import("node:path"),
+        import("../../../core/utils/paprRoot.js"),
+        import("../CloudAppLineageService.js"),
+        import("../../../core/utils/cloudAppLineage.js"),
+        import("../../../core/utils/copyAxes.js"),
+      ]);
+    const raw = await fs.readFile(path.join(getPaprAppsRoot(), appId.trim(), CLOUD_LINEAGE_FILENAME), "utf8");
+    const lineage = parseCloudAppLineageFile(raw);
+    return Boolean(lineage && lineage.mode === "track" && usesSharedData(lineage));
+  } catch {
+    return false;
+  }
+}
+
 export async function buildAppSyncV3Report(
   options: BuildAppSyncV3ReportOptions,
 ): Promise<AppSyncV3Report> {
@@ -176,7 +203,8 @@ export async function buildAppSyncV3Report(
     .then((m) => m.ownerHasPendingDataChange(paprDir, appId))
     .catch(() => false);
   const autoUpload = shouldAutoUploadApp(appId, paprDir);
-  const manualUploadHold = !autoUpload && hasLocalChanges;
+  const proposeOnly = await isProposeOnlyCopy(appId);
+  const manualUploadHold = !proposeOnly && !autoUpload && hasLocalChanges;
 
   // One read, three views. Reading the queue three times per app meant the
   // whole file was parsed once per report — and the reports run on launch.
@@ -258,7 +286,7 @@ export async function buildAppSyncV3Report(
     (queuedForUpload || options.coordinatorQueued === true) &&
     status !== "uploading";
 
-  const { label, detail } = buildLabels({
+  const labels = buildLabels({
     status,
     phase,
     manualUploadHold,
@@ -270,6 +298,15 @@ export async function buildAppSyncV3Report(
     queuePosition: options.queuePosition,
     queueDepth: options.queueDepth,
   });
+  const { label, detail } =
+    proposeOnly && phase !== "uploading" && status !== "failed" && status !== "conflict"
+      ? {
+          label: "Linked to publisher",
+          detail: hasLocalChanges
+            ? "Edits here go to the owner as a proposal, not Publish"
+            : "Matches the publisher's code",
+        }
+      : labels;
 
   return {
     protocol: "v3",
@@ -286,6 +323,7 @@ export async function buildAppSyncV3Report(
     inflightWriterOps,
     deadLetterWriterOps,
     hasLocalChanges,
+    ...(proposeOnly ? { proposeOnly: true } : {}),
     pendingDataChange,
     queuedForUpload,
   };

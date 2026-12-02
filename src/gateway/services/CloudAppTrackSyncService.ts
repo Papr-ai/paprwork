@@ -42,6 +42,10 @@ import { decideTrackPullAction } from "./cloudSync/trackPullOnPublishLogic.js";
 import type { InstallDeniedReason } from "./CloudAppInstallService.js";
 import { fetchPublisherRevisionSignedIn } from "./syncV3/checkPublisherUpstreamRevision.js";
 import {
+  PAPR_APP_CLOUD_REVISION_PATH,
+  parseAppCloudRevisionContent,
+} from "./cloudSync/cloudAppRevisionMarker.js";
+import {
   hasMetadataChanges,
   mergeTrackedMetadata,
   metadataProposalFromLocal,
@@ -177,6 +181,19 @@ const LOCAL_WIRING_FILES = new Set([
   "papr-cloud-dependencies.json",
   "metadata.json",
 ]);
+
+/**
+ * The publisher's revision marker inside a cloned app source, or null.
+ * Same value the web serves as app-revision.json for that commit.
+ */
+export async function readClonedRevisionMarker(sourceDir: string): Promise<string | null> {
+  const raw = await fs
+    .readFile(path.join(sourceDir, PAPR_APP_CLOUD_REVISION_PATH), "utf8")
+    .catch(() => null);
+  if (raw === null) return null;
+  const revision = parseAppCloudRevisionContent(raw);
+  return revision === "0" ? null : revision;
+}
 
 export function isCollaboratorEditablePath(rel: string): boolean {
   return (
@@ -639,11 +656,17 @@ export class CloudAppTrackSyncService {
       }
 
       const lastSyncedAt = new Date().toISOString();
-      // Team/private publishers 403 anonymous revision reads — sign in.
-      const upstreamRevision = await fetchPublisherRevisionSignedIn(
-        lineage.source.namespaceId,
-        lineage.source.slug,
-      );
+      // Record the revision of the code we just cloned, not whatever the web
+      // answers right now: a cached app-revision.json read here stored the
+      // previous revision, so the chip kept saying "Update ready" with nothing
+      // left to pull. Fall back to the live read (signed in: team apps 403
+      // anonymous reads) only when the clone carries no marker.
+      const upstreamRevision =
+        (await readClonedRevisionMarker(upstreamDir)) ??
+        (await fetchPublisherRevisionSignedIn(
+          lineage.source.namespaceId,
+          lineage.source.slug,
+        ));
       await writeLineageFile(appId, this.appsDir, {
         ...lineage,
         schemaVersion: lineage.schemaVersion ?? "1.2.0",
