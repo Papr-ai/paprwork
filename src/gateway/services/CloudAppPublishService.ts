@@ -1186,6 +1186,20 @@ export class CloudAppPublishService {
           (error as Error).message,
         );
       }
+
+      // Claude/ChatGPT cards + the full-app view (dist/cards/*). Same step as the light-sync path
+      // (prepareAppForCloudGitSync); a card error never blocks publish.
+      try {
+        const { buildAppCards } = await import("./mcp/cardBuild.js");
+        const cards = await buildAppCards(appDir);
+        if (cards.enabled && !cards.success) {
+          console.warn(`[CloudPublish] Claude cards failed for ${appId}:`, cards.errors.slice(0, 2).join("; "));
+        } else if (cards.cards.length > 0) {
+          console.log(`[CloudPublish] Built ${cards.cards.length} Claude card(s) for ${appId}`);
+        }
+      } catch (error) {
+        console.warn(`[CloudPublish] Claude cards skipped for ${appId}:`, (error as Error).message.slice(0, 120));
+      }
     }
 
     await this.publishAppFiles(appId);
