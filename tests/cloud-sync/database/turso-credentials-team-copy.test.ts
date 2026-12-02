@@ -176,9 +176,9 @@ describe("Turso tokens for a copy on team data", () => {
     expect(cachedTokenMatchesInstall(DB, OWN_URL)).toBe(true);
   });
 
-  it("accepts the token when ANY team copy using the database expects that publisher", async () => {
-    // A second team copy (another publisher) links the same database: the
-    // first folder found must not decide alone.
+  it("two team copies on one database: first copy decides (unchanged); refusal names the other", async () => {
+    // A second team copy (another publisher) links the same database. Never
+    // accept on any copy's say-so (could read another publisher's copy).
     const OTHER_APP = "0c56fd0e-0000-4000-8000-000000000002";
     const otherDir = path.join(ws.paprHome, "apps", OTHER_APP);
     await fs.mkdir(otherDir, { recursive: true });

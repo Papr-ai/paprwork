@@ -9,8 +9,8 @@
  *
  * - `tokenScopeAppIdFor` sends the app id the server can match (the publisher's
  *   app id for a copy on team data, not the local copy's id).
- * - `cachedTokenMatchesInstall` rejects a token that points at none of the
- *   publishers of the team copies on this desktop that use the database.
+ * - `cachedTokenMatchesInstall` rejects a cached token that points at a
+ *   different segment than the installed copy expects.
  * - `forgetTursoCredentialsForApp` drops tokens + clients when an app is
  *   installed or deleted, so no stale token outlives the app.
  */
@@ -93,47 +93,44 @@ export function tokenScopeAppIdFor(localAppId: string | undefined): string | und
   return trimmed;
 }
 
-/** Team copies on shared data that use `databaseName`, with a known publisher. */
-function judgedTeamCopies(databaseName: string) {
-  let copies: TeamCopyUsingDatabase[] = [];
+function judgeable(c: TeamCopyUsingDatabase): boolean {
+  // Only copies the install explicitly put on team data. Older linked installs
+  // have no databasePolicy; some (public/link access) are legitimately on their
+  // own data, so an own-segment token is correct there.
+  return c.databasePolicy === "shared" && Boolean(c.source.orgId && c.source.namespaceId && c.source.userId);
+}
+
+function teamCopiesFor(databaseName: string): TeamCopyUsingDatabase[] {
   try {
-    copies = listTeamCopiesUsingDatabase(databaseName);
+    return listTeamCopiesUsingDatabase(databaseName);
   } catch {
     return [];
   }
-  // Only judge copies the install explicitly put on team data. Older linked
-  // installs have no databasePolicy; some of them (public/link access) are
-  // legitimately on their own data, so an own-segment token is correct there.
-  // If any copy using this database can't be judged, judge none (same as
-  // before: unknown → accept the token).
-  const judgeable = (c: TeamCopyUsingDatabase) =>
-    c.databasePolicy === "shared" && Boolean(c.source.orgId && c.source.namespaceId && c.source.userId);
-  return copies.every(judgeable) ? copies : [];
 }
 
 /**
- * False when team copies on this desktop use `databaseName` but the token
- * points at none of their publishers' segments. Every copy counts: the token
- * is right when it matches the publisher of any of them (a bad link in one
- * app no longer decides for all). Unknown → true (never throw away a token we
- * cannot judge).
+ * False when the team copy on this desktop that uses `databaseName` expects a
+ * different publisher segment than the token points at. Same rule as before
+ * (first copy found decides): accepting a token on ANY copy's say-so could let
+ * one app silently read another publisher's copy of the same name, which is
+ * worse than a visible refusal. Unknown → true.
  */
 export function cachedTokenMatchesInstall(
   databaseName: string,
   tursoUrl: string,
 ): boolean {
-  const copies = judgedTeamCopies(databaseName);
-  if (copies.length === 0) return true;
-  return copies.some((c) => tursoUrl.startsWith(tursoSegmentUrlPrefix(c.source)));
+  const first = teamCopiesFor(databaseName)[0];
+  if (!first || !judgeable(first)) return true;
+  return tursoUrl.startsWith(tursoSegmentUrlPrefix(first.source));
 }
 
-/** Labels for the refusal message: `Report ("audit")` per expecting copy. */
+/** Labels for the refusal message: `Report ("audit")` per copy expecting another owner. */
 export function teamCopiesExpectingOtherOwner(databaseName: string, tursoUrl: string): string[] {
-  return judgedTeamCopies(databaseName)
-    .filter((c) => !tursoUrl.startsWith(tursoSegmentUrlPrefix(c.source)))
+  return teamCopiesFor(databaseName)
+    .filter((c) => judgeable(c) && !tursoUrl.startsWith(tursoSegmentUrlPrefix(c.source)))
     .map((c) => {
       const title = c.appTitle ?? c.localAppId;
-      return c.aliases.length > 0 ? `${title} (${c.aliases.map((a) => `"${a}"`).join(", ")})` : title;
+      return c.aliases.length > 0 ? `${title} (${c.aliases.map((x) => `"${x}"`).join(", ")})` : title;
     });
 }
 
