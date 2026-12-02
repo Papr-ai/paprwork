@@ -64,7 +64,7 @@ const KINDS = new Set(["status", "action", "approval"]);
 /** Defensive parse: cards.json is app-repo content, so treat it as untrusted. */
 export function parseCardsManifest(raw: unknown): CardsManifest | null {
   if (!raw || typeof raw !== "object") return null;
-  const r = raw as { version?: unknown; summary?: unknown; whenToUse?: unknown; examples?: unknown; views?: unknown };
+  const r = raw as { version?: unknown; summary?: unknown; whenToUse?: unknown; examples?: unknown; views?: unknown; app?: unknown };
   const list = (x: unknown, n: number): string[] | undefined => {
     if (!Array.isArray(x)) return undefined;
     const out = x.filter((e): e is string => typeof e === "string" && !!e.trim()).map((e) => e.trim().slice(0, 120)).slice(0, n);
@@ -93,11 +93,13 @@ export function parseCardsManifest(raw: unknown): CardsManifest | null {
       ...(view.actionSpec && typeof view.actionSpec === "object" ? { actionSpec: view.actionSpec } : {}),
     };
   }
-  if (Object.keys(views).length === 0) return null;
+  const a = r.app as { file?: unknown; bytes?: unknown } | undefined;
+  const app = a && typeof a === "object" && a.file === "app.html" ? { file: "app.html", bytes: typeof a.bytes === "number" ? a.bytes : 0 } : undefined;
+  if (Object.keys(views).length === 0 && !app) return null;
   const summary = typeof r.summary === "string" && r.summary.trim() ? r.summary.trim().slice(0, 300) : undefined;
   const whenToUse = typeof r.whenToUse === "string" && r.whenToUse.trim() ? r.whenToUse.trim().slice(0, 280) : undefined;
   const examples = list(r.examples, 6);
-  return { version: 1, ...(summary ? { summary } : {}), ...(whenToUse ? { whenToUse } : {}), ...(examples ? { examples } : {}), views };
+  return { version: 1, ...(summary ? { summary } : {}), ...(whenToUse ? { whenToUse } : {}), ...(examples ? { examples } : {}), ...(app ? { app } : {}), views };
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {

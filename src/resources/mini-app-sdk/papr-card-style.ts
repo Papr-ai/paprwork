@@ -16,7 +16,7 @@ export function frameHtml(): string {
 <header class="pc-h"><span class="pt"><span class="pt-ic" id="pc-tile">P</span><span class="pt-seal" title="Built on Papr">${PAPR_SEAL}</span></span>
 <div class="pc-id"><b id="pc-title">Papr</b><em id="pc-sub">Papr app</em></div><span class="pc-by">Built on ${PAPR_SEAL}<b>Papr</b></span></header>
 <main class="pc-b" id="pc-body"><p class="pc-mu">Loading…</p></main>
-<footer class="pc-f" id="pc-f"><span class="pc-note" id="pc-note"></span><span class="pc-acts"><button class="pc-open" id="pc-open" hidden>Open in Papr</button>
+<footer class="pc-f" id="pc-f"><span class="pc-note" id="pc-note"></span><span class="pc-acts"><button class="pc-open" id="pc-exp" hidden>Expand</button><button class="pc-open" id="pc-open" hidden>Open in Papr</button>
 <span class="pc-act" id="pc-act"></span></span></footer></section>`;
 }
 
@@ -91,4 +91,7 @@ border:1px solid var(--pc-bd);border-radius:12px;padding:9px 12px;min-height:38p
 .pc-chip{all:unset;cursor:pointer;font-size:13px;padding:5px 11px;border-radius:999px;background:var(--pc-soft);border:1px solid var(--pc-bd);color:var(--pc-fg)}
 .pc-chip:hover{border-color:var(--pc-ac);color:var(--pc-ac)}
 .pc-nest{display:block;width:100%;border:0;background:transparent}
+.pc-full{padding:0}.pc-full>.pc{display:none}.pc-app{display:block;width:100%;height:100vh;border:0;background:transparent}
+.pc-full.pc-inline .pc-app{height:680px;border-radius:18px}
+.pc-back{all:unset;position:fixed;top:10px;right:12px;z-index:2;cursor:pointer;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;color:var(--pc-fg);background:var(--pc-glass);border:1px solid var(--pc-bd);backdrop-filter:blur(12px)}.pc-back[hidden]{display:none}
 `;
