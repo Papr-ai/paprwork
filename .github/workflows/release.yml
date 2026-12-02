@@ -162,6 +162,9 @@ jobs:
           PAPR_APP_REPO_WRITER_URL: ${{ secrets.PAPR_APP_REPO_WRITER_URL }}
           PAPR_MEMORY_SERVER_URL: ${{ secrets.PAPR_MEMORY_SERVER_URL }}
 
+      - name: Fetch bundled Git Bash (MinGit)
+        run: node scripts/fetch-win-git.mjs
+
       - name: Build Windows distributables
         run: npx electron-builder --win --publish never
         env:
@@ -183,6 +186,8 @@ jobs:
           node scripts/verify-packaged-mini-app-sdk.mjs release/win-unpacked
           node scripts/verify-packaged-job-sdk.mjs release/win-unpacked
           node scripts/verify-packaged-turso-sync.mjs release/win-unpacked/resources win32 x64
+          test -f release/win-unpacked/resources/git/usr/bin/sh.exe || { echo "::error::Bundled Git Bash missing"; exit 1; }
+          release/win-unpacked/resources/git/usr/bin/sh.exe -c 'ls / | head -3 && echo ok-git-bash'
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4

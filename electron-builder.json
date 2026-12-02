@@ -101,7 +101,16 @@
       "endpoint": "https://wus2.codesigning.azure.net/",
       "codeSigningAccountName": "paprsigning",
       "certificateProfileName": "papr-public"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "build/win-git",
+        "to": "git",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   },
   "linux": {
     "target": [

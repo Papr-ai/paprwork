@@ -1,5 +1,5 @@
 import { spawn } from "child_process";
-import { getShellCommand } from "./platform.js";
+import { getAgentShellCommand, getShellCommand } from "./platform.js";
 import { SPAWN_STDIO_IGNORE_IN } from "./spawnStdio.js";
 import { destroyChildProcessStreams } from "./destroyChildProcessStreams.js";
 import { notifySpawnResourceError } from "./spawnResourceErrorHandler.js";
@@ -9,6 +9,8 @@ export interface ShellExecOptions {
   timeout?: number;
   env?: NodeJS.ProcessEnv;
   maxBuffer?: number;
+  /** Run through the agent's shell (Git Bash on Windows when available) instead of cmd.exe. */
+  agentShell?: boolean;
   /** Called with the child pid right after spawn (the resource governor measures the process tree). */
   onSpawn?: (pid: number | undefined) => void;
 }
@@ -37,10 +39,19 @@ export function execShellCommand(
   } = options;
 
   return new Promise((resolve, reject) => {
-    const [shellPath, shellArgs] = getShellCommand(command);
+    const merged = env ? { ...process.env, ...env } : process.env;
+    let shellPath: string;
+    let shellArgs: string[];
+    let spawnEnv = merged;
+    if (options.agentShell) {
+      const sh = getAgentShellCommand(command);
+      [shellPath, shellArgs, spawnEnv] = [sh.shell, sh.args, sh.env(merged)];
+    } else {
+      [shellPath, shellArgs] = getShellCommand(command);
+    }
     const proc = spawn(shellPath, shellArgs, {
       cwd,
-      env: env ? { ...process.env, ...env } : process.env,
+      env: spawnEnv,
       stdio: SPAWN_STDIO_IGNORE_IN,
     });
     options.onSpawn?.(proc.pid);
