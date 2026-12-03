@@ -58,13 +58,14 @@ export function syncJobPermissionNotice(job: Pick<JobRecord, "id" | "name" | "st
     tryResolve(key);
     return;
   }
-  const what = keys.length ? `needs ${keys.join(", ")}` : "needs you to approve its schedule";
+  const what = keys.length ? `is waiting for ${keyListPhrase(keys)}` : "is waiting for you to approve its schedule";
   const owner = job.reportChatId
     ? { kind: "chat" as const, id: job.reportChatId, name: job.name }
     : { kind: "app" as const, id: `job:${job.id}`, name: job.name };
   tryNotify({
     key, kind: "job.permission", type: "condition", level: "priority",
-    title: `${job.name} ${what}`, body: "The job is paused until you answer.",
+    title: `${job.name} ${what}`,
+    body: keys.length ? `The job is paused until you add ${keys.length === 1 ? "it" : "them"}. Key names: ${keys.join(", ")}` : "The job is paused until you answer.",
     source: { type: "job", id: job.id, name: job.name }, owner,
     actions: [{ label: "Review", intent: "open" }],
   });
@@ -90,6 +91,15 @@ export function keyRequestTitle(name: string): string {
 export function keyRequestBody(name: string, description?: string): string {
   const why = description?.trim();
   return why ? `${why}\nKey name: ${name}` : `Add it so Pen can continue. Key name: ${name}`;
+}
+
+/** ["QDRANT_API_KEY"] -> "your Qdrant key"; two services -> "your Qdrant and Github keys"; more -> "3 keys". */
+export function keyListPhrase(names: string[]): string {
+  const services = [...new Set(names.map(keyServiceName))];
+  if (services.some((s) => names.includes(s))) return names.length === 1 ? `a key (${names[0]})` : `${names.length} keys`;
+  if (services.length === 1) return `your ${services[0]} key${names.length > 1 ? "s" : ""}`;
+  if (services.length === 2) return `your ${services[0]} and ${services[1]} keys`;
+  return `${names.length} keys`;
 }
 
 /** Pen asked for a key in a chat (request_key tool). */

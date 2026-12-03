@@ -17,3 +17,14 @@ describe("key request notice wording", () => {
     expect(keyRequestBody("X_TOKEN")).toContain("Key name: X_TOKEN");
   });
 });
+
+describe("job permission key wording", () => {
+  it("names services for one or two keys, counts for more", async () => {
+    const { keyListPhrase } = await import("./noticeSources.js");
+    expect(keyListPhrase(["QDRANT_API_KEY"])).toBe("your Qdrant key");
+    expect(keyListPhrase(["NEO4J_AURA_CLIENT_ID", "NEO4J_AURA_CLIENT_SECRET"])).toBe("your Neo4j Aura keys");
+    expect(keyListPhrase(["OPENAI_API_KEY", "GITHUB_TOKEN"])).toBe("your Openai and Github keys");
+    expect(keyListPhrase(["A_KEY", "B_KEY", "C_KEY"])).toBe("3 keys");
+    expect(keyListPhrase(["API_KEY"])).toBe("a key (API_KEY)");
+  });
+});
