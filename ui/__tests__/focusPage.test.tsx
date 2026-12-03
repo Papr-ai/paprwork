@@ -75,3 +75,26 @@ describe("Focus page (native)", () => {
     expect(container.querySelector(".hthree")).toBeTruthy();
   });
 });
+
+describe("Week in review", () => {
+  const story = { week: "2026-11-23", range: "Nov 23–29", writer: "facts", art: null, share: { headline: "3 things finished", line: "" }, moments: [
+    { kind: "cover", kicker: "Your week · Nov 23–29", title: "The week Tranche 1 moved.", ms: 50 },
+    { kind: "next", kicker: "This week", title: "Three moves for this week.", moves: [{ goal: "Tranche 1", move: "Send the term sheet" }] },
+  ] };
+  it("opens from Today, plays the story, lists past weeks and ends on a decision", async () => {
+    routes["/api/focus/weeks"] = { weeks: [{ week: "2026-11-23", range: "Nov 23–29", headline: "The week Tranche 1 moved.", hours: 7, seen: false, art: false }] };
+    routes["/api/focus/weeks?ensure=1"] = { weeks: [{ week: "2026-11-23", range: "Nov 23–29", headline: "x", hours: 7, seen: false, art: false }, { week: "2026-11-16", range: "Nov 16–22", headline: "y", hours: 5, seen: true, art: false }] };
+    routes["/api/focus/weeks/2026-11-23"] = story;
+    const { container } = render(<FocusPage />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    fireEvent.click(container.querySelector(".wks-banner")!);
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(screen.getByTestId("week-story")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "The week Tranche 1 moved." })).toBeTruthy();
+    expect([...container.querySelectorAll(".wks-weeks button")].map((b) => b.textContent)).toEqual(["Nov 23–29", "Nov 16–22"]);
+    expect(calls).toContain("POST /api/focus/weeks/2026-11-23/seen");
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(screen.getByText("Send the term sheet")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Keep these" })).toBeTruthy();
+  });
+});
