@@ -71,7 +71,45 @@ async function markSyncedPaths(
   }
 }
 
+/** Upper bound on follow-up flushes for one publish (6MB each). */
+const MAX_PUBLISH_ROUNDS = 12;
+
+/**
+ * Publish an app, sending every changed file. One flush carries at most
+ * MAX_OP_BATCH_CONTENT_BYTES; the rest used to wait for the next publish, and
+ * an app whose backend rebuilds every handler on each publish (TruPointe)
+ * never got the alphabetically-late handlers up at all. Keep flushing until
+ * nothing is held back, so one publish ships the whole app.
+ */
 export async function pushAppWriterOpsForPaprDir(
+  options: PushAppWriterOpsForPaprDirOptions,
+): Promise<PushAppViaWriterResult> {
+  let result = await pushAppWriterOpsOnce(options);
+  let rounds = 1;
+  while (result.deferred > 0 && rounds < MAX_PUBLISH_ROUNDS) {
+    options.onProgress?.(
+      "Uploading the rest of the app…",
+      `${result.deferred} more file(s) to send.`,
+    );
+    const next = await pushAppWriterOpsOnce({ ...options, skipPrepare: true });
+    rounds += 1;
+    result = {
+      ...next,
+      commitSha: next.commitSha ?? result.commitSha,
+      filesSent: result.filesSent + next.filesSent,
+      outboxReplayed: result.outboxReplayed + next.outboxReplayed,
+    };
+    if (next.filesSent === 0) break;
+  }
+  if (result.deferred > 0) {
+    console.warn(
+      `[pushAppWriterOps] ${options.appId}: ${result.deferred} file(s) still waiting after ${rounds} rounds`,
+    );
+  }
+  return result;
+}
+
+async function pushAppWriterOpsOnce(
   options: PushAppWriterOpsForPaprDirOptions,
 ): Promise<PushAppViaWriterResult> {
   const {
