@@ -98,3 +98,44 @@ describe("apps card", () => {
     expect(html).not.toMatch(/overflow-x:\s*auto/);
   });
 });
+
+describe("discover pictures load inside Claude (no Papr session in the card)", () => {
+  const caller = { sessionToken: "tok", userId: "u-sign", subject: "s" };
+  const media = (n: number) => `https://memory.papr.ai/v1/cloud/apps/media/n/s${n}/0`;
+
+  it("swaps gated media links for the signed storage URL, asked as the caller", async () => {
+    const { memoryMediaSigner, signDiscover } = await import("./discover.js");
+    const seen: string[] = [];
+    const fake = (async (url: string, init: RequestInit) => {
+      seen.push(`${url}|${(init.headers as Record<string, string>)["X-Session-Token"]}`);
+      if (url.includes("/s2/")) return new Response(null, { status: 404 });
+      return new Response(null, { status: 302, headers: { location: `https://storage.googleapis.com/b/${url.endsWith("poster=1") ? "p" : "v"}` } });
+    }) as typeof fetch;
+    const r = await signDiscover({ view: "discover", categories: [], apps: [
+      { ...app("a", 1), media: [{ kind: "video", role: "cover", url: media(1), poster: `${media(1)}?poster=1` }] },
+      { ...app("b", 1), media: [{ kind: "image", role: "cover", url: media(2) }] },
+      { ...app("c", 1), media: [{ kind: "image", role: "cover", url: "https://files.papr.ai/x.jpg" }] },
+    ] }, memoryMediaSigner(caller, fake));
+    expect(r.apps[0].media?.[0]).toMatchObject({ kind: "video", url: "https://storage.googleapis.com/b/v", poster: "https://storage.googleapis.com/b/p" });
+    expect(r.apps[1].media).toEqual([]); // not viewable → card shows the app tile, never a blank box
+    expect(r.apps[2].media?.[0].url).toBe("https://files.papr.ai/x.jpg"); // already public: untouched
+    expect(seen.every((s) => s.endsWith("|tok"))).toBe(true);
+  });
+
+  it("a video it can't load still shows its poster", async () => {
+    const { memoryMediaSigner, signDiscover } = await import("./discover.js");
+    const fake = (async (url: string) => url.endsWith("poster=1")
+      ? new Response(null, { status: 302, headers: { location: "https://storage.googleapis.com/b/p2" } })
+      : new Response(null, { status: 404 })) as typeof fetch;
+    const r = await signDiscover({ view: "discover", categories: [], apps: [{ ...app("v", 1), media: [{ kind: "video", role: "cover", url: media(9), poster: `${media(9)}?poster=1` }] }] },
+      memoryMediaSigner({ ...caller, userId: "u-poster" }, fake));
+    expect(r.apps[0].media?.[0]).toMatchObject({ kind: "image", url: "https://storage.googleapis.com/b/p2" });
+  });
+
+  it("the card keeps the app tile under every picture and lifts on hover", () => {
+    const html = renderAppsCardHtml();
+    expect(html).toContain('<span class="dc-ph">');
+    expect(html).toMatch(/\.dc-hit:hover \.dc-pic>img/);
+    expect(html).toMatch(/prefers-reduced-motion/);
+  });
+});
