@@ -65,8 +65,10 @@ export interface WeekStory {
   range: string;
   moments: Moment[];
   share: { headline: string; line: string };
-  /** Generated cover backdrop (served from /api/focus/weeks/:week/art). */
+  /** Cover picture (first card), kept for older clients. */
   art?: string | null;
+  /** One picture per moment (null = brand gradient), served from /api/focus/weeks/:week/art?i=N. */
+  arts?: (string | null)[];
   writer: string;
 }
 

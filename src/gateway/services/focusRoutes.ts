@@ -156,8 +156,8 @@ export function registerFocusRoutes(app: Express): void {
     void run(res, async () => {
       const m = await import("./weekReview/store.js");
       // First visit after a week ends makes its story; later visits just list.
-      if (req.query.ensure === "1") await m.ensureLastWeek().catch((e) => console.warn("[week-review] ensure:", (e as Error).message));
-      return { weeks: await m.listWeeks() };
+      const making = req.query.ensure === "1" ? await m.ensureLastWeek().catch((e) => { console.warn("[week-review] ensure:", (e as Error).message); return []; }) : [];
+      return { weeks: await m.listWeeks(), making, progress: m.progress() };
     });
   });
   app.get("/api/focus/weeks/:week", (req, res) => {
@@ -177,6 +177,10 @@ export function registerFocusRoutes(app: Express): void {
       return story;
     });
   });
+  app.get("/api/focus/weeks-progress", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => ({ progress: (await import("./weekReview/store.js")).progress() }));
+  });
   app.post("/api/focus/weeks/:week/seen", (req, res) => {
     if (!guard(req, res)) return;
     void run(res, async () => { await (await import("./weekReview/store.js")).markSeen(String(req.params.week)); return { ok: true }; });
@@ -184,7 +188,7 @@ export function registerFocusRoutes(app: Express): void {
   app.get("/api/focus/weeks/:week/art", (req, res) => {
     if (!guard(req, res)) return;
     void (async () => {
-      const file = await (await import("./weekReview/store.js")).artFile(String(req.params.week)).catch(() => null);
+      const file = await (await import("./weekReview/store.js")).artFile(String(req.params.week), Number(req.query.i ?? 0)).catch(() => null);
       if (!file) { res.status(404).end(); return; }
       res.setHeader("Cache-Control", "private, max-age=86400");
       res.sendFile(file);

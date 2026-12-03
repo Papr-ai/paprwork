@@ -151,3 +151,57 @@ describe("writer guardrails", () => {
     expect(buildStory(f, up.copy).moments.find((m) => m.kind === "wins")?.title).toBe("Tranche 1 had its best week yet.");
   });
 });
+
+describe("art: a picture per card", () => {
+  it("writes a distinct, safe scene for every card kind", async () => {
+    const { scenePrompt, parseArt, safeName } = await import("../../src/gateway/services/weekReview/art.js");
+    const f = buildFacts(raw);
+    const s = buildStory(f);
+    const prompts = s.moments.map((m) => scenePrompt(m, f));
+    expect(new Set(prompts).size).toBe(prompts.length);
+    for (const p of prompts) { expect(p).toMatch(/No text/); expect(p).not.toMatch(/Sequoia|Dale/); }
+    expect(parseArt("week-1.jpg")).toEqual(["week-1.jpg"]);
+    expect(parseArt('["a.jpg",null,""]')).toEqual(["a.jpg", null, null]);
+    expect(parseArt("[bad")).toEqual([]);
+    expect(safeName("../x.jpg")).toBe(false);
+    expect(safeName("week-2026-11-23-0-cover.jpg")).toBe(true);
+  });
+  it("paints only missing cards, 3 at a time, and survives failures", async () => {
+    const { paintScenes } = await import("../../src/gateway/services/weekReview/art.js");
+    const f = buildFacts(raw);
+    const moments = buildStory(f).moments;
+    let running = 0, peak = 0;
+    const ticks: number[] = [];
+    const make = async (_p: string, name: string) => {
+      running++; peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      if (name.includes("-quiet")) throw new Error("quota");
+      return `${name}.jpg`;
+    };
+    const keep = ["kept.jpg"];
+    const out = await paintScenes("2026-11-23", moments, f, keep, (d) => ticks.push(d), make);
+    expect(out[0]).toBe("kept.jpg");
+    expect(out.filter(Boolean).length).toBe(moments.length - 1);
+    expect(out[moments.findIndex((m) => m.kind === "quiet")]).toBeNull();
+    expect(peak).toBeLessThanOrEqual(3);
+    expect(ticks.at(-1)).toBe(moments.length - 1);
+  });
+});
+
+describe("writer sees finished work", () => {
+  it("passes the finished list so the wins title can name it", async () => {
+    const f = buildFacts(raw);
+    let prompt = "";
+    await writeCopy(f, async (i) => { prompt = i.prompt; return { text: "{}", provider: "x", model: "y" }; });
+    expect(prompt).toContain("finishedThisWeek");
+    expect(prompt).toContain("Unlinked chore");
+  });
+});
+
+describe("art: older weeks", () => {
+  it("parseArt reads a single cover file name as the first card", async () => {
+    const { parseArt } = await import("../../src/gateway/services/weekReview/art.js");
+    expect(parseArt("week-2026-11-23.jpg")[0]).toBe("week-2026-11-23.jpg");
+  });
+});

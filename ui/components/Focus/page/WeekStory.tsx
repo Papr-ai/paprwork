@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { focusApi, type WeekMoment, type WeekStory as Story, type WeekSummary } from "./focusApi";
 import { BackIcon } from "./icons";
+import { WeekMaking } from "./WeekMaking";
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const dur = (m: WeekMoment) => m.ms ?? 6000;
@@ -68,22 +69,37 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
   const [err, setErr] = useState<string | null>(null);
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [making, setMaking] = useState<string[]>([]);
+  const [load, setLoad] = useState(0);
   const timer = useRef(0);
 
   useEffect(() => {
     let live = true;
     setBusy(true);
-    focusApi.weeks(true).then((r) => { if (!live) return; setWeeks(r.weeks); setWeek((w) => w ?? r.weeks[0]?.week ?? null); })
-      .catch((e: Error) => live && setErr(e.message)).finally(() => live && setBusy(false));
+    focusApi.weeks(load === 0).then((r) => {
+      if (!live) return;
+      const inProgress = (r.progress ?? []).map((x) => x.week);
+      setMaking(inProgress);
+      setWeeks(r.weeks);
+      // Open the newest week; while it's still being made, show it developing.
+      setWeek((w) => w ?? inProgress[0] ?? r.weeks[0]?.week ?? null);
+    }).catch((e: Error) => live && setErr(e.message)).finally(() => live && setBusy(false));
     return () => { live = false; };
-  }, []);
+  }, [load]);
+  const ready = useCallback(() => { setMaking([]); setLoad((n) => n + 1); }, []);
+  const developing = !!week && making.includes(week);
   useEffect(() => {
-    if (!week) return;
+    if (!week || developing) return;
     let live = true;
     setStory(null); setI(0); setPaused(false);
     focusApi.week(week).then((s) => { if (live) { setStory(s); void focusApi.weekSeen(week).catch(() => undefined); } }).catch((e: Error) => live && setErr(e.message));
     return () => { live = false; };
-  }, [week]);
+  }, [week, developing, load]);
+  // Preload every card's picture so moving between cards never flashes.
+  useEffect(() => {
+    if (!story || !week) return;
+    (story.arts ?? []).forEach((a, k) => { if (a) { const im = new Image(); im.src = focusApi.weekArtUrl(week, k); } });
+  }, [story, week]);
 
   const n = story?.moments.length ?? 0;
   const go = useCallback((k: number) => { setI(Math.max(0, Math.min(n - 1, k))); setPaused(false); }, [n]);
@@ -110,7 +126,7 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
   };
 
   const m = story?.moments[i];
-  const art = story?.art && week ? focusApi.weekArtUrl(week) : null;
+  const art = week && story?.arts?.[i] ? focusApi.weekArtUrl(week, i) : null;
   return (
     <div className="wks-wrap" data-testid="week-story">
       <header className="wks-head">
@@ -118,17 +134,18 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
         <nav className="wks-weeks" aria-label="Past weeks">
           {(weeks ?? []).slice(0, 8).map((w) => (
             <button key={w.week} type="button" className={w.week === week ? "on" : ""} aria-pressed={w.week === week} onClick={() => setWeek(w.week)}>
-              {w.range}{w.seen ? null : <i aria-label="new" />}
+              {w.range}{w.seen || making.includes(w.week) ? null : <i aria-label="new" />}
             </button>
           ))}
         </nav>
       </header>
-      {!weeks || (!story && !err) ? <p className="fpage-loading">{busy ? "Pen is putting last week together…" : "Loading…"}</p>
+      {developing ? <WeekMaking week={week} onReady={ready} />
+        : !weeks || (!story && !err) ? <p className="fpage-loading">Loading…</p>
         : err && !story ? <p className="fpage-loading">{err}</p>
         : !weeks.length ? <p className="fpage-loading">Your first week in review arrives next Monday.</p>
         : m && story ? (
           <div className="wks-stage" style={art ? { ["--art" as string]: `url("${art}")` } : undefined}>
-            <div className={`wks is-${m.kind}${paused ? " paused" : ""}${art && m.kind === "cover" ? " has-art" : ""}`}>
+            <div className={`wks is-${m.kind}${paused ? " paused" : ""}${art ? " has-art" : ""}`}>
               <div className="wks-shade" />
               <div className="wks-bar">{story.moments.map((x, j) => <i key={j} className={j < i ? "done" : j === i ? "now" : ""} style={{ ["--d" as string]: `${dur(x)}ms` }}><b /></i>)}</div>
               <div className="wks-top">
