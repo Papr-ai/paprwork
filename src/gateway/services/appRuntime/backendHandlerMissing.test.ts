@@ -11,8 +11,9 @@ vi.mock("./memoryRuntimeClient.js", () => ({
 }));
 
 const { loadBackendHandlerContent } = await import("./backendArtifactCache.js");
-const auth = { namespaceId: "ns", slug: "app" } as never;
-const artifacts = () => ({ handlers: new Map<string, string>(), modules: new Map() }) as never;
+type Args = Parameters<typeof loadBackendHandlerContent>;
+const auth = { namespaceId: "ns", slug: "app" } as unknown as Args[0];
+const artifacts = () => ({ handlers: new Map<string, string>(), modules: new Map() }) as unknown as Args[2];
 
 describe("loadBackendHandlerContent", () => {
   beforeEach(() => {
@@ -36,17 +37,17 @@ describe("loadBackendHandlerContent", () => {
 
   it("keeps fetch failures as server errors, not 404", async () => {
     cached.mockRejectedValue(new Error("Runtime repo-file failed (503)"));
-    const err = await loadBackendHandlerContent(auth, "backend/x.py", artifacts()).catch((e) => e);
+    const err = (await loadBackendHandlerContent(auth, "backend/x.py", artifacts()).catch((e: unknown) => e)) as { status?: number };
     expect(err.status).toBeUndefined();
     cached.mockResolvedValue(null);
     origin.mockRejectedValue(new Error("Runtime repo-file failed (502)"));
-    const err2 = await loadBackendHandlerContent(auth, "backend/x.py", artifacts()).catch((e) => e);
+    const err2 = (await loadBackendHandlerContent(auth, "backend/x.py", artifacts()).catch((e: unknown) => e)) as { status?: number };
     expect(err2.status).toBeUndefined();
   });
 
   it("asks for strict reads so a failed reload refetch isn't a miss", async () => {
     cached.mockResolvedValue({ content: "ok", contentType: "text/plain" });
     await loadBackendHandlerContent(auth, "backend/x.py", artifacts(), { bypassFresh: true });
-    expect(cached.mock.calls[0]![2]).toEqual({ bypassFresh: true, strict: true });
+    expect(cached.mock.calls[0]?.[2]).toEqual({ bypassFresh: true, strict: true });
   });
 });

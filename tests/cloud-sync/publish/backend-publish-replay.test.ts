@@ -1,11 +1,11 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { useIsolatedPaprWorkspace } from "../../../../tests/setup/isolatedWorkspace.js";
-import { collectAppOpFiles } from "./collectAppOpFiles.js";
-import { applyAckedBlobOids, removeCachedPaths } from "./OidCache.js";
-import { computeBlobOidForContent } from "./computeParentHash.js";
-import { approveSyncDeletes } from "./SyncManifest.js";
+import { useIsolatedPaprWorkspace } from "../../setup/isolatedWorkspace.js";
+import { collectAppOpFiles } from "../../../src/gateway/services/syncV3/collectAppOpFiles.js";
+import { applyAckedBlobOids, removeCachedPaths } from "../../../src/gateway/services/syncV3/OidCache.js";
+import { computeBlobOidForContent } from "../../../src/gateway/services/syncV3/computeParentHash.js";
+import { approveSyncDeletes } from "../../../src/gateway/services/syncV3/SyncManifest.js";
 // Handler sizes from TruPointe ISR Academy's backend (Dec 2026): 22 actions, ~11MB.
 const sizes: Record<string, number> = {"ping": 334, "intro-save": 455722, "admin": 456756, "load": 458638, "progress": 493346, "certify": 935995, "roleplay": 938865, "export": 455850, "content": 495856, "nbo": 457836, "usage": 456588, "ask": 458452, "srp": 956087, "supq": 459034, "devplan": 457000, "rplay": 460820, "scorecard": 461188, "rev": 454720, "run": 455128, "today": 455260, "livefocus": 456236, "desk": 456710};
 
@@ -30,7 +30,8 @@ async function flush(paprHome: string, web: Map<string, string>, log: string[], 
   for (let round = 1; round <= 12; round += 1) {
     const r = await collectAppOpFiles(paprHome, APP);
     if (r.files.length === 0) break;
-    const acked = [], removed = [];
+    const acked: Array<{ path: string; blobOid: string }> = [];
+    const removed: string[] = [];
     for (const f of r.files) {
       if (f.content === null) { web.delete(f.path); removed.push(f.path); }
       else { web.set(f.path, f.content); acked.push({ path: f.path, blobOid: await computeBlobOidForContent(f.content) }); }
@@ -38,7 +39,7 @@ async function flush(paprHome: string, web: Map<string, string>, log: string[], 
     await applyAckedBlobOids(APP, acked);
     if (removed.length) await removeCachedPaths(APP, removed);
     const m = JSON.parse(web.get("backend/manifest.json") ?? '{"actions":{}}');
-    const missing = Object.values(m.actions).map((a: any) => `backend/${a.handler}`).filter((h) => !web.has(h));
+    const missing = Object.values(m.actions as Record<string, { handler: string }>).map((a) => `backend/${a.handler}`).filter((h) => !web.has(h));
     log.push(`${label} round ${round}: sent ${r.files.filter((f) => f.content !== null).length} + ${removed.length} deletes, ` +
       `manifest=${r.files.some((f) => f.path === "backend/manifest.json")}, revision=${r.files.some((f) => f.path === ".papr-cloud-revision")}, ` +
       `deferred=${r.deferred}, web manifest missing=${missing.length}, web revision=${web.get(".papr-cloud-revision")?.trim()}`);
