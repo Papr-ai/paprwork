@@ -30,6 +30,9 @@ export function isEsbuildInfrastructureError(errorText: string): boolean {
 /** Surface infra failures distinctly so agents don't treat them as TS syntax bugs. */
 export function formatEsbuildErrorMessage(raw: string): string {
   const trimmed = raw.trim();
+  // Dead builder process: buildWithRestart already wrote the user-facing advice
+  // (restart + antivirus). "npm install" advice below would be wrong here.
+  if (/the service (is no longer running|was stopped)/i.test(trimmed)) return trimmed;
   if (!isEsbuildInfrastructureError(trimmed)) {
     return trimmed;
   }
