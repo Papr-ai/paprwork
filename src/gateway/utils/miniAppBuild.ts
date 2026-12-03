@@ -1,5 +1,6 @@
 import path from "path";
 import { promises as fs } from "fs";
+import { buildWithRestart, ESBUILD_SERVICE_DEAD_MESSAGE, isEsbuildServiceDeadError } from "./esbuildService.js";
 
 export interface MiniAppBuildError {
   file: string;
@@ -20,7 +21,14 @@ export class MiniAppDistBuildError extends Error {
       .slice(0, 3)
       .map((e) => `${e.file}${e.line ? `:${e.line}` : ""} ${e.message}`)
       .join("; ");
-    super(`Build failed for app ${appId} — fix and publish again: ${first || "unknown esbuild error"}`);
+    // The builder process died (antivirus, sleep/wake) — not the app's code. Say so
+    // instead of "fix and publish again", which sends users hunting for a bug in app.ts.
+    const builderDied = errors.some((e) => isEsbuildServiceDeadError(e.message));
+    super(
+      builderDied
+        ? `Couldn't publish: ${ESBUILD_SERVICE_DEAD_MESSAGE}`
+        : `Build failed for app ${appId} — fix and publish again: ${first || "unknown esbuild error"}`,
+    );
     this.name = "MiniAppDistBuildError";
   }
 }
@@ -107,7 +115,7 @@ export async function buildMiniApp(appDir: string): Promise<MiniAppBuildResult> 
 
   try {
     const esbuild = await import("esbuild");
-    const result = await esbuild.build({
+    const result = await buildWithRestart(esbuild, {
       entryPoints: [entryPoint],
       bundle: true,
       // Path comments and the inline sourcemap are written relative to the working
