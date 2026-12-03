@@ -70,13 +70,35 @@ export function syncJobPermissionNotice(job: Pick<JobRecord, "id" | "name" | "st
   });
 }
 
+const KEY_SUFFIX_WORDS = new Set(["API", "KEY", "KEYS", "TOKEN", "SECRET", "CLIENT", "ID", "ACCESS", "MANAGEMENT", "PAT", "AUTH"]);
+
+/** "QDRANT_CLOUD_MANAGEMENT_KEY" -> "Qdrant Cloud". Falls back to the raw name when nothing is left. */
+export function keyServiceName(name: string): string {
+  const words = name.split("_").filter(Boolean);
+  while (words.length > 1 && KEY_SUFFIX_WORDS.has(words[words.length - 1].toUpperCase())) words.pop();
+  if (!words.length || KEY_SUFFIX_WORDS.has(words[0].toUpperCase())) return name;
+  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+}
+
+/** Says who is waiting and on what, in words: "Pen is waiting for your Qdrant Cloud key". */
+export function keyRequestTitle(name: string): string {
+  const service = keyServiceName(name);
+  return service === name ? `Pen is waiting for a key (${name})` : `Pen is waiting for your ${service} key`;
+}
+
+/** What it's for, then the exact key name so it can be matched in Settings. */
+export function keyRequestBody(name: string, description?: string): string {
+  const why = description?.trim();
+  return why ? `${why}\nKey name: ${name}` : `Add it so Pen can continue. Key name: ${name}`;
+}
+
 /** Pen asked for a key in a chat (request_key tool). */
 export async function noticeKeyRequested(chatId: string | null, name: string, description?: string): Promise<void> {
   if (!chatId) return;
   const title = await chatTitle(chatId);
   tryNotify({
     key: `key.request:${chatId}:${name}`, kind: "key.request", type: "condition", level: "priority",
-    title: `Pen needs ${name}`, ...(description ? { body: description } : {}),
+    title: keyRequestTitle(name), body: keyRequestBody(name, description),
     source: pen, owner: { kind: "chat", id: chatId, name: title }, resolveGroup: `key:${name}`,
     actions: [{ label: "Add key", intent: "open" }],
   });
