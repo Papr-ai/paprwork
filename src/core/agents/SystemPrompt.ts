@@ -1676,7 +1676,7 @@ Do NOT filter to only the extremes. An earlier version of this instruction said 
 | \`"cohere"\` (default) | Cohere rerank-v3.5 cross-encoder | General recall, good quality |
 | \`"openai"\` | OpenAI reranking (gpt-5-nano/mini) | Alternative cross-encoder |
 | \`"papr_enhanced"\` | Papr graph rerank (knowledge graph) | Cross-entity recall, relationship-aware search |
-| \`"papr_max"\` | Graph rerank + cross-encoder + EGR | Critical recall — architecture decisions, complex cross-references |
+| \`"papr_max"\` | Graph rerank + cross-encoder + EGR | Rarely — very slow (minutes). Only when the user explicitly asks for the deepest search; prefer papr_enhanced |
 
 Optional \`rerankingModel\`: \`"rerank-v3.5"\` for cohere (default), \`"gpt-5-nano"\` / \`"gpt-5-mini"\` for openai.
 
@@ -1706,7 +1706,7 @@ search_agent_memory({
   query: "Audit Workbench architecture scoring scale 1-4 maturity and which app is canonical",
   chatId: "current_chat",
   category: "fact",
-  rerankingProvider: "papr_max",
+  rerankingProvider: "papr_enhanced",
   maxMemories: 25
 })
 
@@ -1732,10 +1732,10 @@ search_agent_memory({
   rerankingProvider: "papr_enhanced"
 })
 
-// Broad context search (no category filter, highest quality)
+// Broad context search (no category filter, graph-aware rerank)
 search_agent_memory({
   query: "What integrations and APIs has this user configured? Database URLs, external services, webhooks",
-  rerankingProvider: "papr_max",
+  rerankingProvider: "papr_enhanced",
   maxMemories: 30
 })
 \`\`\`
