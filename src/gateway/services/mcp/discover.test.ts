@@ -139,3 +139,17 @@ describe("discover pictures load inside Claude (no Papr session in the card)", (
     expect(html).toMatch(/prefers-reduced-motion/);
   });
 });
+
+describe("discover pictures come from the memory server that listed them", () => {
+  it("rewrites the public media host to the connector's memory (dev lists prod-host links)", async () => {
+    const { onMemory, memoryMediaSigner } = await import("./discover.js");
+    expect(onMemory("https://memory.papr.ai/v1/cloud/apps/media/n/s/0?poster=1", "https://memory-dev.run.app/"))
+      .toBe("https://memory-dev.run.app/v1/cloud/apps/media/n/s/0?poster=1");
+    expect(onMemory("https://files.papr.ai/x.jpg", "https://memory-dev.run.app")).toBe("https://files.papr.ai/x.jpg");
+    let asked = "";
+    const fake = (async (url: string) => { asked = url; return new Response(null, { status: 302, headers: { location: "https://storage.googleapis.com/b/x" } }); }) as typeof fetch;
+    const out = await memoryMediaSigner({ sessionToken: "t", userId: "u-dev", subject: "s" }, fake, "https://memory-dev.run.app")("https://memory.papr.ai/v1/cloud/apps/media/n/dev-only/0");
+    expect(asked).toBe("https://memory-dev.run.app/v1/cloud/apps/media/n/dev-only/0");
+    expect(out).toBe("https://storage.googleapis.com/b/x");
+  });
+});
