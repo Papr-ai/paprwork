@@ -89,6 +89,8 @@ function fakeApi(app: Express): void {
 }
 
 beforeAll(async () => {
+  // These suites cover dedicated per-app tools; search-first (the default, 0) has its own suite below.
+  process.env.PAPR_MCP_DEDICATED_APP_TOOLS = "45";
   const app = express();
   app.use(express.json());
   server = app.listen(0, "127.0.0.1");
@@ -112,6 +114,12 @@ beforeAll(async () => {
       ];
     },
     loadCardsManifest: (c, ref) => fetchPublishedCardsManifest(port, c, ref),
+    async listCommunityApps() {
+      return [
+        { appId: "c1", namespaceId: "ns9", slug: "seo-audit", name: "SEO Audit", author: "Papr", description: "Technical SEO audit of a site",
+          cards: { version: 1, views: { report: { kind: "status", from: "audits", title: "Audit report" } } } as never, community: true },
+      ];
+    },
   };
   registerMcpRoutes(app, { port, verifier, config, catalog, handoff: fakeHandoff, listing: { reviewed: new Set(["ns1/reviewed-app"]) } });
   fakeApi(app);
@@ -557,5 +565,55 @@ describe("listed (directory) connector", () => {
   it("serves protected-resource metadata at the listed path", async () => {
     const res = await fetch(`${base}/.well-known/oauth-protected-resource/mcp/listed`);
     expect(res.status).toBe(200);
+  });
+});
+
+describe("search-first (default) and Community scope", () => {
+  beforeAll(() => {
+    delete process.env.PAPR_MCP_DEDICATED_APP_TOOLS;
+  });
+  afterAll(() => {
+    process.env.PAPR_MCP_DEDICATED_APP_TOOLS = "45";
+  });
+
+  it("registers no per-app tools: the tool list is the same size whatever apps the user has", async () => {
+    clearCatalogCache();
+    const client = await connect("/mcp");
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names.some((n) => n.startsWith("linkedin-outreach_"))).toBe(false);
+    expect(names).toEqual(expect.arrayContaining(["papr_find_tools", "papr_open_app", "papr_list_apps"]));
+    const listed = await client.callTool({ name: "papr_list_apps", arguments: {} });
+    const sc = listed.structuredContent as { scope: string; apps: Array<{ title: string; community?: boolean }> };
+    expect(sc.scope).toBe("mine");
+    expect(sc.apps.map((a) => a.title)).toContain("LinkedIn Outreach");
+    expect(sc.apps.some((a) => a.community)).toBe(false);
+    await client.close();
+  });
+
+  it("papr_open_app opens the view papr_find_tools named", async () => {
+    const client = await connect("/mcp");
+    const out = await client.callTool({ name: "papr_open_app", arguments: { namespaceId: "ns1", slug: "linkedin-outreach", view: "draft" } });
+    const sc = out.structuredContent as { card?: { view: string } };
+    expect(sc.card?.view).toBe("draft");
+    await client.close();
+  });
+
+  it("scope community lists Community apps, marked, and all puts the user's apps first", async () => {
+    const client = await connect("/mcp");
+    const c = await client.callTool({ name: "papr_list_apps", arguments: { scope: "community" } });
+    const csc = c.structuredContent as { apps: Array<{ title: string; community?: boolean; publisher?: string }> };
+    expect(csc.apps).toEqual([expect.objectContaining({ title: "SEO Audit", community: true, publisher: "Papr" })]);
+    expect((c.content as Array<{ text: string }>)[0].text).toContain("(Papr Community)");
+    const all = await client.callTool({ name: "papr_list_apps", arguments: { scope: "all" } });
+    const titles = (all.structuredContent as { apps: Array<{ title: string }> }).apps.map((a) => a.title);
+    expect(titles.indexOf("LinkedIn Outreach")).toBeLessThan(titles.indexOf("SEO Audit"));
+    await client.close();
+  });
+
+  it("the directory connector only lists reviewed Community apps", async () => {
+    const client = await connect("/mcp/listed");
+    const c = await client.callTool({ name: "papr_list_apps", arguments: { scope: "community" } });
+    expect((c.structuredContent as { apps: unknown[] }).apps).toHaveLength(0);
+    await client.close();
   });
 });

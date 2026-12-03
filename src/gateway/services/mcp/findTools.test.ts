@@ -24,6 +24,8 @@ describe("papr_find_tools", () => {
     const hit = { namespaceId: "n", slug: "d", app: "d", title: "t", score: 1 };
     expect(nextStep({ ...hit, kind: "job", name: "job-1" }, [])).toEqual({ tool: "papr_run_job", args: { namespaceId: "n", slug: "d", jobId: "job-1" } });
     expect(nextStep({ ...hit, kind: "action", name: "x" }, [])).toEqual({ tool: "papr_open_app", args: { namespaceId: "n", slug: "d" } });
+    // Search-first: a card hit opens through papr_open_app on that view.
+    expect(nextStep({ ...hit, kind: "card", name: "inbox" }, [])).toEqual({ tool: "papr_open_app", args: { namespaceId: "n", slug: "d", view: "inbox" } });
   });
 
   it("reads memory's stored capabilities; null cards means published without cards", () => {
