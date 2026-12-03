@@ -17,7 +17,7 @@ export interface NoticeSourceDef { id: string; name: string; desc: string; types
 /** Papr Work's own sources, in the order Settings shows them. Apps are added per app (appSourceId). */
 export const PAPR_SOURCES: NoticeSourceDef[] = [
   { id: "chats", name: "Chats", desc: "Pen and any other agent you chat with", types: [
-    { id: "key.request", label: "Pen needs a key", chip: "Key requests", cat: "needs" },
+    { id: "key.request", label: "Pen is waiting for a key", chip: "Key requests", cat: "needs" },
     { id: "job.permission", label: "Something you set up in a chat is waiting on you", chip: "Jobs waiting", cat: "needs" },
     { id: "chat.done", label: "Finished replies", chip: "Finished replies", cat: "done" },
   ] },

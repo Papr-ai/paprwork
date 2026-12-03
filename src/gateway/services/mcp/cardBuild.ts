@@ -16,6 +16,7 @@ import { fileURLToPath } from "url";
 import type { AppBackendActionSpec, AppBackendManifest } from "../../../core/types/appBackend.js";
 import { parseAppBackendManifest } from "../appRuntime/appBackendManifest.js";
 import { checkViewsAgainstBackend, parseClaudeAppConfig, type ClaudeAppConfig, type ClaudeCardView } from "./cardContract.js";
+import { buildWithRestart } from "../../utils/esbuildService.js";
 
 export const CARD_SOFT_LIMIT_BYTES = 150_000;
 export const CARD_HARD_LIMIT_BYTES = 1_000_000;
@@ -145,7 +146,7 @@ async function bundleView(appDir: string, sdkDir: string, name: string, view: Cl
   const entry = view.entry
     ? { entryPoints: [path.join(appDir, view.entry)] }
     : { stdin: { contents: defaultViewEntry(view, manifest), resolveDir: appDir, sourcefile: `${name}.card.ts`, loader: "ts" as const } };
-  const out = await esbuild.build({
+  const out = await buildWithRestart(esbuild, {
     ...entry,
     bundle: true,
     write: false,
@@ -196,7 +197,7 @@ export async function buildFullAppHtml(appDir: string, sdkDir: string): Promise<
       });
     },
   };
-  const out = await esbuild.build({
+  const out = await buildWithRestart(esbuild, {
     stdin: {
       contents: `import "/__papr__/papr-app-frame.ts";\nimport "./${entry}";\n`,
       resolveDir: appDir,
