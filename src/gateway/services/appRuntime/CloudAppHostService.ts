@@ -2320,8 +2320,13 @@ export class CloudAppHostService {
       res.json(result);
     } catch (err) {
       const message = (err as Error).message;
-      if ((err as { status?: number }).status === 403) {
-        res.status(403).json({ error: message });
+      const status = (err as { status?: number }).status;
+      const ref = `${String((req.body as { appId?: unknown })?.appId ?? "?")}/${String(req.params.action ?? "")}`;
+      // App setup problems (unknown action, missing keys, ACL) are the
+      // publisher's to fix: return 4xx so they don't count as platform 5xx.
+      if (status === 403 || status === 404 || status === 424) {
+        console.warn(`[CloudAppHost] backend action ${ref} -> ${status}: ${message}`);
+        res.status(status).json({ error: message });
         return;
       }
       if (message.includes("(404)")) {
@@ -2336,6 +2341,7 @@ export class CloudAppHostService {
         res.status(408).json({ error: message });
         return;
       }
+      console.error(`[CloudAppHost] backend action ${ref} failed: ${message}`);
       res.status(500).json({ error: message });
     }
   }
