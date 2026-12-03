@@ -39,6 +39,8 @@ import { inputSchemaToZodShape, MAX_APP_TOOLS, planAppTools, toolResultFor, appT
 import { asClaudeApp, loadClaudeCatalog, loadClaudeCatalogWithin, memoryAccessibleApps, parseCardsManifest, type CatalogDeps, type ClaudeApp, withSvgNs } from "./catalog.js";
 import { loadMcpEndpointConfig, MCP_PATH, protectedResourceMetadataUrl, type McpEndpointConfig } from "./config.js";
 import { renderSpikeCardHtml } from "./spikeCard.js";
+import { renderAppsCardHtml } from "./appsCard.js";
+import { discoverText, memoryCommunityApps, rankDiscover, type CommunityAppsFn } from "./discover.js";
 import { appVersion, bumpAppVersion } from "./appVersion.js";
 import { HandoffError, memoryHandoff, type CreateHandoff } from "./handoff.js";
 import { memorySessionExchange, type McpSessionExchange } from "./session.js";
@@ -72,6 +74,9 @@ export function appConnectorUrl(cfg: McpEndpointConfig, namespaceId: string, slu
  * Claude caches a ui:// resource by URI (across chats and reconnects), so every URI carries
  * a version: the generic card's content hash, and each app card's publish version.
  */
+/** The "Your apps" card (papr_list_apps, papr_discover_apps). Content-hashed like the open-app card. */
+export const APPS_CARD_URI = `ui://papr/card/apps.${createHash("sha256").update(renderAppsCardHtml()).digest("hex").slice(0, 10)}.html`;
+
 export const SPIKE_CARD_URI = `ui://papr/card/open-app.${createHash("sha256").update(renderSpikeCardHtml()).digest("hex").slice(0, 10)}.html`;
 
 /**
@@ -80,6 +85,16 @@ export const SPIKE_CARD_URI = `ui://papr/card/open-app.${createHash("sha256").up
  * Images/media only — cards still make no direct network calls (connect-src stays empty).
  */
 export const CARD_CSP = { resourceDomains: ["https://files.papr.ai", "https://storage.googleapis.com"] };
+
+/**
+ * The apps card also shows Community listing pictures. Memory serves those from a stable
+ * /v1/cloud/apps/media/... link that redirects to a signed storage URL, so its origin is allowed too.
+ */
+export function appsCardCsp(memoryBaseUrl: string = getMemoryServerBaseUrl()): { resourceDomains: string[] } {
+  let origin = "";
+  try { origin = new URL(memoryBaseUrl).origin; } catch { /* keep the default list */ }
+  return { resourceDomains: [...new Set([...CARD_CSP.resourceDomains, "https://memory.papr.ai", ...(origin.startsWith("https://") ? [origin] : [])])] };
+}
 
 /** Published card for one app view (built at publish into dist/cards/{view}.html). */
 export function appCardUri(namespaceId: string, slug: string, view: string, rev?: string): string {
@@ -111,7 +126,7 @@ export function parseAppRef(
 export const MCP_INSTRUCTIONS =
   "Papr runs the user's ongoing work as apps (outreach, research, ops). Each app's tools open a live card in the chat. " +
   "Use papr_find_tools to find which app can do a task, then call the tool it names (usually papr_open_app with that view). " +
-  "Use papr_list_apps to see which apps the user has. Both take scope \"community\" for public Papr Community apps the user can use too. " +
+  "Use papr_list_apps to see which apps the user has (scope \"community\" for public Papr Community apps), and papr_discover_apps when they want new apps to try. " +
   "When the user names one item loosely (a video, a lead), call papr_search first and pass its args to the card tool. " +
   "To make or change an app or job, use papr_build (Pen builds it in Papr Cloud) and check it with papr_build_status. " +
   "Confirm with the user before papr_build, papr_db_write, papr_run_job or anything that spends money.";
@@ -141,6 +156,8 @@ export interface BuildDeps {
   build?: BuildApi;
   /** Scout company tools (memory /v1/commons as the caller). */
   companies?: CommonsCall;
+  /** Community catalog (ranked, with listing media) for papr_discover_apps and papr_list_apps scope community. */
+  discover?: CommunityAppsFn;
   /** Public Community apps for papr_list_apps scope community/all (memory decides which). */
   community?: () => Promise<ClaudeApp[]>;
   /** How many dedicated {slug}_{view} tools to register. 0 = search-first (papr_find_tools → papr_open_app). */
@@ -196,6 +213,10 @@ export function buildMcpServer(
 
   if (deps.track) instrumentTools(server, deps.track);
 
+  registerAppResource(server, "Your Papr apps", APPS_CARD_URI, { description: "Your Papr apps and Community picks" }, async () => ({
+    contents: [{ uri: APPS_CARD_URI, mimeType: RESOURCE_MIME_TYPE, text: renderAppsCardHtml(), _meta: { ui: { csp: appsCardCsp() } } }],
+  }));
+
   registerAppResource(server, "Papr app card", SPIKE_CARD_URI, { description: "Papr app card (spike)" }, async () => ({
     // Same CSP as app cards: papr_open_app hosts the app's own card inside this one.
     contents: [{ uri: SPIKE_CARD_URI, mimeType: RESOURCE_MIME_TYPE, text: renderSpikeCardHtml(), _meta: { ui: { csp: CARD_CSP } } }],
@@ -233,20 +254,36 @@ export function buildMcpServer(
     );
   }
 
-  server.registerTool(
+  /** The Discover card's data: Community apps the user doesn't have yet, ranked, with listing pictures. */
+  async function discoverResult(category?: string) {
+    try {
+      const all = await deps.discover!();
+      const shown = mode === "listed" ? all.filter((a) => allowed(a)) : all;
+      const out = rankDiscover(shown, [...apps, ...(deps.personalOnly ?? [])], { category });
+      return { content: [{ type: "text" as const, text: discoverText(out) }], structuredContent: { ...out } };
+    } catch (e) {
+      return { isError: true, content: [{ type: "text" as const, text: `Papr Community is unavailable right now (${(e as Error).message}).` }] };
+    }
+  }
+
+  registerAppTool(
+    server,
     "papr_list_apps",
     {
       title: "List Papr apps",
       description:
-        "List the user's Papr apps: what each does, its card tools, backend actions and jobs. " +
-        "scope \"community\" lists public Papr Community apps the user can open and use too; \"all\" lists both.",
+        "Show the user's Papr apps as a card (theirs and their team's, newest first): what each does, its card tools, backend actions and jobs. " +
+        "scope \"community\" shows public Papr Community apps they can try (the Discover card); \"all\" lists both.",
       inputSchema: z.object({
         scope: z.enum(["mine", "community", "all"]).optional().describe("mine (default), community, or all"),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: APPS_CARD_URI } },
     },
     async (args) => {
       const scope = args.scope ?? "mine";
+      // Community on its own is the Discover card: same picks, pictures and Preview/Get as papr_discover_apps.
+      if (scope === "community" && deps.discover) return discoverResult();
       let community: ClaudeApp[] = [];
       if (scope !== "mine") {
         try {
@@ -255,10 +292,16 @@ export function buildMcpServer(
           console.warn("[mcp] community apps unavailable:", (err as Error).message.slice(0, 160));
         }
       }
-      const listedApps = scope === "community" ? community : scope === "all" ? [...apps, ...community] : apps;
+      const newestFirst = [...apps].sort((x, y) => (Date.parse(y.updatedAt ?? "") || 0) - (Date.parse(x.updatedAt ?? "") || 0));
+      const listedApps = scope === "community" ? community : scope === "all" ? [...newestFirst, ...community] : newestFirst;
       const rows = listedApps.map((app) => ({
         title: appTitle(app),
         summary: app.cards.summary ?? app.description ?? null,
+        owner: (app.publisherUserId && app.publisherUserId === caller.userId ? "me" : "team") as "me" | "team",
+        ...(app.author && app.publisherUserId !== caller.userId ? { by: app.author } : {}),
+        ...(app.icon ? { icon: withSvgNs(app.icon) } : {}),
+        ...(app.updatedAt ? { updatedAt: app.updatedAt } : {}),
+        hasCard: Object.keys(app.cards.views).length > 0,
         url: `${cfg.appsBaseUrl}/${app.namespaceId}/${app.slug}`,
         connectorUrl: appConnectorUrl(cfg, app.namespaceId, app.slug),
         tools: tools.filter((t) => t.app === app).map((t) => t.name),
@@ -410,6 +453,23 @@ export function buildMcpServer(
     },
   );
 
+  if (deps.discover) {
+    registerAppTool(
+      server,
+      "papr_discover_apps",
+      {
+        title: "Discover Papr apps",
+        description:
+          "Show popular Papr Community apps the user doesn't have yet, as a card they can browse by category. " +
+          "Use when they ask what's new, what others use, or for app ideas without naming one. Optional category narrows it.",
+        inputSchema: z.object({ category: z.string().max(40).optional().describe("A Community category, e.g. Sales") }),
+        annotations: { readOnlyHint: true, openWorldHint: false },
+        _meta: { ui: { resourceUri: APPS_CARD_URI } },
+      },
+      async (args) => discoverResult(args.category),
+    );
+  }
+
   registerFindToolsTool(server, { find: deps.findTools, apps, tools, appTitle, allowed });
 
   if (deps.search) {
@@ -540,6 +600,7 @@ async function handleMcpPost(
   scope?: AppScope,
   listing: { mode: ConnectorMode; policy: ListingPolicy } = { mode: "personal", policy: { reviewed: new Set() } },
   companiesFor?: (caller: McpCaller) => CommonsCall,
+  communityFor?: (caller: McpCaller) => CommunityAppsFn,
 ): Promise<void> {
   const caller = callerOf(req.auth);
   let apps: ClaudeApp[] = [];
@@ -560,7 +621,7 @@ async function handleMcpPost(
   // memory searches every app the user can open; the listed and per-app connectors show fewer, so they rank locally.
   // Hits the listed connector can't open are dropped in papr_find_tools (allowed()).
   const findToolsFor = !scope ? findFor : undefined;
-  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}), ...(companiesFor ? { companies: companiesFor(caller) } : {}), ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}) };
+  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}), ...(companiesFor ? { companies: companiesFor(caller) } : {}), ...(communityFor && !scope ? { discover: communityFor(caller) } : {}), ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}) };
   if (catalog.listCommunityApps && !scope) {
     const list = catalog.listCommunityApps.bind(catalog);
     deps.community = async () => (await list(caller)).map(asClaudeApp);
@@ -603,6 +664,8 @@ export function registerMcpRoutes(
     build?: ((caller: McpCaller) => BuildApi) | null;
     /** null disables the company tools (papr_find_companies, papr_enrich_companies). */
     companies?: ((caller: McpCaller) => CommonsCall) | null;
+    /** null disables papr_discover_apps. Default: memory's Community catalog. */
+    community?: ((caller: McpCaller) => CommunityAppsFn) | null;
     /** null: papr_find_tools ranks the loaded catalog by words instead of asking memory. */
     findTools?: ((caller: McpCaller) => FindToolsFn) | null;
     /** null disables the workspace tools. Default: memory, when the session exchange is on. */
@@ -623,6 +686,7 @@ export function registerMcpRoutes(
   const accountFor = opts.account === null ? undefined : (opts.account ?? ((caller: McpCaller) => memoryAccountApi(memoryBaseUrl, caller)));
   const buildFor = opts.build === null ? undefined : (opts.build ?? ((caller: McpCaller) => memoryBuildApi(memoryBaseUrl, caller)));
   const companiesFor = opts.companies === null ? undefined : (opts.companies ?? ((caller: McpCaller) => memoryCommons(memoryBaseUrl, caller)));
+  const communityFor = opts.community === null ? undefined : (opts.community ?? ((caller: McpCaller) => memoryCommunityApps(memoryBaseUrl, caller)));
   const findFor = opts.findTools === null ? undefined : (opts.findTools ?? ((caller: McpCaller) => memoryFindTools(memoryBaseUrl, caller)));
   // Needs memory's exchange: the choice is per connection (token), and switching re-mints its session.
   const workspaceFor =
@@ -641,10 +705,10 @@ export function registerMcpRoutes(
     resourceMetadataUrl: protectedResourceMetadataUrl(cfg),
   });
   app.post(MCP_PATH, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, undefined, companiesFor).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, undefined, companiesFor, communityFor).catch(next);
   });
   app.post(`${MCP_PATH}${LISTED_SUFFIX}`, bearer, (req, res, next: NextFunction) => {
-    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, { mode: "listed", policy }, companiesFor).catch(next);
+    handleMcpPost(cfg, catalog, handoff, searchFor, accountFor, buildFor, findFor, workspaceFor, req, res, undefined, { mode: "listed", policy }, companiesFor, communityFor).catch(next);
   });
   app.post(`${MCP_PATH}/a/:namespaceId/:slug`, bearer, (req, res, next: NextFunction) => {
     const { namespaceId, slug } = req.params as Record<string, string>;
