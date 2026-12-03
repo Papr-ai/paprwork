@@ -150,7 +150,8 @@ export const useCustomKeysStore = create<CustomKeysStoreState>((set, get) => ({
 
   getKeyValue: async (keyId) => {
     try {
-      return await window.electronAPI.customKeys.getValue(keyId);
+      // Preload exposes `get` (custom-keys:get); there is no `getValue`.
+      return await window.electronAPI.customKeys.get(keyId);
     } catch {
       return null;
     }
