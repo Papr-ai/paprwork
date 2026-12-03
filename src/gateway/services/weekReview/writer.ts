@@ -24,7 +24,7 @@ What each card shows (write words for that card only):
 - time: hours with Pen and the shape of the week (busiest day, quiet days).
 - goals.<goalId>: one priority goal that got time: what moved on it.
 - quiet: the priority goal(s) with no time. Honest, kind, one small way back.
-- peak: the finished-work card. It lists what was finished, so the title must be about that work (what it adds up to), not about time or days.
+- peak: the finished-work card. The card already lists finishedThisWeek, so the title says what that work adds up to (name the theme, e.g. "Security and pricing got cleaned up"), not about time or days. Never say the task names are missing.
 - next: one move per priority goal for this week. Prefer that goal's nextOpenTasks, rewritten short.
 Return JSON only, no prose, matching:
 {"cover":{"title":"","sub":""},"time":{"title":"","sub":""},"goals":{"<goalId>":{"title":"","sub":""}},
@@ -108,6 +108,7 @@ export async function writeCopy(f: WeekFacts, call: CallFn = defaultCall): Promi
     topChats: f.topChats.map((c) => ({ title: c.title, hours: c.hours })),
     goals: f.goals.map((g) => ({ goalId: g.goalId, title: g.title, priority: g.inThree, hours: g.hours, finished: g.tasksDone, closed: g.closed, chats: g.chats })),
     nextOpenTasks: f.nextTasks,
+    finishedThisWeek: f.finished,
   };
   try {
     const res = await call({ system: SYSTEM, prompt: `Facts about last week:\n${JSON.stringify(facts, null, 1)}`, maxTokens: 1200 });

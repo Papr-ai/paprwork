@@ -98,3 +98,12 @@ describe("Week in review", () => {
     expect(screen.getByRole("button", { name: "Keep these" })).toBeTruthy();
   });
 });
+
+describe("Week in review: generating", () => {
+  it("shows the week developing with the real stage, then plays it", async () => {
+    const { stageLine, share } = await import("../components/Focus/page/WeekMaking");
+    expect(stageLine({ week: "w", range: "r", stage: "reading", painted: 0, total: 0 })).toBe("Reading your week");
+    expect(stageLine({ week: "w", range: "r", stage: "painting", painted: 2, total: 6 })).toBe("Painting scene 3 of 6");
+    expect(share({ week: "w", range: "r", stage: "painting", painted: 6, total: 6 })).toBe(1);
+  });
+});

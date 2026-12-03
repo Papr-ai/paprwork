@@ -96,7 +96,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
 
   return (
     <div className="fpage-shell" data-testid="focus-page">
-      <main className={`fpage home${turn ? ` ${turn}` : ""}`}>
+      <main className={`fpage home${turn ? ` ${turn}` : ""}${sub?.view === "week" ? " is-wide" : ""}`}>
         <div className={`htop${sub ? " is-sub" : ""}`}>
           <div className={`hday${tab === "today" ? "" : " is-hidden"}`} aria-label="Brief day">
             <button className={`hday-btn${canPrev ? "" : " disabled"}`} aria-label="Previous day" title={canPrev ? peek(b.idx + 1) : ""} onClick={() => void step("prev")}><DayPrevIcon /></button>
