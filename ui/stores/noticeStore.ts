@@ -46,20 +46,27 @@ export function billingNeedsYou(s: NoticeState): boolean {
  *  a chat goes blue only when Pen or a job there waits on your approval / key. */
 export const isChatDotNotice = (n: Notice) => n.owner.kind === "chat" && !n.kind.startsWith("mention");
 
-/** Strongest open mark per chat id, as a stable "id:mark|id:mark" key for selectors. */
-export function chatMarksKey(s: NoticeState): string {
-  const byChat = new Map<string, NoticeMark[]>();
+/** A notice on an app (a proposal to review, a merge, an app's own item) is a dot on that app.
+ *  Job notices ride on "job:<id>" owners and live in the Jobs view, not on an app. */
+export const isAppDotNotice = (n: Notice) => n.owner.kind === "app" && !n.owner.id.startsWith("job:") && n.mark !== "none";
+
+/** Strongest open mark per owner id, as a stable "id:mark|id:mark" key for selectors. */
+function marksKey(s: NoticeState, keep: (n: Notice) => boolean): string {
+  const byOwner = new Map<string, NoticeMark[]>();
   for (const n of s.notices) {
-    if (!isChatDotNotice(n)) continue;
-    const list = byChat.get(n.owner.id) ?? [];
+    if (!keep(n)) continue;
+    const list = byOwner.get(n.owner.id) ?? [];
     list.push(n.mark);
-    byChat.set(n.owner.id, list);
+    byOwner.set(n.owner.id, list);
   }
-  return [...byChat.entries()]
+  return [...byOwner.entries()]
     .map(([id, marks]) => `${id}:${strongestMark(marks)}`)
     .sort()
     .join("|");
 }
+
+export const chatMarksKey = (s: NoticeState): string => marksKey(s, isChatDotNotice);
+export const appMarksKey = (s: NoticeState): string => marksKey(s, isAppDotNotice);
 
 export function parseMarksKey(key: string): Map<string, NoticeMark> {
   const out = new Map<string, NoticeMark>();
@@ -83,10 +90,22 @@ export function visibleChatIds(): string[] {
   return [active, ...kids].filter((t) => t.type === "chat" && t.entityId).map((t) => t.entityId);
 }
 
+/** Apps on screen right now (active tab or either half of a split). Looking at an app clears its news. */
+export function visibleAppIds(): string[] {
+  const { tabs, activeTabId } = useTabStore.getState();
+  const active = tabs.find((t) => t.id === activeTabId);
+  if (!active) return [];
+  const kids = (active.childTabIds ?? []).map((id) => tabs.find((t) => t.id === id)).filter((t) => !!t);
+  return [active, ...kids].filter((t) => t.type === "app" && t.entityId).map((t) => t.entityId);
+}
+
 let lastViewing = "";
 
 function reportViewing(): void {
-  const owners = visibleChatIds().map((id) => ({ kind: "chat", id }));
+  const owners = [
+    ...visibleChatIds().map((id) => ({ kind: "chat", id })),
+    ...visibleAppIds().map((id) => ({ kind: "app", id })),
+  ];
   const foreground = document.hasFocus() && document.visibilityState === "visible";
   const sig = JSON.stringify({ owners, foreground });
   if (sig === lastViewing || !gateway.isConnected()) return;

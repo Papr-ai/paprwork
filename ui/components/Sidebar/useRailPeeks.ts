@@ -7,7 +7,7 @@ import { useChat } from "../../hooks/useChat";
 import { useArtifacts } from "../../hooks/useArtifacts";
 import { useTabs } from "../../hooks/useTabs";
 import { isUserFacingChatId } from "../../utils/chatVisibility";
-import { useChatActivity, type ChatActivity } from "../Chat/chatActivity";
+import { useAppActivity, useChatActivity, type ChatActivity } from "../Chat/chatActivity";
 import type { Artifact } from "../../stores/artifactsStore";
 import type { SidebarFavorite } from "./useSidebarFavorites";
 import { relativeTime, type PeekGroup, type PeekRow } from "./RailPeek";
@@ -27,6 +27,7 @@ interface Args {
 export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) {
   const { chats, loadMessages, loadChats } = useChat();
   const activityOf = useChatActivity();
+  const appActivityOf = useAppActivity();
   const { artifacts, loadArtifacts } = useArtifacts();
   const { createTab, switchToTab } = useTabs();
 
@@ -39,11 +40,11 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
       favorites.filter(match).map((f) => ({
         id: `fav-${f.id}`,
         title: f.title,
-        activity: activityOf(f.id.replace(/^chat-/, "")),
+        activity: f.type === "app" ? appActivityOf(f.id) : activityOf(f.id.replace(/^chat-/, "")),
         onOpen: () => openFavorite(f),
         onRemove: () => removeFavorite(f.id),
       })),
-    [favorites, activityOf, openFavorite, removeFavorite],
+    [favorites, activityOf, appActivityOf, openFavorite, removeFavorite],
   );
 
   const openArtifact = useCallback(
@@ -82,17 +83,23 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
 
   const artifactGroups = useCallback(
     (type: "app" | "document"): PeekGroup[] => {
+      const appLit = (a: Artifact) => {
+        const x = a.type === "app" ? appActivityOf(a.id) : undefined;
+        return x === "needs" ? 2 : x === "done" ? 1 : 0;
+      };
       const recent = artifacts
         .filter(
           (a): a is Artifact & { type: "app" | "document" } =>
             a.type === type && !a.favorite && a.status !== "archived" && !a.archived,
         )
-        .sort((a, b) => time(b.lastOpenedAt ?? b.updatedAt) - time(a.lastOpenedAt ?? a.updatedAt))
+        // An app with a dot (a proposal to review) always makes the list, like chats.
+        .sort((a, b) => appLit(b) - appLit(a) || time(b.lastOpenedAt ?? b.updatedAt) - time(a.lastOpenedAt ?? a.updatedAt))
         .slice(0, RECENT_ARTIFACTS)
         .map<PeekRow>((a) => ({
           id: a.id,
           title: a.title,
           sub: relativeTime(a.lastOpenedAt ?? a.updatedAt),
+          activity: a.type === "app" ? appActivityOf(a.id) : undefined,
           onOpen: () => openArtifact(a),
         }));
       return [
@@ -100,7 +107,7 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
         { title: "Recent", rows: recent },
       ];
     },
-    [artifacts, pinnedRows, openArtifact],
+    [artifacts, pinnedRows, openArtifact, appActivityOf],
   );
 
   const appGroups = useMemo(() => artifactGroups("app"), [artifactGroups]);
@@ -118,6 +125,19 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
     return best === "done" ? "done" : undefined;
   }, [chats, activityOf]);
 
+  // Apps icon: blue if an app has something waiting on you (a proposal to review), green for news.
+  // Only apps in your list count, so the icon never lights for an app you can't find.
+  const appsBadge = useMemo<"needs" | "done" | undefined>(() => {
+    let best: ChatActivity;
+    for (const a of artifacts) {
+      if (a.type !== "app" || a.status === "archived" || a.archived) continue;
+      const x = appActivityOf(a.id);
+      if (x === "needs") return "needs";
+      if (x === "done") best = x;
+    }
+    return best === "done" ? "done" : undefined;
+  }, [artifacts, appActivityOf]);
+
   // Re-read the chat list when the Chats peek opens (throttled) so chats touched elsewhere —
   // other windows, jobs, sync — are there too, not only ones this window saw change.
   const lastRefresh = useRef(0);
@@ -128,5 +148,5 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
     void loadChats(true);
   }, [loadChats]);
 
-  return { chatGroups, appGroups, docGroups, chatsBadge, refreshChats };
+  return { chatGroups, appGroups, docGroups, chatsBadge, appsBadge, refreshChats };
 }
