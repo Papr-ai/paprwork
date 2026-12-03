@@ -1,25 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { workedInFromToolCalls, workedInLine } from "./focusAppEvidence.js";
+import { workedInFromCalls, workedInLine } from "./focusAppEvidence.js";
 
 const APP = "38432099-aa17-42ca-9b9f-9603a258b0f4";
-const call = (name: string, args: Record<string, unknown>) => JSON.stringify([{ name, args }]);
+const call = (name: string, appId: string | null, path: string | null = null) => ({ name, appId, path });
 
-describe("workedInFromToolCalls", () => {
-  it("counts edits and job runs, not reads", () => {
-    const r = workedInFromToolCalls([
-      call("edit_app_file", { appId: APP, filename: "a.ts" }),
-      call("read_app_file", { appId: "601d4b41-7e08-44b0-ae80-cb31ee245725", filename: "a.ts" }),
+describe("workedInFromCalls", () => {
+  it("counts edits, not reads or job runs", () => {
+    const r = workedInFromCalls([
+      call("edit_app_file", APP),
+      call("read_app_file", "601d4b41-7e08-44b0-ae80-cb31ee245725"),
+      call("run_job", null),
     ]);
-    expect(r.appIds).toEqual([APP]);
+    expect(r).toEqual({ appIds: [APP], repos: [] });
   });
 
-  it("finds the repo behind an edit_file path", () => {
-    const r = workedInFromToolCalls([call("edit_file", { path: "/Users/x/Documents/GitHub/paprwork/src/a.ts" })]);
-    expect(r.repos).toEqual(["paprwork"]);
+  it("finds the app or repo behind a written path", () => {
+    expect(workedInFromCalls([call("edit_file", null, `/Users/x/Papr/apps/${APP}/a.ts`)]).appIds).toEqual([APP]);
+    expect(workedInFromCalls([call("edit_file", null, "/Users/x/Documents/GitHub/paprwork/src/a.ts")]).repos).toEqual(["paprwork"]);
   });
 
-  it("ignores bad JSON and nulls", () => {
-    expect(workedInFromToolCalls([null, "not json", "{}"])).toEqual({ appIds: [], repos: [] });
+  it("ignores empty calls", () => {
+    expect(workedInFromCalls([call("write_file", null, null)])).toEqual({ appIds: [], repos: [] });
   });
 });
 

@@ -18,7 +18,7 @@
  * Pen never reshuffles a saved three; a slot is only refilled when its goal is closed or removed.
  */
 
-import { workedInFromToolCalls, workedInLine } from "./focusAppEvidence.js";
+import { WRITE_TOOL_NAMES, workedInFromCalls, workedInLine, type WorkedInCall } from "./focusAppEvidence.js";
 import { promises as fs } from "fs";
 import path from "path";
 import { getPaprDataDir, getPaprWorkspaceDir } from "../../core/utils/paprRoot.js";
@@ -198,22 +198,31 @@ async function readChats(now: number): Promise<{ chats: ActivityChat[]; corpus: 
         .all() as Array<{ title: string | null; topics: string | null }>
     ).map((r) => `${r.title ?? ""} ${r.topics ?? ""}`);
     const titleById = await readAppTitles();
-    const toolRows = db
-      .prepare(
-        `SELECT m.chat_id AS chatId, m.tool_calls AS tc FROM messages m
-          WHERE m.role = 'assistant' AND m.timestamp >= @since30 AND m.tool_calls IS NOT NULL
-            AND (m.tool_calls LIKE '%edit_app_file%' OR m.tool_calls LIKE '%edit_file%' OR m.tool_calls LIKE '%write_file%'
-              OR m.tool_calls LIKE '%run_job%' OR m.tool_calls LIKE '%create_app%' OR m.tool_calls LIKE '%update_job%')`,
-      )
-      .all({ since30 }) as Array<{ chatId: string; tc: string }>;
-    const rawByChat = new Map<string, string[]>();
-    for (const r of toolRows) rawByChat.set(r.chatId, [...(rawByChat.get(r.chatId) ?? []), r.tc]);
+    // Only the fields we need, extracted in SQL: the raw tool_calls JSON (with results) is ~100x larger.
+    const cacheKey = `${file}|${since30.slice(0, 13)}`;
+    const rawByChat = workedInCache?.key === cacheKey ? workedInCache.byChat : null;
+    const byChat = rawByChat ?? new Map<string, WorkedInCall[]>();
+    if (!rawByChat) {
+      const toolRows = db
+        .prepare(
+          `SELECT DISTINCT m.chat_id AS chatId, json_extract(j.value, '$.name') AS name,
+                  json_extract(j.value, '$.args.appId') AS appId,
+                  COALESCE(json_extract(j.value, '$.args.path'), json_extract(j.value, '$.args.filePath'),
+                           json_extract(j.value, '$.args.cwd')) AS path
+             FROM messages m, json_each(m.tool_calls) j
+            WHERE m.role = 'assistant' AND m.timestamp >= @since30 AND m.tool_calls LIKE '[%' AND json_valid(m.tool_calls)
+              AND json_extract(j.value, '$.name') IN (${WRITE_TOOL_NAMES.map((n) => `'${n}'`).join(",")})`,
+        )
+        .all({ since30 }) as Array<{ chatId: string } & WorkedInCall>;
+      for (const r of toolRows) byChat.set(r.chatId, [...(byChat.get(r.chatId) ?? []), r]);
+      workedInCache = { key: cacheKey, byChat };
+    }
     const chats = rows.map((r) => ({
       id: r.id,
       text: [
         r.title,
         (() => {
-          const w = workedInFromToolCalls(rawByChat.get(r.id) ?? []);
+          const w = workedInFromCalls(byChat.get(r.id) ?? []);
           return workedInLine(w.appIds, w.repos, titleById);
         })(),
         r.topics,
@@ -260,6 +269,9 @@ async function readOpenTasks(): Promise<OpenTask[]> {
     return [];
   }
 }
+
+/** Worked-in calls per chat, per chats.db, refreshed hourly (the 30-day window barely moves within an hour). */
+let workedInCache: { key: string; byChat: Map<string, WorkedInCall[]> } | null = null;
 
 async function readAppTitles(): Promise<Map<string, string>> {
   try {
