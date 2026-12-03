@@ -1,0 +1,112 @@
+/**
+ * Facts → story. The arc is decided here, in code, so it is the same every week:
+ *
+ *   cover   the week in one line                          (always)
+ *   time    hours with Pen, the busiest day as a bar      (when there was time)
+ *   goal    one card per priority goal that moved         (up to 2)
+ *   quiet   a priority goal that got no time              (dip before the peak — peak–end rule)
+ *   peak    the week's best moment: most finished work    (wins card)
+ *   next    three moves for this week, one per goal       (the end waits for a decision)
+ *
+ * Numbers on every card come from WeekFacts. A writer (writer.ts) may replace the words; it never
+ * touches values, bars, items or the order. With no writer the fallback copy here is plain and true.
+ */
+import type { GoalWeek, Moment, Move, WeekFacts, WeekStory } from "./types.js";
+import { DAY_NAMES } from "./weeks.js";
+
+export interface Copy {
+  cover?: { title: string; sub?: string };
+  time?: { title: string; sub?: string };
+  goals?: Record<string, { title: string; sub?: string }>;
+  quiet?: { title: string; sub?: string };
+  peak?: { title: string; sub?: string };
+  next?: { title: string; moves?: Move[] };
+  share?: { headline: string };
+}
+
+const hrs = (h: number) => `${h}h`;
+const short = (t: string, n = 42) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The goal that carries the peak: most finished work, then most time. */
+export function peakGoal(f: WeekFacts): GoalWeek | null {
+  const moved = f.goals.filter((g) => g.tasksDone.length || g.closed);
+  return moved.sort((a, b) => Number(b.closed) - Number(a.closed) || b.tasksDone.length - a.tasksDone.length || b.hours - a.hours)[0] ?? null;
+}
+
+export function quietGoal(f: WeekFacts): GoalWeek | null {
+  return f.goals.find((g) => g.inThree && g.hours < 0.5 && !g.tasksDone.length) ?? null;
+}
+
+/** Is there anything to tell? A week with under 30 min and nothing finished is a quiet week. */
+export const isEmptyWeek = (f: WeekFacts) => f.hours < 0.5 && !f.tasksDone && !f.goals.some((g) => g.closed);
+
+export function baseMoves(f: WeekFacts): Move[] {
+  return f.goals.filter((g) => g.inThree).slice(0, 3).map((g) => ({
+    goal: short(g.title, 28),
+    move: f.nextTasks[g.goalId]?.[0] ? short(f.nextTasks[g.goalId][0], 64) : g.hours < 0.5 ? "Give it one focused hour" : "Pick the next step",
+  }));
+}
+
+export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): WeekStory {
+  const moments: Moment[] = [];
+  const peakDay = f.days.findIndex((d) => d.peak);
+  const peak = peakGoal(f);
+  const quiet = quietGoal(f);
+
+  moments.push({
+    kind: "cover", kicker: `Your week · ${f.range}`, ms: 4200,
+    title: copy.cover?.title ?? (peak ? `The week ${short(peak.title, 36)} moved.` : `${hrs(f.hours)} of work, in one story.`),
+    sub: copy.cover?.sub ?? `${plural(f.tasksDone, "thing")} finished, ${plural(f.chats, "chat")} with Pen.`,
+  });
+
+  if (f.hours >= 0.5) {
+    moments.push({
+      kind: "stat", kicker: "Your time", value: f.hours, decimals: 1, unit: "h with Pen", bars: f.days,
+      title: copy.time?.title ?? (peakDay >= 0 ? `${DAY_NAMES[peakDay]} was your biggest day.` : "Here's where your time went."),
+      sub: copy.time?.sub ?? (f.topChats[0] ? `Most of it went to ${short(f.topChats[0].title, 50)}.` : undefined),
+    });
+  }
+
+  for (const g of f.goals.filter((x) => x.inThree && x.hours >= 0.5 && x !== peak).slice(0, 2)) {
+    const c = copy.goals?.[g.goalId];
+    moments.push({
+      kind: "stat", kicker: short(g.title, 40), goalId: g.goalId, value: g.hours, decimals: 1, unit: "h this week",
+      title: c?.title ?? (g.chats[0] ? `You kept ${short(g.chats[0], 40)} moving.` : "Steady time went in."),
+      sub: c?.sub ?? (g.tasksDone.length ? `${plural(g.tasksDone.length, "task")} done.` : undefined),
+    });
+  }
+
+  if (quiet) {
+    moments.push({
+      kind: "quiet", kicker: short(quiet.title, 40), goalId: quiet.goalId, ms: 4800,
+      title: copy.quiet?.title ?? "This one went quiet.",
+      sub: copy.quiet?.sub ?? "No time or finished tasks last week. Worth one focused hour, or a swap.",
+    });
+  }
+
+  if (!peak && f.finished.length) {
+    const n = f.tasksDone;
+    moments.push({
+      kind: "wins", kicker: "What you finished", ms: 7500, items: f.finished.slice(-4), value: n, unit: n === 1 ? "thing finished" : "things finished",
+      title: copy.peak?.title ?? "Small wins add up.", sub: copy.peak?.sub,
+    });
+  }
+
+  if (peak) {
+    const n = peak.tasksDone.length;
+    moments.push({
+      kind: "wins", kicker: short(peak.title, 40), goalId: peak.goalId, ms: 7500, items: peak.tasksDone.slice(0, 4),
+      ...(n ? { value: n, unit: n === 1 ? "thing finished" : "things finished" } : {}),
+      title: copy.peak?.title ?? (peak.closed ? "You closed this goal." : "Your best moment of the week."),
+      sub: copy.peak?.sub,
+    });
+  }
+
+  const moves = copy.next?.moves?.length ? copy.next.moves.slice(0, 3) : baseMoves(f);
+  moments.push({ kind: "next", kicker: "This week", title: copy.next?.title ?? "Three moves for this week.", moves });
+
+  const headline = copy.share?.headline ?? (peak?.tasksDone.length ? `${plural(peak.tasksDone.length, "thing")} finished for one goal`
+    : f.tasksDone ? `${plural(f.tasksDone, "thing")} finished` : `${hrs(f.hours)} of focused work`);
+  return { week: f.week, range: f.range, moments, share: { headline, line: `${hrs(f.hours)} of focused work · ${f.range}` }, writer };
+}

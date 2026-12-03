@@ -15,6 +15,8 @@ import { TasksView } from "./TasksView";
 import { GoalDetail } from "./GoalDetail";
 import { EditThree } from "./EditThree";
 import { WeekReview } from "./WeekReview";
+import { WeekStoryView } from "./WeekStory";
+import "../weekStory.css";
 import { DayNextIcon, DayPrevIcon } from "./icons";
 import { FOCUS_OPEN_GOAL_EVENT, FOCUS_OPEN_ASKS_EVENT, takePendingFocusGoal, takePendingFocusAsks } from "./focusNav";
 import { AskedOfYou } from "./AskedOfYou";
@@ -23,7 +25,7 @@ import { onePlan, pickPlan } from "./asks";
 import { pickWaiting, todayKey } from "./brief";
 import "../focusPage.css";
 
-type Sub = { view: "goal" | "edit" | "review"; id?: string; own?: boolean; promote?: string } | null;
+type Sub = { view: "goal" | "edit" | "review" | "week"; id?: string; own?: boolean; promote?: string } | null;
 
 /** Needs you + Waiting on. Papr Work: notices + mention cards (focusBridge). Web: mentions from the server. */
 export type UseFeed = () => { feed: FocusFeed; run: (op: string, args: Record<string, unknown>) => Promise<FocusAck> };
@@ -45,7 +47,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const [sub, setSub] = useState<Sub>(null);
   const [turn, setTurn] = useState<"" | "turn-prev" | "turn-next" | "turn-in">("");
 
-  const open = useCallback((view: "goal" | "edit" | "review", id?: string, opts?: { own?: boolean }) => {
+  const open = useCallback((view: "goal" | "edit" | "review" | "week", id?: string, opts?: { own?: boolean }) => {
     setSub({ view, id, own: opts?.own });
     document.querySelector(".fpage-shell")?.scrollTo?.(0, 0);
   }, []);
@@ -94,7 +96,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
 
   return (
     <div className="fpage-shell" data-testid="focus-page">
-      <main className={`fpage home${turn ? ` ${turn}` : ""}`}>
+      <main className={`fpage home${turn ? ` ${turn}` : ""}${sub?.view === "week" ? " is-wide" : ""}`}>
         <div className={`htop${sub ? " is-sub" : ""}`}>
           <div className={`hday${tab === "today" ? "" : " is-hidden"}`} aria-label="Brief day">
             <button className={`hday-btn${canPrev ? "" : " disabled"}`} aria-label="Previous day" title={canPrev ? peek(b.idx + 1) : ""} onClick={() => void step("prev")}><DayPrevIcon /></button>
@@ -115,6 +117,8 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
             onChanged={() => { void d.reloadTasks(); void d.reloadState(); }} /></div>
         ) : sub?.view === "edit" ? (
           <div id="view-three"><EditThree data={d.state} focusId={sub.id} promoteId={sub.promote} startOwn={sub.own} onSaved={d.setState} onClose={close} /></div>
+        ) : sub?.view === "week" ? (
+          <div id="view-week"><WeekStoryView initialWeek={sub.id} onClose={close} onChange={() => setSub({ view: "edit" })} /></div>
         ) : sub?.view === "review" && d.state?.three?.length ? (
           <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
         ) : tab === "tasks" ? (

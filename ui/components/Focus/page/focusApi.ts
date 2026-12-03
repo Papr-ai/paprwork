@@ -85,6 +85,17 @@ export interface PreparedReview {
   fresh: { goalId: string; title: string; hours7: number }[];
 }
 
+
+/** Week in review (gateway weekReview/*): one story per week, newest first in the list. */
+export interface WeekMoment {
+  kind: "cover" | "stat" | "wins" | "quiet" | "next"; kicker: string; title: string; sub?: string;
+  value?: number; unit?: string; decimals?: number; bars?: { label: string; value: number; peak?: boolean }[];
+  items?: string[]; moves?: { goal: string; move: string }[]; ms?: number; goalId?: string;
+}
+export interface WeekStory { week: string; range: string; moments: WeekMoment[]; share: { headline: string; line: string }; art?: string | null; arts?: (string | null)[]; writer: string }
+export interface WeekProgress { week: string; range: string; stage: "reading" | "writing" | "painting" | "done"; painted: number; total: number }
+export interface WeekSummary { week: string; range: string; headline: string; hours: number; seen: boolean; art: boolean }
+
 export const focusApi = {
   today: () => call<{ briefs: BriefRow[]; reviews: ReviewRow[] }>("/api/focus/today"),
   state: () => call<FocusState>("/api/workspace/focus"),
@@ -104,6 +115,12 @@ export const focusApi = {
   reviewSettings: (body: { cadence?: string; day?: number; calendar?: string }) => call("/api/focus/review/settings", { method: "PUT", json: body }),
   finishReview: (body: { kept: string[]; closed: string[]; selfReports: Record<string, SelfReport>; skipped?: boolean }) =>
     call("/api/focus/review/done", { method: "POST", json: body }),
+  weeks: (ensure = false) => call<{ weeks: WeekSummary[]; making?: string[]; progress?: WeekProgress[] }>(`/api/focus/weeks${ensure ? "?ensure=1" : ""}`),
+  weekProgress: () => call<{ progress: WeekProgress[] }>("/api/focus/weeks-progress"),
+  week: (week: string) => call<WeekStory>(`/api/focus/weeks/${week}`),
+  generateWeek: (week: string, force = false) => call<WeekStory>(`/api/focus/weeks/${week}/generate`, { method: "POST", json: { force } }),
+  weekSeen: (week: string) => call(`/api/focus/weeks/${week}/seen`, { method: "POST", json: {} }),
+  weekArtUrl: (week: string, i = 0) => `${base()}/api/focus/weeks/${week}/art?i=${i}`,
   briefJob: () => call<{ jobId: string }>("/api/focus/brief-job", { method: "POST" }),
   runJob: (jobId: string) => call("/api/jobs/run", { method: "POST", json: { jobId, wait: false } }),
 };

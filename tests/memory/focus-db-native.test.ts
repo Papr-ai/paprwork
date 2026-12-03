@@ -30,6 +30,6 @@ describe("Focus DB is native", () => {
 
   it("ships the schema with Papr Work", () => {
     const native = readdirSync(join(root, "src", "resources", "focus", "db-migrations")).sort();
-    expect(native).toEqual(["0001_init.sql", "0002_brief_reviews.sql", "0003_goals_tasks.sql", "0004_goal_entities.sql"]);
+    expect(native).toEqual(["0001_init.sql", "0002_brief_reviews.sql", "0003_goals_tasks.sql", "0004_goal_entities.sql", "0005_week_reviews.sql"]);
   });
 });

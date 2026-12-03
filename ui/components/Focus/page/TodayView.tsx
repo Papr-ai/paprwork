@@ -9,6 +9,7 @@ import { BriefHero, LoadErrorBanner, OfflineLine, SampleBanner, StaleBanner } fr
 import { BriefSection, type OnReview } from "./BriefCards";
 import { YourThree } from "./YourThree";
 import { ReviewBanner, useReviewDue } from "./WeekReview";
+import { useNewWeek, WeekBanner } from "./WeekStory";
 import { AlsoNeeds, NeedHero, useMenu, type NeedsUi } from "./NeedsSection";
 import { GoalsEmpty, GoalsTree } from "./GoalsTree";
 import { goalFor } from "./useNeedsUi";
@@ -21,13 +22,14 @@ import type { FocusFeed } from "../focusBridge";
 
 interface Props {
   b: ReturnType<typeof useBrief>; d: FocusData; feed: FocusFeed; ui: NeedsUi; onReview: OnReview;
-  open: (view: "goal" | "edit" | "review", id?: string, opts?: { own?: boolean }) => void;
+  open: (view: "goal" | "edit" | "review" | "week", id?: string, opts?: { own?: boolean }) => void;
   openAsks: () => void;
 }
 
 export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
   const menu = useMenu();
   const reviewDue = useReviewDue(!!d.three.length);
+  const newWeek = useNewWeek();
   const today = b.idx === 0;
   const brief = b.brief;
   if (!brief && !b.error) return <p className="fpage-loading">Loading today&apos;s brief…</p>;
@@ -64,6 +66,7 @@ export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
           : brief?.stale && today ? <StaleBanner date={brief.date} busy={b.generating} onGenerate={() => void b.generate()} /> : null}
         {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: plan.length + blockers.length, waiting: feed.waiting.length, later: feed.later.length } : null} /> : null}
       </header>
+      {today && !focusEnv.web ? <div id="week"><WeekBanner w={newWeek} onOpen={() => open("week", newWeek?.week)} /></div> : null}
       {today && reviewDue ? <div id="review"><ReviewBanner onOpen={() => open("review")} /></div> : null}
       {today && !b.isSample ? <ReadoutsDue /> : null}
       {blockers.map((i) => <NeedHero key={i.key} i={i} feed={feed} ui={ui} goal={goalFor(i, d.three)} menu={menu} />)}
