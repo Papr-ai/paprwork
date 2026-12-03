@@ -22,6 +22,9 @@ export const DISCOVER_CSS = String.raw`
 .dc-pic.lg{aspect-ratio:2.4/1}.dc-pic.sm{aspect-ratio:2/1;border-radius:14px}.dc-pic.st{aspect-ratio:16/10;border-radius:10px}
 .dc-pic>img,.dc-pic>video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .dc-hit:hover .dc-pic{box-shadow:inset 0 0 0 1px var(--pc-bd),0 10px 26px -14px rgba(1,60,140,.45)}
+.dc-hit{transition:transform .35s cubic-bezier(.2,.8,.2,1)}.dc-hit:hover{transform:translateY(-2px)}
+.dc-pic>img,.dc-pic>video{transition:transform .6s cubic-bezier(.2,.8,.2,1)}.dc-hit:hover .dc-pic>img,.dc-hit:hover .dc-pic>video{transform:scale(1.045)}
+@media (prefers-reduced-motion:reduce){.dc-hit,.dc-hit:hover,.dc-pic>img,.dc-pic>video{transition:none;transform:none!important}}
 .dc-ph{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(120% 90% at 50% 0%,var(--pc-ac-bg),transparent 70%)}
 .dc-ph .ap-tile{width:56px;height:56px}
 .dc-eye{position:absolute;left:12px;top:12px;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:4px 9px;border-radius:999px;
@@ -70,7 +73,7 @@ function picture(m, a, cls) {
   const vid = m && m.kind === "video" && m.url
     ? '<video muted loop playsinline preload="none" src="' + esc(m.url) + '"' + (still ? ' poster="' + esc(still) + '"' : "") + "></video>" : "";
   const img = !vid && still ? '<img alt="' + esc(m.alt || "") + '" loading="lazy" src="' + esc(still) + '">' : "";
-  return '<span class="dc-pic ' + cls + '">' + (vid || img || '<span class="dc-ph">' + tile(a) + "</span>") + "</span>";
+  return '<span class="dc-pic ' + cls + '"><span class="dc-ph">' + tile(a) + "</span>" + (vid || img) + "</span>";
 }
 const cover = (a, cls) => picture(media(a, "cover")[0], a, cls);
 const proof = (a) => (a.installs ? "<b>" + num(a.installs) + "</b> teams use it" : a.author ? "By " + esc(a.author) : "Papr Community");
@@ -129,6 +132,6 @@ function hoverPlay() {
     box.onmouseenter = () => { if (!matchMedia("(prefers-reduced-motion: reduce)").matches) v.play().catch(() => {}); };
     box.onmouseleave = () => { v.pause(); v.currentTime = 0; };
   });
-  document.querySelectorAll(".dc-pic img").forEach((i) => i.onerror = () => { i.replaceWith(Object.assign(document.createElement("span"), { className: "dc-ph" })); });
+  document.querySelectorAll(".dc-pic img,.dc-pic video").forEach((i) => i.onerror = () => i.remove());
 }
 `;

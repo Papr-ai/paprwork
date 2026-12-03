@@ -40,7 +40,7 @@ import { asClaudeApp, loadClaudeCatalog, loadClaudeCatalogWithin, memoryAccessib
 import { loadMcpEndpointConfig, MCP_PATH, protectedResourceMetadataUrl, type McpEndpointConfig } from "./config.js";
 import { renderSpikeCardHtml } from "./spikeCard.js";
 import { renderAppsCardHtml } from "./appsCard.js";
-import { discoverText, memoryCommunityApps, rankDiscover, type CommunityAppsFn } from "./discover.js";
+import { discoverText, memoryCommunityApps, rankDiscover, signDiscover, type CommunityAppsFn } from "./discover.js";
 import { appVersion, bumpAppVersion } from "./appVersion.js";
 import { HandoffError, memoryHandoff, type CreateHandoff } from "./handoff.js";
 import { memorySessionExchange, type McpSessionExchange } from "./session.js";
@@ -259,7 +259,7 @@ export function buildMcpServer(
     try {
       const all = await deps.discover!();
       const shown = mode === "listed" ? all.filter((a) => allowed(a)) : all;
-      const out = rankDiscover(shown, [...apps, ...(deps.personalOnly ?? [])], { category });
+      const out = await signDiscover(rankDiscover(shown, [...apps, ...(deps.personalOnly ?? [])], { category }), deps.discover!.sign);
       return { content: [{ type: "text" as const, text: discoverText(out) }], structuredContent: { ...out } };
     } catch (e) {
       return { isError: true, content: [{ type: "text" as const, text: `Papr Community is unavailable right now (${(e as Error).message}).` }] };

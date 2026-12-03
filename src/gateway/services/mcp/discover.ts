@@ -39,7 +39,9 @@ export interface DiscoverMedia {
   alt?: string;
 }
 
-export type CommunityAppsFn = () => Promise<CommunityApp[]>;
+/** Swaps a gated media link for one the card can load without sign-in (null = drop it). */
+export type MediaSigner = (url: string) => Promise<string | null>;
+export type CommunityAppsFn = (() => Promise<CommunityApp[]>) & { sign?: MediaSigner };
 
 const str = (x: unknown): string | undefined => (typeof x === "string" && x.trim() ? x.trim() : undefined);
 const https = (x: unknown): string | undefined => {
@@ -89,8 +91,51 @@ export function toCommunityApp(a: Record<string, unknown>): CommunityApp | null 
   };
 }
 
+/**
+ * Listing media lives behind memory's /v1/cloud/apps/media/... link, which is gated by the app's
+ * own access and answers a redirect to a short-lived signed storage URL. The card in Claude has
+ * no Papr session, so a bare <img src> gets 404 (blank pictures). Resolve it here, as the caller,
+ * and hand the card the signed URL (storage.googleapis.com is in the card's CSP).
+ */
+const signed = new Map<string, { url: string | null; at: number }>();
+const SIGN_TTL_MS = 10 * 60_000; // memory signs for 15 minutes
+export function memoryMediaSigner(caller: McpCaller, fetchImpl: typeof fetch = fetch): MediaSigner {
+  return async (url) => {
+    if (!/\/v1\/cloud\/apps\/media\//.test(url)) return url;
+    const key = `${caller.userId}|${url}`;
+    const hit = signed.get(key);
+    if (hit && Date.now() - hit.at < SIGN_TTL_MS) return hit.url;
+    let out: string | null = null;
+    try {
+      const res = await fetchImpl(url, { headers: { "X-Session-Token": caller.sessionToken }, redirect: "manual", signal: AbortSignal.timeout(5_000) });
+      const to = res.headers.get("location");
+      out = res.status >= 300 && res.status < 400 && to && /^https:\/\//.test(to) ? to : res.ok ? url : null;
+    } catch { out = null; }
+    if (signed.size > 2_000) signed.clear();
+    signed.set(key, { url: out, at: Date.now() });
+    return out;
+  };
+}
+
+/** Sign every picture the card will show (cover + gallery of the ranked apps), in parallel. */
+export async function signDiscover(r: DiscoverResult, sign?: MediaSigner): Promise<DiscoverResult> {
+  if (!sign) return r;
+  const apps = await Promise.all(r.apps.map(async (a) => {
+    if (!a.media?.length) return a;
+    const media = (await Promise.all(a.media.map(async (m): Promise<DiscoverMedia | null> => {
+      const [url, poster] = await Promise.all([sign(m.url), m.poster ? sign(m.poster) : Promise.resolve(null)]);
+      const { poster: _old, ...rest } = m;
+      // A video we can't load still shows its poster as a still.
+      if (!url) return poster ? { ...rest, kind: "image", url: poster } : null;
+      return poster ? { ...rest, url, poster } : { ...rest, url };
+    }))).filter((m): m is DiscoverMedia => m !== null);
+    return { ...a, media };
+  }));
+  return { ...r, apps };
+}
+
 export function memoryCommunityApps(memoryBaseUrl: string, caller: McpCaller, fetchImpl: typeof fetch = fetch): CommunityAppsFn {
-  return async () => {
+  const list = async () => {
     const res = await fetchImpl(`${memoryBaseUrl.replace(/\/$/, "")}/v1/cloud/apps/community`, {
       headers: { accept: "application/json", "X-Session-Token": caller.sessionToken },
       signal: AbortSignal.timeout(8_000),
@@ -99,6 +144,7 @@ export function memoryCommunityApps(memoryBaseUrl: string, caller: McpCaller, fe
     const data = (await res.json()) as { apps?: Array<Record<string, unknown>> };
     return (data.apps ?? []).flatMap((a) => toCommunityApp(a) ?? []);
   };
+  return Object.assign(list, { sign: memoryMediaSigner(caller, fetchImpl) });
 }
 
 export interface DiscoverResult {
