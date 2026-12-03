@@ -23,6 +23,8 @@ export interface AccessibleApp {
   name?: string;
   description?: string;
   author?: string;
+  /** Who published it; equal to the caller's userId means "built by you". */
+  publisherUserId?: string;
   updatedAt?: string;
   /** Monochrome SVG markup from the app's metadata, when the memory server sends it. */
   icon?: string;
@@ -311,6 +313,7 @@ export function memoryAccessibleApps(
       name: typeof a.name === "string" ? a.name : undefined,
       description: typeof a.description === "string" ? a.description : undefined,
       author: typeof a.author === "string" ? a.author : undefined,
+      publisherUserId: typeof a.publisherUserId === "string" && a.publisherUserId ? a.publisherUserId : undefined,
       updatedAt: typeof a.updatedAt === "string" ? a.updatedAt : undefined,
       icon: typeof a.icon === "string" && /^\s*<svg[\s>]/i.test(a.icon) && a.icon.length < 8_000 ? withSvgNs(a.icon) : undefined,
       ...capabilitiesOf(a.capabilities),

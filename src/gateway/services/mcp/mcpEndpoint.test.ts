@@ -15,7 +15,7 @@ import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { assertTunnelAllowed, dispatchTunnel, type TunnelRequest } from "./apiTunnel.js";
 import { callerFromClaims, CLAIM_OBJECT_ID, CLAIM_SESSION } from "./auth.js";
 import type { McpEndpointConfig } from "./config.js";
-import { appCardUri, buildMcpServer, catalogBudgetMs, FIRST_RUN_NOTE, parseAppRef, registerMcpRoutes, requestNeedsCatalog, SPIKE_CARD_URI } from "./server.js";
+import { appCardUri, buildMcpServer, catalogBudgetMs, FIRST_RUN_NOTE, parseAppRef, registerMcpRoutes, requestNeedsCatalog, SPIKE_CARD_URI, APPS_CARD_URI } from "./server.js";
 import { fetchPublishedCardsManifest } from "./apiTunnel.js";
 import { clearCatalogCache, type CatalogDeps } from "./catalog.js";
 import { inlineExtAppsBundle } from "./spikeCard.js";
@@ -109,8 +109,8 @@ beforeAll(async () => {
     async listAccessibleApps() {
       catalogLoads++;
       return [
-        { appId: "a1", namespaceId: "ns1", slug: "linkedin-outreach", name: "LinkedIn Outreach", author: "Shawkat", updatedAt: "2026-10-01" },
-        { appId: "a2", namespaceId: "ns1", slug: "no-cards", name: "No Cards", updatedAt: "2026-09-01" },
+        { appId: "a1", namespaceId: "ns1", slug: "linkedin-outreach", name: "LinkedIn Outreach", author: "Shawkat", publisherUserId: "user123", updatedAt: "2026-10-01" },
+        { appId: "a2", namespaceId: "ns1", slug: "no-cards", name: "No Cards", author: "Sofia", publisherUserId: "teammate", updatedAt: "2026-11-01" },
       ];
     },
     loadCardsManifest: (c, ref) => fetchPublishedCardsManifest(port, c, ref),
@@ -121,7 +121,12 @@ beforeAll(async () => {
       ];
     },
   };
-  registerMcpRoutes(app, { port, verifier, config, catalog, handoff: fakeHandoff, listing: { reviewed: new Set(["ns1/reviewed-app"]) } });
+  const community = () => async () => [
+    { appId: "a1", namespaceId: "ns1", slug: "linkedin-outreach", title: "LinkedIn Outreach", installs: 900, category: "Sales", url: "u1" },
+    { appId: "c1", namespaceId: "pub", slug: "scout", title: "Scout", installs: 120, category: "Sales", headline: "Look-alike customers", url: "https://apps.papr.ai/pub/scout" },
+    { appId: "c2", namespaceId: "pub", slug: "reddit-research", title: "Reddit Research Agent", installs: 40, category: "Research", url: "https://apps.papr.ai/pub/reddit-research" },
+  ];
+  registerMcpRoutes(app, { port, verifier, config, catalog, handoff: fakeHandoff, community, listing: { reviewed: new Set(["ns1/reviewed-app"]) } });
   fakeApi(app);
 });
 
@@ -359,6 +364,35 @@ describe.each(ERAS)("%s-era client", (e) => {
       const apps = (out.structuredContent as { apps: Array<{ title: string; tools: string[] }> }).apps;
       expect(apps).toHaveLength(2); // apps without cards are listed too
       expect(apps.find((a) => a.title === "LinkedIn Outreach")).toMatchObject({ tools: ["linkedin-outreach_status", "linkedin-outreach_draft", "linkedin-outreach_send"] });
+      // Newest first; yours vs your team's, with who shared it.
+      expect(apps.map((a) => a.title)).toEqual(["No Cards", "LinkedIn Outreach"]);
+      expect(apps[0]).toMatchObject({ owner: "team", by: "Sofia", hasCard: false, updatedAt: "2026-11-01" });
+      expect(apps[1]).toMatchObject({ owner: "me", hasCard: true });
+      expect(apps[1]).not.toHaveProperty("by");
+      await client.close();
+    });
+
+    it("renders the apps card for papr_list_apps and papr_discover_apps", async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+      const uri = (n: string) => (tools.find((t) => t.name === n)?._meta as { ui?: { resourceUri?: string } })?.ui?.resourceUri;
+      expect(uri("papr_list_apps")).toBe(APPS_CARD_URI);
+      expect(uri("papr_discover_apps")).toBe(APPS_CARD_URI);
+      const { contents } = await client.readResource({ uri: APPS_CARD_URI });
+      expect((contents[0] as { text: string }).text).toContain("papr_discover_apps");
+      await client.close();
+    });
+
+    it("discovers Community apps the user doesn't have, most used first", async () => {
+      const client = await connect();
+      const out = await client.callTool({ name: "papr_discover_apps", arguments: {} });
+      const sc = out.structuredContent as { view: string; apps: Array<{ slug: string }>; categories: string[] };
+      expect(sc.view).toBe("discover");
+      expect(sc.apps.map((a) => a.slug)).toEqual(["scout", "reddit-research"]); // already has linkedin-outreach
+      expect(sc.categories).toEqual(["Research", "Sales"]);
+      expect((out.content as Array<{ text: string }>)[0].text).toContain("Scout: Look-alike customers (120 teams)");
+      const sales = await client.callTool({ name: "papr_discover_apps", arguments: { category: "Sales" } });
+      expect((sales.structuredContent as { apps: Array<{ slug: string }> }).apps.map((a) => a.slug)).toEqual(["scout"]);
       await client.close();
     });
 
@@ -598,12 +632,15 @@ describe("search-first (default) and Community scope", () => {
     await client.close();
   });
 
-  it("scope community lists Community apps, marked, and all puts the user's apps first", async () => {
+  it("scope community opens the Discover card (same picks as papr_discover_apps); all puts the user's apps first", async () => {
     const client = await connect("/mcp");
     const c = await client.callTool({ name: "papr_list_apps", arguments: { scope: "community" } });
-    const csc = c.structuredContent as { apps: Array<{ title: string; community?: boolean; publisher?: string }> };
-    expect(csc.apps).toEqual([expect.objectContaining({ title: "SEO Audit", community: true, publisher: "Papr" })]);
-    expect((c.content as Array<{ text: string }>)[0].text).toContain("(Papr Community)");
+    const d = await client.callTool({ name: "papr_discover_apps", arguments: {} });
+    const csc = c.structuredContent as { view: string; apps: Array<{ title: string }> };
+    expect(csc.view).toBe("discover");
+    expect(csc).toEqual(d.structuredContent);
+    // The user's own LinkedIn Outreach is not offered back to them.
+    expect(csc.apps.map((a) => a.title)).toEqual(["Scout", "Reddit Research Agent"]);
     const all = await client.callTool({ name: "papr_list_apps", arguments: { scope: "all" } });
     const titles = (all.structuredContent as { apps: Array<{ title: string }> }).apps.map((a) => a.title);
     expect(titles.indexOf("LinkedIn Outreach")).toBeLessThan(titles.indexOf("SEO Audit"));
@@ -614,6 +651,8 @@ describe("search-first (default) and Community scope", () => {
     const client = await connect("/mcp/listed");
     const c = await client.callTool({ name: "papr_list_apps", arguments: { scope: "community" } });
     expect((c.structuredContent as { apps: unknown[] }).apps).toHaveLength(0);
+    const all = await client.callTool({ name: "papr_list_apps", arguments: { scope: "all" } });
+    expect((all.structuredContent as { apps: Array<{ community?: boolean }> }).apps.some((a) => a.community)).toBe(false);
     await client.close();
   });
 });
