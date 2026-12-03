@@ -24,7 +24,11 @@ const PUB_URL = "libsql://p-y8d4h7yp-85zib7md-wkputxgd-d-83320841-org.turso.io";
 const OWN_URL = "libsql://p-y8d4h7yp-85zib7md-mkcnhhg5-d-83320841-org.turso.io";
 const key = `${ORG}/${NS}/${ME}/${DB}`;
 
-describe("Turso tokens for a copy on team data", () => {
+// Each test resets modules and re-imports the registry; on a busy CI runner
+// that setup can pass the 10s default (flaked 13 of 15 recent failed runs).
+const HOOK_TIMEOUT_MS = 30_000;
+
+describe("Turso tokens for a copy on team data", { timeout: HOOK_TIMEOUT_MS }, () => {
   const ws = useIsolatedPaprWorkspace("turso-credentials-team-copy");
   let requests: Array<{ database: string; appId?: string }>;
 
@@ -83,7 +87,7 @@ describe("Turso tokens for a copy on team data", () => {
     if (!registry.getById(DB_ID)) {
       await registry.register({ dbId: DB_ID, localPath: path.join(ws.paprHome, "databases", "posts.db"), tursoShortName: DB, syncMode: null });
     }
-  });
+  }, HOOK_TIMEOUT_MS);
 
   afterEach(() => {
     vi.doUnmock("../../../src/gateway/utils/keyResolver.js");
