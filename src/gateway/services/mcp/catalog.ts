@@ -33,6 +33,8 @@ export interface AccessibleApp {
   /** Backend actions and jobs, stored by memory at publish. */
   actions?: Array<{ name: string; description?: string; effect?: string }>;
   jobs?: Array<{ id: string; name: string; needsDesktop?: boolean }>;
+  /** A public Community app outside the user's workspaces (scope community/all). */
+  community?: boolean;
 }
 
 export interface ClaudeApp extends AccessibleApp {
@@ -46,6 +48,8 @@ export const hasCards = (a: ClaudeApp): boolean => Object.keys(a.cards.views).le
 export interface CatalogDeps {
   listAccessibleApps(caller: McpCaller): Promise<AccessibleApp[]>;
   loadCardsManifest(caller: McpCaller, ref: { namespaceId: string; slug: string }): Promise<unknown | null>;
+  /** Public Community apps (memory decides which). Only fetched when Claude asks for scope community/all. */
+  listCommunityApps?(caller: McpCaller): Promise<AccessibleApp[]>;
 }
 
 export interface CatalogOptions {
@@ -287,9 +291,16 @@ async function buildCatalog(caller: McpCaller, deps: CatalogDeps, opts: CatalogO
 }
 
 /** memory: GET /v1/cloud/apps/accessible (all workspaces, as the caller). */
-export function memoryAccessibleApps(baseUrl: string, fetchImpl: typeof fetch = fetch): CatalogDeps["listAccessibleApps"] {
+export type AppScope = "mine" | "community" | "all";
+
+export function memoryAccessibleApps(
+  baseUrl: string,
+  fetchImpl: typeof fetch = fetch,
+  scope: AppScope = "mine",
+): CatalogDeps["listAccessibleApps"] {
   return async (caller) => {
-    const res = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/v1/cloud/apps/accessible`, {
+    const q = scope === "mine" ? "" : `?scope=${scope}`;
+    const res = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/v1/cloud/apps/accessible${q}`, {
       headers: { accept: "application/json", "X-Session-Token": caller.sessionToken },
       signal: AbortSignal.timeout(10_000),
     });
@@ -306,8 +317,14 @@ export function memoryAccessibleApps(baseUrl: string, fetchImpl: typeof fetch = 
       updatedAt: typeof a.updatedAt === "string" ? a.updatedAt : undefined,
       icon: typeof a.icon === "string" && /^\s*<svg[\s>]/i.test(a.icon) && a.icon.length < 8_000 ? withSvgNs(a.icon) : undefined,
       ...capabilitiesOf(a.capabilities),
+      ...(a.catalogScope === "community" ? { community: true } : {}),
     }));
   };
+}
+
+/** A memory row as a ClaudeApp (no cards.json fetch: Community rows carry their capabilities). */
+export function asClaudeApp(a: AccessibleApp): ClaudeApp {
+  return { ...a, cards: a.cards ?? NO_CARDS };
 }
 
 /** memory's stored capabilities → cards (null = published without cards), actions, jobs. */

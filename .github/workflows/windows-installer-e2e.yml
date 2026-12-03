@@ -1,0 +1,49 @@
+name: Windows installer E2E
+# Builds an unsigned Windows installer, installs it silently, checks the agent shell
+# (bundled Git Bash) and that the app boots. The signed release runs the same check
+# in release.yml. Run manually on any branch: gh workflow run windows-installer-e2e.yml --ref <branch>
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [development, master]
+    paths:
+      - "scripts/fetch-win-git.mjs"
+      - "scripts/ci/win-*"
+      - "src/core/utils/windowsBash.ts"
+      - "src/core/utils/platform.ts"
+      - "src/core/utils/shellExec.ts"
+      - "electron-builder.json"
+      - ".github/workflows/windows-installer-e2e.yml"
+  schedule:
+    - cron: "0 9 * * 1-5" # weekdays, on development
+permissions:
+  contents: read
+jobs:
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'development' || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --force
+      - name: Build app
+        run: |
+          npm config set script-shell "$(which bash)"
+          npm run build
+      - name: Fetch bundled Git Bash
+        run: node scripts/fetch-win-git.mjs
+      - name: Build installer (unsigned)
+        run: |
+          node -e "const f='electron-builder.json',c=require('./'+f);delete c.win.azureSignOptions;require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
+          npx electron-builder --win nsis --x64 --publish never
+      - name: Install, check agent shell, launch
+        shell: pwsh
+        run: ./scripts/ci/win-install-and-test.ps1

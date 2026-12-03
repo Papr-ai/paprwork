@@ -133,7 +133,7 @@ jobs:
 
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -188,6 +188,10 @@ jobs:
           node scripts/verify-packaged-turso-sync.mjs release/win-unpacked/resources win32 x64
           test -f release/win-unpacked/resources/git/usr/bin/sh.exe || { echo "::error::Bundled Git Bash missing"; exit 1; }
           release/win-unpacked/resources/git/usr/bin/sh.exe -c 'ls / | head -3 && echo ok-git-bash'
+
+      - name: Install signed installer, check agent shell (bundled Git Bash), launch app
+        shell: pwsh
+        run: ./scripts/ci/win-install-and-test.ps1
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
