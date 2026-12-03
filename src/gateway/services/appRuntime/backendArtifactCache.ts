@@ -86,7 +86,11 @@ export async function loadBackendHandlerContent(
   const cacheOpts = opts?.bypassFresh ? { bypassFresh: true as const } : undefined;
   const handlerFile = await fetchCachedRuntimeRepoFile(auth, handlerPath, cacheOpts);
   if (!handlerFile) {
-    throw new Error(`Backend handler not found: ${handlerPath}`);
+    // The manifest names a handler the repo doesn't have: an incomplete
+    // publish. The publisher has to republish, so it's a 404, not a host 500.
+    throw Object.assign(new Error(`Backend handler not found: ${handlerPath}. Republish the app.`), {
+      status: 404,
+    });
   }
   artifacts.handlers.set(handlerPath, handlerFile.content);
   return handlerFile.content;
