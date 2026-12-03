@@ -424,6 +424,47 @@ async function planDeletesFor(
   return plan;
 }
 
+/** backend/manifest.json and backend/bundle.json name the handler files to run. */
+export const BACKEND_INDEX_PATHS: ReadonlySet<string> = new Set([
+  "backend/manifest.json",
+  "backend/bundle.json",
+]);
+
+/**
+ * Walk order with the backend index last. The batch budget defers everything
+ * after the point it fills up, so the index is only sent in a flush that also
+ * carried (or already had) every handler before it.
+ */
+export function backendIndexLast<T extends { repoPath: string }>(candidates: readonly T[]): T[] {
+  const rest = candidates.filter((c) => !BACKEND_INDEX_PATHS.has(c.repoPath));
+  const index = candidates.filter((c) => BACKEND_INDEX_PATHS.has(c.repoPath));
+  return [...rest, ...index];
+}
+
+/**
+ * Drop the backend index from this flush when other backend files were held
+ * back (batch budget) or refused (size limit). Removes them from `files` in
+ * place and returns the held paths.
+ */
+export function holdBackendIndexIfIncomplete(
+  files: AppRepoOpFile[],
+  skipped: ReadonlyArray<{ path: string }>,
+  deferred: number,
+): string[] {
+  const backendRefused = skipped.some(
+    (s) => s.path.startsWith("backend/") && !BACKEND_INDEX_PATHS.has(s.path),
+  );
+  if (deferred === 0 && !backendRefused) return [];
+  const held: string[] = [];
+  for (let i = files.length - 1; i >= 0; i -= 1) {
+    if (BACKEND_INDEX_PATHS.has(files[i]!.path) && files[i]!.content !== null) {
+      held.push(files[i]!.path);
+      files.splice(i, 1);
+    }
+  }
+  return held.reverse();
+}
+
 export interface CollectAppOpFilesResult {
   files: AppRepoOpFile[];
   rejected: Array<{ path: string; reason: string }>;
@@ -443,7 +484,7 @@ export async function collectAppOpFiles(
   appId: string,
 ): Promise<CollectAppOpFilesResult> {
   const walk = await walkAppForSync(paprDir, appId);
-  const { candidates } = walk;
+  const candidates = backendIndexLast(walk.candidates);
 
   // Loaded once per flush. Reading it per file meant parsing the whole cache
   // several hundred times for one app.
@@ -477,6 +518,18 @@ export async function collectAppOpFiles(
 
     opCandidates.push(outcome.file);
     batchBytes += outcome.byteLength;
+  }
+
+  // The backend index only ships once every handler it names is on the web.
+  // Otherwise the web copy points at handlers that aren't there and every call
+  // to those actions fails (TruPointe, Dec 2026: 8 of 22 actions 500ed).
+  const heldIndex = holdBackendIndexIfIncomplete(opCandidates, skipped, deferred);
+  if (heldIndex.length > 0) {
+    deferred += heldIndex.length;
+    console.warn(
+      `[collectAppOpFiles] ${appId}: holding ${heldIndex.join(", ")} until every ` +
+        "backend handler it references is uploaded.",
+    );
   }
 
   if (deferred > 0) {
