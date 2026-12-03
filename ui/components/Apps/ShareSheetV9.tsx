@@ -40,6 +40,7 @@ import {
   type ShareV9Step,
 } from "../../utils/galleryGate";
 import { DemoGallery } from "./DemoGallery";
+import { ownerKeyShareNote, shareOwnerKeysWithInstallers } from "../../utils/shareOwnerKeys";
 
 type Step = ShareV9Step;
 
@@ -59,6 +60,7 @@ export function ShareSheetV9({ body, access, onAccessSaved, hideLink }: ShareShe
   const [draft, setDraft] = useState<AudiencesDraft>(() => withPending(draftFromAccess(access)));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keyNote, setKeyNote] = useState<string | null>(null);
   const [keysReload, setKeysReload] = useState(0);
   const keySpecs = useKeySpecs(body.appId, keysReload);
   // Contributors and up always get the link (a team copy's is the original's);
@@ -99,6 +101,14 @@ export function ShareSheetV9({ body, access, onAccessSaved, hideLink }: ShareShe
   );
   const members = body.access?.members ?? [];
 
+  // People who can install it get the "Mine" keys too, so their copy works without asking.
+  // Runs on Save and on Done, so apps shared before this existed catch up too.
+  const shareKeys = (a: AppAccess) => {
+    void shareOwnerKeysWithInstallers({ appId: body.appId, access: a, members })
+      .then((r) => setKeyNote(ownerKeyShareNote(r)))
+      .catch(() => undefined);
+  };
+
   const save = async () => {
     setSaving(true);
     setError(null);
@@ -106,9 +116,11 @@ export function ShareSheetV9({ body, access, onAccessSaved, hideLink }: ShareShe
       if (keysDirty && !(await saveRef.current?.())) return;
       // List in Community: approve the gallery first (the server checks it before listing).
       if (gallery && !(await shareDemoVideo(body.appId))) throw new Error("Couldn't share the gallery.");
-      if (whoDirty) onAccessSaved(await saveAppAccess(body.appId, audiencesPatch(access, draft)));
+      const saved = whoDirty ? await saveAppAccess(body.appId, audiencesPatch(access, draft)) : access;
+      if (whoDirty) onAccessSaved(saved);
       setPendingCommunity(body.appId, null);
       setStep(null);
+      shareKeys(saved);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -169,7 +181,7 @@ export function ShareSheetV9({ body, access, onAccessSaved, hideLink }: ShareShe
             </button>
           ) : last ? (
             <button type="button" className="ss6-btn ss6-btn--primary" disabled={saving || body.busy}
-              onClick={() => (whoDirty || keysDirty ? void save() : setStep(null))}>
+              onClick={() => (whoDirty || keysDirty ? void save() : (setStep(null), shareKeys(access)))}>
               {saving ? "Saving…" : whoDirty || keysDirty ? "Save changes" : "Done"}
             </button>
           ) : (
@@ -197,6 +209,7 @@ export function ShareSheetV9({ body, access, onAccessSaved, hideLink }: ShareShe
           Listing in Community needs a gallery. <b>Continue</b>
         </button>
       ) : null}
+      {keyNote ? <p className="ss6-note">{keyNote}</p> : null}
       {dataCheck}
       {body.webCompatibilityHint ? <p className="ss6-note ss6-note--compat-hint">{body.webCompatibilityHint}</p> : null}
     </div>

@@ -156,7 +156,13 @@ export async function runCloudCatalogInstall(
   input: RunCloudCatalogInstallInput,
 ): Promise<CloudAppInstallResult> {
   const installInput = buildCloudCatalogInstallInput(input);
-  return getCloudAppInstallService().installApp(installInput);
+  const result = await getCloudAppInstallService().installApp(installInput);
+  // The owner's "Mine" keys are shared with people who can install the app;
+  // pull them now so the new copy runs on first open, not after the next sync.
+  void import("./VaultSyncService.js")
+    .then(({ getVaultSyncService }) => getVaultSyncService()?.pullSharedKeys())
+    .catch(() => undefined);
+  return result;
 }
 
 export {
