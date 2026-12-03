@@ -35,7 +35,7 @@ export function keyShareTarget(input: {
   workspaceRole: AppRole;
   grants: AccessGrant[];
   publisherUserId: string;
-  /** Workspace members, to turn email grants into user ids. Domain grants can't be listed. */
+  /** Workspace members: maps email grants to ids, and anyone not listed is skipped. */
   members?: Array<{ userId: string; email?: string }>;
 }): KeyShareTarget {
   const byEmail = new Map<string, string>();
@@ -43,11 +43,13 @@ export function keyShareTarget(input: {
     if (m.email) byEmail.set(m.email.trim().toLowerCase(), m.userId.trim().toLowerCase());
   }
   const pub = input.publisherUserId.trim().toLowerCase();
+  // Only people in this workspace: an outside grant never gets the owner's keys.
+  const inWorkspace = new Set((input.members ?? []).map((m) => m.userId.trim().toLowerCase()));
   const ids = new Set<string>();
   for (const g of input.grants) {
     if (rank(g.role) < rank(INSTALL_ROLE)) continue;
     const id = g.userId?.trim().toLowerCase() || (g.email ? byEmail.get(g.email.trim().toLowerCase()) : undefined);
-    if (id && id !== pub) ids.add(id);
+    if (id && id !== pub && inWorkspace.has(id)) ids.add(id);
   }
   return { team: rank(input.workspaceRole) >= rank(INSTALL_ROLE), userIds: [...ids].sort() };
 }

@@ -18,9 +18,18 @@ describe("keyShareTarget: who can install the app", () => {
         { email: "Dona@papr.ai", role: "maintainer" },
         { email: "stranger@x.com", role: "admin" },
       ],
-      members: [{ userId: "DONA", email: "dona@papr.ai" }],
+      members: [{ userId: "DONA", email: "dona@papr.ai" }, { userId: "shawkat" }, { userId: "viewer1" }],
     });
     expect(t).toEqual({ team: false, userIds: ["dona", "shawkat"] });
+  });
+
+  it("people outside the workspace never get keys", () => {
+    const t = keyShareTarget({
+      workspaceRole: "none", publisherUserId: "amir",
+      grants: [{ userId: "outsider", role: "admin" }, { userId: "shawkat", role: "contributor" }],
+      members: [{ userId: "shawkat" }],
+    });
+    expect(t.userIds).toEqual(["shawkat"]);
   });
 
   it("workspace Contributor shares with the team; workspace Viewer doesn't", () => {

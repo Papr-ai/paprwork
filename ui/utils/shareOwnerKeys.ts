@@ -31,49 +31,49 @@ export async function shareOwnerKeysWithInstallers(input: {
     members: input.members,
   });
   if (!target.team && target.userIds.length === 0) return out;
-  // The app runs on the publisher's keys; an Admin who isn't the publisher has nothing to share.
-  const me = await window.electronAPI?.papr?.getProfile?.().catch(() => null);
-  if (!me?.success || me.profile?.userId?.trim().toLowerCase() !== access.publisherUserId.trim().toLowerCase()) return out;
 
-  const { requirements } = await fetchAppRequirements(input.appId);
-  const ownerKeyNames = requirements.filter((r) => r.credentialScope === "owner").map((r) => r.name);
-  if (ownerKeyNames.length === 0) return out;
-
+  // Local reads only, in parallel; nothing is written unless a key needs widening.
   const store = useCustomKeysStore.getState();
-  await store.loadKeys({ force: true });
+  const [me, reqs] = await Promise.all([
+    window.electronAPI?.papr?.getProfile?.().catch(() => null),
+    fetchAppRequirements(input.appId),
+    store.loadKeys(),
+  ]);
+  // The app runs on the publisher's keys; an Admin who isn't the publisher has nothing to share.
+  if (!me?.success || me.profile?.userId?.trim().toLowerCase() !== access.publisherUserId.trim().toLowerCase()) return out;
+  const ownerKeyNames = reqs.requirements.filter((r) => r.credentialScope === "owner").map((r) => r.name);
   const plans = planKeyShares({ ownerKeyNames, keys: useCustomKeysStore.getState().keys, target });
+  if (plans.length === 0) return out;
 
-  for (const plan of plans) {
-    // Moving a key between vaults re-writes it, so the value travels along (same as KeySheet).
+  // All keys at once: one local write + one vault push each; the key list reloads once at the end.
+  await Promise.all(plans.map(async (plan) => {
     const value = (await store.getKeyValue(plan.keyId)) ?? "";
-    if (!value) continue;
-    const ok = await store.updateKey(plan.keyId, {
-      value,
-      vaultAudience: plan.nextAudience,
-      vaultAudienceMemberIds: plan.memberIds,
-    });
-    if (!ok) continue;
+    if (!value) return;
+    try {
+      await window.electronAPI.customKeys.update(plan.keyId, {
+        value, vaultAudience: plan.nextAudience, vaultAudienceMemberIds: plan.memberIds,
+      } as Parameters<typeof window.electronAPI.customKeys.update>[1]); // preload type predates "members"
+    } catch {
+      return;
+    }
     const res = await syncVaultKeyChange({
-      name: plan.name,
-      previousAudience: plan.previousAudience,
-      nextAudience: plan.nextAudience,
-      targetOrgId: plan.organizationId,
-      mode: "update",
+      name: plan.name, previousAudience: plan.previousAudience, nextAudience: plan.nextAudience,
+      targetOrgId: plan.organizationId, mode: "update",
     });
     const clash = res.conflicts?.some((c) => c.name.toUpperCase() === plan.name.toUpperCase());
     (clash ? out.refused : out.shared).push(plan.name);
-  }
+  }));
+  store.invalidate();
+  void store.loadKeys({ force: true });
   return out;
 }
 
-/** One line for the share sheet, or null when nothing changed. */
+const n = (k: number) => `${k} ${k === 1 ? "key" : "keys"}`;
+
+/** One short line for the share sheet, or null when nothing changed. */
 export function ownerKeyShareNote(r: OwnerKeyShareResult): string | null {
   const parts: string[] = [];
-  if (r.shared.length) {
-    parts.push(`Shared ${r.shared.join(", ")} with people who can install it, so their copy runs on your ${r.shared.length === 1 ? "key" : "keys"}.`);
-  }
-  if (r.refused.length) {
-    parts.push(`Couldn't share ${r.refused.join(", ")}: a teammate owns that name or your org doesn't allow it. Check Settings → Keys.`);
-  }
+  if (r.shared.length) parts.push(`Shared ${n(r.shared.length)} with people who can install it.`);
+  if (r.refused.length) parts.push(`${n(r.refused.length)} couldn't be shared (see Settings → Keys).`);
   return parts.length ? parts.join(" ") : null;
 }
