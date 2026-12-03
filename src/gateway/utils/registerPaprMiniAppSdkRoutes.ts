@@ -11,6 +11,7 @@ import {
   MINI_APP_SDK_MODULES,
   type MiniAppSdkFormat,
 } from "../../resources/mini-app-sdk/sdk-manifest.js";
+import { buildWithRestart } from "./esbuildService.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,7 +62,7 @@ export function loadInlineMiniAppSdk(sdkFileName: string): Promise<string> {
       code = readFileSync(prebuilt, "utf8");
     } else {
       const esbuild = await import("esbuild");
-      const result = await esbuild.build({
+      const result = await buildWithRestart(esbuild, {
         entryPoints: [path.join(SDK_DIR, sdkFileName)],
         bundle: true,
         format: "iife",
@@ -128,7 +129,7 @@ async function serveSdkFile(
 
     const filePath = path.join(SDK_DIR, sdkFileName);
     const esbuild = await import("esbuild");
-    const result = await esbuild.build({
+    const result = await buildWithRestart(esbuild, {
       entryPoints: [filePath],
       bundle: true,
       format,
