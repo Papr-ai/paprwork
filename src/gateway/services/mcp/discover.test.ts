@@ -40,15 +40,31 @@ describe("papr_discover_apps ranking", () => {
     expect(toCommunityApp({ namespaceId: "n", slug: "s", icon: "<script>" })?.icon).toBeUndefined();
   });
 
-  it("reads memory's Community list as the caller", async () => {
-    let seen: { url: string; token: string | null } | null = null;
+  it("shows only apps approved for AI assistants, asked as the caller, with install counts", async () => {
+    const seen: Array<{ url: string; token: string | null }> = [];
     const fake = (async (url: string, init: RequestInit) => {
-      seen = { url, token: new Headers(init.headers).get("X-Session-Token") };
-      return new Response(JSON.stringify({ apps: [{ namespaceId: "n", slug: "s", name: "S" }, { bad: true }] }), { status: 200 });
+      seen.push({ url, token: new Headers(init.headers).get("X-Session-Token") });
+      const apps = url.includes("/accessible")
+        ? [{ appId: "a1", namespaceId: "n", slug: "s", name: "S" }, { bad: true }]
+        : [{ appId: "a1", namespaceId: "n", slug: "s", installCount: 7 }, { appId: "off", namespaceId: "n", slug: "hidden" }];
+      return new Response(JSON.stringify({ apps }), { status: 200 });
     }) as unknown as typeof fetch;
     const out = await memoryCommunityApps("https://memory.test/", { sessionToken: "tok", userId: "u", subject: "s" }, fake)();
-    expect(seen).toEqual({ url: "https://memory.test/v1/cloud/apps/community", token: "tok" });
-    expect(out.map((a) => a.slug)).toEqual(["s"]);
+    expect(seen.map((x) => x.url).sort()).toEqual(["https://memory.test/v1/cloud/apps/accessible?scope=community", "https://memory.test/v1/cloud/apps/community"]);
+    expect(seen.every((x) => x.token === "tok")).toBe(true);
+    expect(out.map((a) => [a.slug, a.installs])).toEqual([["s", 7]]);
+  });
+
+  it("an app switched Off (or the kill switch) never shows, even if the public catalog lists it", async () => {
+    const fake = (async (url: string) => new Response(JSON.stringify({ apps: url.includes("/accessible") ? [] : [{ appId: "x", namespaceId: "n", slug: "x" }] }), { status: 200 })) as unknown as typeof fetch;
+    expect(await memoryCommunityApps("https://m.test", { sessionToken: "t", userId: "u", subject: "s" }, fake)()).toEqual([]);
+  });
+
+  it("still works without install counts, and fails closed if approvals can't be read", async () => {
+    const ok = (async (url: string) => url.includes("/accessible") ? new Response(JSON.stringify({ apps: [{ appId: "a", namespaceId: "n", slug: "a" }] }), { status: 200 }) : new Response("", { status: 500 })) as unknown as typeof fetch;
+    expect((await memoryCommunityApps("https://m.test", { sessionToken: "t", userId: "u", subject: "s" }, ok)()).map((a) => a.installs)).toEqual([0]);
+    const down = (async (url: string) => url.includes("/accessible") ? new Response("", { status: 503 }) : new Response(JSON.stringify({ apps: [{ appId: "a", namespaceId: "n", slug: "a" }] }), { status: 200 })) as unknown as typeof fetch;
+    await expect(memoryCommunityApps("https://m.test", { sessionToken: "t", userId: "u", subject: "s" }, down)()).rejects.toThrow(/503/);
   });
 
   it("has a plain-text answer for hosts without cards", () => {
