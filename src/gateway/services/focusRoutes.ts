@@ -8,7 +8,7 @@ import type { Express, Request, Response } from "express";
 import { isLoopbackRequest } from "../utils/isLoopbackRequest.js";
 
 /** Tell the Focus page (and anything else listening) that Focus data changed. */
-async function changed(what: "brief" | "reviews"): Promise<void> {
+async function changed(what: "brief" | "reviews" | "weeks"): Promise<void> {
   try {
     const { broadcast } = await import("../websocket/index.js");
     broadcast({ type: "focus:changed", data: { what } });
@@ -148,6 +148,47 @@ export function registerFocusRoutes(app: Express): void {
       void changed("reviews");
       return out;
     });
+  });
+
+  // Week in review: one story per week (Monday key). List, read, (re)generate, mark played, cover art.
+  app.get("/api/focus/weeks", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const m = await import("./weekReview/store.js");
+      // First visit after a week ends makes its story; later visits just list.
+      if (req.query.ensure === "1") await m.ensureLastWeek().catch((e) => console.warn("[week-review] ensure:", (e as Error).message));
+      return { weeks: await m.listWeeks() };
+    });
+  });
+  app.get("/api/focus/weeks/:week", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const story = await (await import("./weekReview/store.js")).getWeek(String(req.params.week));
+      if (!story) throw Object.assign(new Error("No story for that week yet"), { status: 404 });
+      return story;
+    });
+  });
+  app.post("/api/focus/weeks/:week/generate", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const body = (req.body ?? {}) as { art?: boolean; force?: boolean };
+      const story = await (await import("./weekReview/store.js")).generateWeek(String(req.params.week), { art: body.art !== false, force: !!body.force });
+      void changed("weeks");
+      return story;
+    });
+  });
+  app.post("/api/focus/weeks/:week/seen", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => { await (await import("./weekReview/store.js")).markSeen(String(req.params.week)); return { ok: true }; });
+  });
+  app.get("/api/focus/weeks/:week/art", (req, res) => {
+    if (!guard(req, res)) return;
+    void (async () => {
+      const file = await (await import("./weekReview/store.js")).artFile(String(req.params.week)).catch(() => null);
+      if (!file) { res.status(404).end(); return; }
+      res.setHeader("Cache-Control", "private, max-age=86400");
+      res.sendFile(file);
+    })();
   });
 
   // Open tasks with their goal chain: the candidate pool for the brief's priorities.

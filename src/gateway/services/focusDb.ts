@@ -22,7 +22,7 @@ export const FOCUS_DB_SLUG = "home-daily-briefs";
 export const FOCUS_DB_LABEL = "Focus";
 /** Scope for pool slots, logs and token requests. Not an app id: no app owns this database. */
 export const FOCUS_DB_SCOPE = "papr-focus";
-const FOCUS_TABLES = ["briefs", "brief_reviews", "goals", "goal_history", "tasks", "goal_entities"];
+const FOCUS_TABLES = ["briefs", "brief_reviews", "goals", "goal_history", "tasks", "goal_entities", "week_reviews"];
 
 type Row = Record<string, unknown>;
 
