@@ -19,11 +19,48 @@ export interface CommunityApp {
   installs: number;
   icon?: string;
   url: string;
+  /** Longer listing copy for the app page. */
+  description?: string;
+  /** Listing pictures: cover drives cards, gallery is "how it works". Light/dark sets via scheme. */
+  media?: DiscoverMedia[];
+  /** Schedule line when the app runs on its own ("Every weekday at 8am"). */
+  automation?: string;
+  /** Services the visitor connects (from catalogRequirements, user-scoped). */
+  needs?: string[];
+  desktop?: boolean;
+}
+
+export interface DiscoverMedia {
+  kind: "image" | "video";
+  role: "cover" | "gallery";
+  url: string;
+  poster?: string;
+  scheme?: "light" | "dark";
+  alt?: string;
 }
 
 export type CommunityAppsFn = () => Promise<CommunityApp[]>;
 
 const str = (x: unknown): string | undefined => (typeof x === "string" && x.trim() ? x.trim() : undefined);
+const https = (x: unknown): string | undefined => {
+  const u = str(x);
+  return u && /^https:\/\/[^\s"'<>]+$/.test(u) && u.length < 2_000 ? u : undefined;
+};
+
+/** Listing media: https only, cover first, at most 6. Memory resolves references to stable links. */
+export function toDiscoverMedia(raw: unknown): DiscoverMedia[] {
+  if (!Array.isArray(raw)) return [];
+  const out = raw.flatMap((m): DiscoverMedia[] => {
+    if (!m || typeof m !== "object") return [];
+    const r = m as Record<string, unknown>;
+    const kind = r.kind === "video" ? "video" : r.kind === "image" ? "image" : null;
+    const url = https(r.url);
+    if (!kind || !url) return [];
+    const scheme = r.scheme === "dark" || r.scheme === "light" ? r.scheme : undefined;
+    return [{ kind, role: r.role === "cover" ? "cover" : "gallery", url, poster: https(r.posterUrl), ...(scheme ? { scheme } : {}), alt: str(r.alt)?.slice(0, 120) }];
+  });
+  return [...out.filter((m) => m.role === "cover"), ...out.filter((m) => m.role === "gallery")].slice(0, 6);
+}
 
 /** One Community entry from memory → the card's shape. Untrusted input: every field checked. */
 export function toCommunityApp(a: Record<string, unknown>): CommunityApp | null {
@@ -42,6 +79,13 @@ export function toCommunityApp(a: Record<string, unknown>): CommunityApp | null 
     installs: typeof a.installCount === "number" && a.installCount > 0 ? Math.floor(a.installCount) : 0,
     icon: icon && /^\s*<svg[\s>]/i.test(icon) && icon.length < 8_000 ? withSvgNs(icon) : undefined,
     url: str(a.shareUrl) ?? "",
+    description: str(a.description)?.slice(0, 400),
+    media: toDiscoverMedia(a.catalogMedia),
+    automation: str((a.catalogAutomation as Record<string, unknown> | undefined)?.scheduleLabel)?.slice(0, 80),
+    needs: Array.isArray(a.catalogRequirements)
+      ? [...new Set((a.catalogRequirements as Array<Record<string, unknown>>).filter((r) => r?.credentialScope !== "owner").flatMap((r) => str(r?.service) ?? []))].slice(0, 4)
+      : [],
+    desktop: a.catalogRequiresDesktop === true,
   };
 }
 

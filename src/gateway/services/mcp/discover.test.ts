@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { discoverText, memoryCommunityApps, rankDiscover, toCommunityApp, type CommunityApp } from "./discover.js";
+import { discoverText, memoryCommunityApps, rankDiscover, toCommunityApp, toDiscoverMedia, type CommunityApp } from "./discover.js";
+import { appsCardCsp } from "./server.js";
 import { renderAppsCardHtml } from "./appsCard.js";
 
 const app = (slug: string, installs: number, category?: string, ns = "pub"): CommunityApp => ({
@@ -56,6 +57,34 @@ describe("papr_discover_apps ranking", () => {
   });
 });
 
+describe("discover listing details", () => {
+  it("keeps https listing media only, cover first, light/dark sets intact", () => {
+    const m = toDiscoverMedia([
+      { kind: "image", role: "gallery", url: "https://memory.papr.ai/v1/cloud/apps/media/n/s/1", alt: "Step one" },
+      { kind: "video", role: "cover", url: "https://memory.papr.ai/v1/cloud/apps/media/n/s/0", posterUrl: "https://memory.papr.ai/v1/cloud/apps/media/n/s/0?poster=1", scheme: "dark" },
+      { kind: "image", role: "cover", url: "javascript:alert(1)" },
+      { kind: "gif", role: "cover", url: "https://x.test/a" },
+      { kind: "image", role: "cover", url: "https://x.test/a\" onerror=\"x" },
+      null,
+    ]);
+    expect(m.map((x) => [x.role, x.kind, x.scheme])).toEqual([["cover", "video", "dark"], ["gallery", "image", undefined]]);
+    expect(m[0].poster).toContain("poster=1");
+    expect(toDiscoverMedia("nope")).toEqual([]);
+  });
+
+  it("reads description, schedule, what the visitor connects, and desktop-only", () => {
+    const a = toCommunityApp({ namespaceId: "n", slug: "s", description: "Long copy", catalogAutomation: { scheduleLabel: "Every weekday at 8am" },
+      catalogRequirements: [{ service: "LinkedIn", credentialScope: "user" }, { service: "OpenAI", credentialScope: "owner" }, { service: "LinkedIn" }],
+      catalogRequiresDesktop: true });
+    expect(a).toMatchObject({ description: "Long copy", automation: "Every weekday at 8am", needs: ["LinkedIn"], desktop: true });
+  });
+
+  it("lets the card load listing pictures from memory's media links", () => {
+    expect(appsCardCsp("https://memory-dev.papr.ai").resourceDomains).toEqual(expect.arrayContaining(["https://memory-dev.papr.ai", "https://memory.papr.ai", "https://files.papr.ai"]));
+    expect(appsCardCsp("http://localhost:8000").resourceDomains).not.toContain("http://localhost:8000");
+  });
+});
+
 describe("apps card", () => {
   it("is one standalone document with both views and no network calls", () => {
     const html = renderAppsCardHtml();
@@ -63,5 +92,9 @@ describe("apps card", () => {
     expect(html).toContain("papr_list_apps");
     expect(html).toContain("ui/initialize");
     expect(html).not.toMatch(/fetch\(/);
+    // Discover: hero + grid with Preview/Get, app page, motion only on hover, no carousel.
+    for (const bit of ["dc-hero", "dc-grid", "data-see", "data-get", "appPage(", "onmouseenter", "Show "]) expect(html).toContain(bit);
+    expect(html).not.toMatch(/autoplay/);
+    expect(html).not.toMatch(/overflow-x:\s*auto/);
   });
 });

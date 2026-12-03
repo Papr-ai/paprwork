@@ -86,6 +86,16 @@ export const SPIKE_CARD_URI = `ui://papr/card/open-app.${createHash("sha256").up
  */
 export const CARD_CSP = { resourceDomains: ["https://files.papr.ai", "https://storage.googleapis.com"] };
 
+/**
+ * The apps card also shows Community listing pictures. Memory serves those from a stable
+ * /v1/cloud/apps/media/... link that redirects to a signed storage URL, so its origin is allowed too.
+ */
+export function appsCardCsp(memoryBaseUrl: string = getMemoryServerBaseUrl()): { resourceDomains: string[] } {
+  let origin = "";
+  try { origin = new URL(memoryBaseUrl).origin; } catch { /* keep the default list */ }
+  return { resourceDomains: [...new Set([...CARD_CSP.resourceDomains, "https://memory.papr.ai", ...(origin.startsWith("https://") ? [origin] : [])])] };
+}
+
 /** Published card for one app view (built at publish into dist/cards/{view}.html). */
 export function appCardUri(namespaceId: string, slug: string, view: string, rev?: string): string {
   const v = rev ? `@${createHash("sha256").update(rev).digest("hex").slice(0, 10)}` : "";
@@ -190,7 +200,7 @@ export function buildMcpServer(
   if (deps.track) instrumentTools(server, deps.track);
 
   registerAppResource(server, "Your Papr apps", APPS_CARD_URI, { description: "Your Papr apps and Community picks" }, async () => ({
-    contents: [{ uri: APPS_CARD_URI, mimeType: RESOURCE_MIME_TYPE, text: renderAppsCardHtml(), _meta: { ui: { csp: CARD_CSP } } }],
+    contents: [{ uri: APPS_CARD_URI, mimeType: RESOURCE_MIME_TYPE, text: renderAppsCardHtml(), _meta: { ui: { csp: appsCardCsp() } } }],
   }));
 
   registerAppResource(server, "Papr app card", SPIKE_CARD_URI, { description: "Papr app card (spike)" }, async () => ({

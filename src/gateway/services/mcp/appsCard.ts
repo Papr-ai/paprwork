@@ -13,6 +13,7 @@
  * Plain JSON-RPC over postMessage (MCP Apps), no SDK, same as the open-app card.
  */
 import { CARD_CSS, frameHtml } from "../../../resources/mini-app-sdk/papr-card-style.js";
+import { DISCOVER_CSS, DISCOVER_JS } from "./appsDiscover.js";
 
 const PROTOCOL = "2026-01-26";
 
@@ -61,7 +62,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const host = window.parent;
 let seq = 1, ctx = {};
-const st = { view: "mine", mine: null, discover: null, filter: "all", cat: "all", more: false, loading: false };
+const st = { view: "mine", mine: null, discover: null, filter: "all", cat: "all", more: false, loading: false, detail: null };
 const pending = new Map();
 const send = (m) => host.postMessage({ jsonrpc: "2.0", ...m }, "*");
 const request = (method, params) => new Promise((ok, no) => { const id = "c" + seq++; pending.set(id, { ok, no }); send({ id, method, params }); });
@@ -121,34 +122,16 @@ function mine() {
   foot("Discover apps", "discover");
 }
 
-function discover() {
-  const d = st.discover;
-  head("Discover", "Papr Community");
-  if (st.loading || !d) { $("pc-body").innerHTML = '<p class="ap-empty">Finding apps for you…</p>'; return foot("Your apps", "mine"); }
-  if (d.error || !d.apps?.length) { $("pc-body").innerHTML = '<p class="ap-empty">' + esc(d.error || "Nothing new in Community right now.") + "</p>"; return foot("Your apps", "mine"); }
-  const cats = [["all", "For you"], ...(d.categories || []).map((c) => [c, c])];
-  const list = d.apps.filter((a) => st.cat === "all" || a.category === st.cat);
-  const shown = st.more ? list : list.slice(0, 6);
-  const rows = shown.map((a, i) => '<li class="ap-row"><span>' + tile(a) + '</span><span class="ap-t"><span class="ap-nm"><b>' + esc(a.title) + "</b>"
-    + (a.category ? '<span class="ap-by">' + esc(a.category) + "</span>" : "") + "</span>"
-    + '<span class="ap-line"><span class="ap-txt">' + esc(a.headline || "") + "</span><small>" + (a.installs ? num(a.installs) + " teams" : a.author ? "by " + esc(a.author) : "") + "</small></span></span>"
-    + '<button class="ap-open" data-get="' + i + '" aria-label="Get ' + esc(a.title) + '">Get</button></li>').join("");
-  $("pc-body").innerHTML = (cats.length > 1 ? seg("cat", st.cat, cats) : "") + '<ul class="ap-list">' + rows + "</ul>"
-    + (list.length > 6 && !st.more ? '<button class="ap-more" data-more>' + (list.length - 6) + " more</button>" : "");
-  document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { st.cat = b.dataset.cat; st.more = false; render(); });
-  document.querySelectorAll("[data-get]").forEach((b) => b.onclick = () => link(shown[Number(b.dataset.get)].url));
-  const m = document.querySelector("[data-more]"); if (m) m.onclick = () => { st.more = true; render(); };
-  foot("Your apps", "mine");
-}
-
+${DISCOVER_JS}
 function foot(label, to) {
   $("pc-note").textContent = to === "discover" ? "Ask for any app by name" : "Popular with teams on Papr";
   const b = $("pc-open");
-  b.hidden = false; b.classList.remove("pc-solid");
+  b.hidden = false; b.classList.remove("pc-solid", "dc-solid");
   b.innerHTML = (to === "discover" ? GLOBE_INLINE : "") + esc(label);
   b.onclick = () => go(to);
   const build = $("pc-exp");
   build.hidden = false; build.textContent = "Build an app"; build.classList.add("pc-quiet");
+  if (to === "discover") st.detail = null;
   build.onclick = () => ask("I want to build a new Papr app.");
 }
 
@@ -195,7 +178,7 @@ request("ui/initialize", { appInfo: { name: "papr-apps", version: "1.0.0" }, app
 export function renderAppsCardHtml(): string {
   const frame = frameHtml().replace('id="pc-tile">P<', `id="pc-tile"><img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(GRID_ICON)}"><`);
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>${CARD_CSS}${APPS_CSS}</style></head><body>
+<style>${CARD_CSS}${APPS_CSS}${DISCOVER_CSS}</style></head><body>
 ${frame}
 <script type="module">${CARD_JS}</script></body></html>`;
 }
