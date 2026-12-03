@@ -1,8 +1,8 @@
 /**
  * papr_discover_apps: Community apps the user doesn't have yet, so they can browse instead of search.
  *
- * Source: memory GET /v1/cloud/apps/community (public, listed apps, with installCount,
- * catalogCategory and catalogHeadline). Ranked by how many teams installed each one; apps the
+ * Source: memory GET /v1/cloud/apps/accessible?scope=community (the Community apps admins
+ * approved for AI assistants), with install counts from /v1/cloud/apps/community. Ranked by how many teams installed each one; apps the
  * user can already open are left out. Categories become one row of chips, most common first.
  */
 import type { McpCaller } from "./auth.js";
@@ -147,15 +147,29 @@ export async function signDiscover(r: DiscoverResult, sign?: MediaSigner): Promi
   return { ...r, apps };
 }
 
+/**
+ * Which Community apps AI assistants may show is decided in memory by the Community App
+ * Approvals app (per-app On / Off / Auto, Contributor+ only, kill switch). That decision
+ * lives on /apps/accessible?scope=community, so it is the source of truth here: an app that
+ * isn't on it is never shown. /apps/community only adds install counts for ranking, best-effort.
+ */
 export function memoryCommunityApps(memoryBaseUrl: string, caller: McpCaller, fetchImpl: typeof fetch = fetch): CommunityAppsFn {
-  const list = async () => {
-    const res = await fetchImpl(`${memoryBaseUrl.replace(/\/$/, "")}/v1/cloud/apps/community`, {
+  const base = memoryBaseUrl.replace(/\/$/, "");
+  const get = async (path: string, ms: number): Promise<Array<Record<string, unknown>>> => {
+    const res = await fetchImpl(`${base}${path}`, {
       headers: { accept: "application/json", "X-Session-Token": caller.sessionToken },
-      signal: AbortSignal.timeout(8_000),
+      signal: AbortSignal.timeout(ms),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { apps?: Array<Record<string, unknown>> };
-    return (data.apps ?? []).flatMap((a) => toCommunityApp(a) ?? []);
+    return ((await res.json()) as { apps?: Array<Record<string, unknown>> }).apps ?? [];
+  };
+  const list = async () => {
+    const [approved, counts] = await Promise.all([
+      get("/v1/cloud/apps/accessible?scope=community", 10_000),
+      get("/v1/cloud/apps/community", 8_000).catch(() => [] as Array<Record<string, unknown>>),
+    ]);
+    const installs = new Map(counts.map((a) => [String(a.appId ?? ""), a.installCount]));
+    return approved.flatMap((a) => toCommunityApp({ ...a, installCount: a.installCount ?? installs.get(String(a.appId ?? "")) }) ?? []);
   };
   return Object.assign(list, { sign: memoryMediaSigner(caller, fetchImpl, memoryBaseUrl) });
 }
