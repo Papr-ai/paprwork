@@ -8,6 +8,7 @@ import type { AppBackendBundleManifest } from "../../utils/miniAppBackendBuild.j
 import { parseAppBackendManifest } from "./appBackendManifest.js";
 import type { AppRuntimeRouteAuth } from "./types.js";
 import { fetchCachedRuntimeRepoFile, resolveAppCacheRevision } from "./cloudAppHostCache.js";
+import { fetchRuntimeRepoFile } from "./memoryRuntimeClient.js";
 
 const BACKEND_MANIFEST_PATH = "backend/manifest.json";
 const BACKEND_BUNDLE_PATH = "backend/bundle.json";
@@ -83,17 +84,28 @@ export async function loadBackendHandlerContent(
     return cached;
   }
 
-  const cacheOpts = opts?.bypassFresh ? { bypassFresh: true as const } : undefined;
-  const handlerFile = await fetchCachedRuntimeRepoFile(auth, handlerPath, cacheOpts);
-  if (!handlerFile) {
-    // The manifest names a handler the repo doesn't have: an incomplete
-    // publish. The publisher has to republish, so it's a 404, not a host 500.
-    throw Object.assign(new Error(`Backend handler not found: ${handlerPath}. Republish the app.`), {
-      status: 404,
-    });
+  const handlerFile = await fetchCachedRuntimeRepoFile(auth, handlerPath, {
+    bypassFresh: opts?.bypassFresh === true,
+    strict: true,
+  });
+  if (handlerFile) {
+    artifacts.handlers.set(handlerPath, handlerFile.content);
+    return handlerFile.content;
   }
-  artifacts.handlers.set(handlerPath, handlerFile.content);
-  return handlerFile.content;
+  // A miss becomes a 404 that doesn't count against host uptime, so confirm
+  // it first. Raw GitHub also answers 404 when the repo token is bad; the
+  // memory server checks access itself and only 404s for a missing file.
+  // Fetch failures throw and stay 5xx.
+  const confirmed = await fetchRuntimeRepoFile(auth, handlerPath);
+  if (confirmed) {
+    artifacts.handlers.set(handlerPath, confirmed.content);
+    return confirmed.content;
+  }
+  // The manifest names a handler the repo doesn't have: an incomplete
+  // publish. The publisher has to republish, so it's a 404, not a host 500.
+  throw Object.assign(new Error(`Backend handler not found: ${handlerPath}. Republish the app.`), {
+    status: 404,
+  });
 }
 
 export function invalidateBackendArtifactCacheForPublishedApp(

@@ -423,6 +423,12 @@ export async function fetchCachedRuntimeRepoFile(
      * Bypasses the GCS L2 cache too (it holds the same possibly-stale copy).
      */
     bypassFresh?: boolean;
+    /**
+     * Return null only when origin says the file doesn't exist; rethrow fetch
+     * failures. Callers that turn a miss into a 4xx need this so an outage
+     * isn't reported as the publisher's mistake.
+     */
+    strict?: boolean;
   },
 ): Promise<{ content: string; contentType: string } | null> {
   const revision = await getAppCacheRevision(auth, opts?.bypassFresh === true);
@@ -438,11 +444,12 @@ export async function fetchCachedRuntimeRepoFile(
         gcsCachePut(key, file, Date.now() + REPO_FILE_FRESH_MS);
       }
       return file;
-    } catch {
+    } catch (err) {
       // Origin refetch failed — fall back to cached hit only (never a cached miss).
       if (entry?.value && now <= entry.staleUntil) {
         return entry.value;
       }
+      if (opts?.strict) throw err;
       return null;
     }
   }
