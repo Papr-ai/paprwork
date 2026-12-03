@@ -87,7 +87,7 @@ export function goalsKey(goals: AttributionGoal[]): string {
 export function criteriaFor(goals: AttributionGoal[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const g of goals) out[g.id] = g.scope ? `${g.title}. Counts: ${g.scope}` : g.title;
-  out[NONE] = "Product maintenance, bug fixes, tooling setup, personal admin, or anything that serves none of these goals";
+  out[NONE] = "Personal admin, one-off tooling setup, or anything that serves none of these goals. Not NONE: bug fixes, stability or sync work that a goal above covers";
   return out;
 }
 

@@ -18,6 +18,7 @@
  * Pen never reshuffles a saved three; a slot is only refilled when its goal is closed or removed.
  */
 
+import { workedInFromToolCalls, workedInLine } from "./focusAppEvidence.js";
 import { promises as fs } from "fs";
 import path from "path";
 import { getPaprDataDir, getPaprWorkspaceDir } from "../../core/utils/paprRoot.js";
@@ -196,9 +197,30 @@ async function readChats(now: number): Promise<{ chats: ActivityChat[]; corpus: 
         )
         .all() as Array<{ title: string | null; topics: string | null }>
     ).map((r) => `${r.title ?? ""} ${r.topics ?? ""}`);
+    const titleById = await readAppTitles();
+    const toolRows = db
+      .prepare(
+        `SELECT m.chat_id AS chatId, m.tool_calls AS tc FROM messages m
+          WHERE m.role = 'assistant' AND m.timestamp >= @since30 AND m.tool_calls IS NOT NULL
+            AND (m.tool_calls LIKE '%edit_app_file%' OR m.tool_calls LIKE '%edit_file%' OR m.tool_calls LIKE '%write_file%'
+              OR m.tool_calls LIKE '%run_job%' OR m.tool_calls LIKE '%create_app%' OR m.tool_calls LIKE '%update_job%')`,
+      )
+      .all({ since30 }) as Array<{ chatId: string; tc: string }>;
+    const rawByChat = new Map<string, string[]>();
+    for (const r of toolRows) rawByChat.set(r.chatId, [...(rawByChat.get(r.chatId) ?? []), r.tc]);
     const chats = rows.map((r) => ({
       id: r.id,
-      text: [r.title, r.topics, r.summary].filter(Boolean).join(" \n "),
+      text: [
+        r.title,
+        (() => {
+          const w = workedInFromToolCalls(rawByChat.get(r.id) ?? []);
+          return workedInLine(w.appIds, w.repos, titleById);
+        })(),
+        r.topics,
+        r.summary,
+      ]
+        .filter(Boolean)
+        .join(" \n "),
       updatedAt: r.updatedAt,
       hours7: r.ms7 / 3_600_000,
       hours30: r.ms30 / 3_600_000,
@@ -236,6 +258,15 @@ async function readOpenTasks(): Promise<OpenTask[]> {
     return (await readWorkspaceTasks({ status: "open" })).tasks as OpenTask[];
   } catch {
     return [];
+  }
+}
+
+async function readAppTitles(): Promise<Map<string, string>> {
+  try {
+    const list = JSON.parse(await fs.readFile(path.join(getPaprDataDir(), "apps.json"), "utf8")) as Array<{ id?: string; title?: string }>;
+    return new Map(list.filter((a) => a.id && a.title).map((a) => [a.id!.toLowerCase(), a.title!]));
+  } catch {
+    return new Map();
   }
 }
 
