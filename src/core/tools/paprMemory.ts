@@ -223,7 +223,7 @@ const searchMemorySchema = z
       "'cohere' — Cohere rerank-v3.5 cross-encoder (default if omitted). " +
       "'openai' — OpenAI reranking (gpt-5-nano or gpt-5-mini). " +
       "'papr_enhanced' — Papr graph rerank (uses knowledge graph structure). " +
-      "'papr_max' — Papr graph rerank + cross-encoder + EGR (highest accuracy, slower). " +
+      "'papr_max' — Papr graph rerank + cross-encoder + EGR (very slow, can take minutes; only when the user asks for the deepest search — prefer 'papr_enhanced'). " +
       "Default is 'cohere' when omitted.",
     ),
   rerankingModel: z
