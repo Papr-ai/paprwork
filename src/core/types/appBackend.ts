@@ -31,6 +31,39 @@ export interface AppBackendActionSpec {
    * SQL scopes rows via `:caller_id`, which the host binds from the sign-in.
    */
   acl?: "public" | "members" | "caller" | string[];
+  /**
+   * Makes this action a signed webhook: reachable at
+   * `https://apps.papr.ai/hooks/{namespaceId}/{slug}/{action}` with no Papr
+   * sign-in. Every request must pass `verify` (checked server-side with an owner
+   * vault key) before the handler starts. Webhook actions are NOT callable via
+   * /api/app/backend in the cloud, and they write only to shared databases.
+   */
+  webhook?: AppBackendWebhookSpec;
+}
+
+export type AppBackendWebhookMethod = "GET" | "POST" | "PUT" | "PATCH";
+
+/**
+ * How a webhook request proves it came from the sender.
+ *   token        shared secret in a header (or query param), constant-time compared
+ *   hmac-sha256  HMAC of the raw body in a header (hex or base64, optional prefix)
+ *   github       X-Hub-Signature-256: sha256=<hex>
+ *   stripe       Stripe-Signature: t=…,v1=… (timestamp-bound)
+ *   slack        X-Slack-Signature: v0=<hex> + X-Slack-Request-Timestamp (timestamp-bound)
+ */
+export type AppBackendWebhookVerify =
+  | { type: "token"; key: string; header?: string; query?: string; prefix?: string }
+  | { type: "hmac-sha256"; key: string; header: string; encoding?: "hex" | "base64"; prefix?: string }
+  | { type: "github"; key: string }
+  | { type: "stripe"; key: string; toleranceSec?: number }
+  | { type: "slack"; key: string; toleranceSec?: number };
+
+export interface AppBackendWebhookSpec {
+  /** Allowed HTTP methods. Default ["POST"]. */
+  methods: AppBackendWebhookMethod[];
+  verify: AppBackendWebhookVerify;
+  /** Header carrying the sender's delivery id (exposed as PAPR_WEBHOOK_DELIVERY_ID). */
+  deliveryIdHeader?: string;
 }
 
 export type AppBackendEffect = "read" | "write" | "external";

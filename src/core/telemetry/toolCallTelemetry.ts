@@ -9,6 +9,8 @@
  *  - shell: which shell executed it (cmd / powershell / bash / zsh / …)
  */
 
+import { getAgentShellCommand } from "../utils/platform.js";
+
 export type ToolErrorCategory =
   | "command_not_found"
   | "syntax_error"
@@ -66,12 +68,8 @@ export function commandHead(command: unknown): string {
 }
 
 export function currentShellName(): string {
-  const shell =
-    process.platform === "win32"
-      ? process.env.COMSPEC || "cmd.exe"
-      : process.env.SHELL || "/bin/bash";
-  const base = (shell.split(/[\\/]/).pop() ?? "").toLowerCase();
-  return base.replace(/\.exe$/, "") || "unknown";
+  // The bash tool's actual shell: "git-bash" on Windows when bundled/installed, else cmd / zsh / bash.
+  return getAgentShellCommand("").name;
 }
 
 /**

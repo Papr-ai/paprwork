@@ -1,6 +1,6 @@
 {
   "name": "paprwork",
-  "version": "2.7.14",
+  "version": "2.7.15",
   "description": "Papr Work — build software that runs your work, and gets smarter the more you use it",
   "main": "./src/electron/main.cjs",
   "type": "module",
@@ -200,7 +200,7 @@
     "build:native:coreml": "node scripts/build-coreml-helper.mjs --strict",
     "dist:mac": "npm run build && npm run build:native:coreml && electron-builder --mac --arm64",
     "dist:mac:universal": "npm run build && npm run build:native:coreml && electron-builder --mac --arm64 --x64",
-    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:win": "npm run build && node scripts/fetch-win-git.mjs && electron-builder --win --x64",
     "dist:linux": "npm run build && electron-builder --linux --x64",
     "dev:devenv": "node scripts/dev-devenv.mjs"
   },

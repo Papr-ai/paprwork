@@ -89,6 +89,7 @@ export function runtimeAuthPayload(
     payload.external_user_id = auth.externalUserId;
     payload.user_id = auth.externalUserId;
   }
+  if (auth.webhookGrant) payload.webhookGrant = auth.webhookGrant;
   return payload;
 }
 
@@ -984,5 +985,73 @@ export async function recordRuntimeTursoDbChanged(
     throw new Error(
       `Runtime turso-db-changed failed (${res.status}): ${(await res.text()).slice(0, 200)}`,
     );
+  }
+}
+
+export interface RuntimeWebhookVerifyResult {
+  grant: string;
+  duplicate: boolean;
+  inFlight: boolean;
+  deliveryId?: string | null;
+  orgId: string;
+  namespaceId: string;
+  userId: string;
+  appId: string;
+}
+
+/**
+ * Ask memory to check a webhook signature. Host key only — the signing secret
+ * lives in the publisher's vault and never comes back here.
+ * Returns the HTTP status on refusal so the route can mirror it.
+ */
+export async function verifyRuntimeWebhook(input: {
+  namespaceId: string;
+  slug: string;
+  action: string;
+  method: string;
+  headers: Record<string, string>;
+  query: Record<string, string>;
+  body: Buffer;
+}): Promise<{ ok: true; result: RuntimeWebhookVerifyResult } | { ok: false; status: number }> {
+  const res = await runtimeFetch(
+    `${getMemoryServerBaseUrl()}/v1/cloud/apps/runtime/webhook/verify`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Cloud-App-Host-Key": getCloudAppHostKey(),
+      },
+      body: JSON.stringify({
+        namespaceId: input.namespaceId,
+        slug: input.slug,
+        action: input.action,
+        method: input.method,
+        headers: input.headers,
+        query: input.query,
+        bodyB64: input.body.toString("base64"),
+      }),
+    },
+    15_000,
+  );
+  if (!res.ok) return { ok: false, status: res.status };
+  return { ok: true, result: (await res.json()) as RuntimeWebhookVerifyResult };
+}
+
+/** Mark the delivery processed (ok) or release it so the sender's retry runs. */
+export async function completeRuntimeWebhook(grant: string, ok: boolean): Promise<void> {
+  const res = await runtimeFetch(
+    `${getMemoryServerBaseUrl()}/v1/cloud/apps/runtime/webhook/complete`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Cloud-App-Host-Key": getCloudAppHostKey(),
+      },
+      body: JSON.stringify({ grant, ok }),
+    },
+    10_000,
+  );
+  if (!res.ok) {
+    throw new Error(`Runtime webhook complete failed (${res.status})`);
   }
 }

@@ -4,6 +4,7 @@ node_modules
 # Build outputs
 dist/
 release/
+build/win-git/
 
 # Environment
 .env.*

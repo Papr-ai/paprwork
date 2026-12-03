@@ -6,11 +6,14 @@ import { TunnelError, type TunnelRequest } from "./apiTunnel.js";
 
 const REF = { namespaceId: "ns1", slug: "crm" };
 
+const ACTIONS = [{ name: "list_candidates", effect: "read" }, { name: "send_offer", effect: "external" }];
+
 async function connect(tunnel: Tunnel, allowed = () => true) {
   const server = new McpServer({ name: "t", version: "0" });
   registerDataTools(server, {
     tunnel,
     allowed,
+    actionsOf: () => ACTIONS,
     resolve: (i) => {
       if (i.slug === "crm" || i.url) return REF;
       throw new TunnelError("Give the app's apps.papr.ai link, or its namespaceId and slug.");
@@ -25,13 +28,15 @@ async function connect(tunnel: Tunnel, allowed = () => true) {
 const txt = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
 
 describe("data and job tools", () => {
-  it("registers six tools with read-only vs destructive hints", async () => {
+  it("registers the data tools with read-only vs destructive hints", async () => {
     const c = await connect(async () => ({ status: 200, body: {} }));
     const tools = (await c.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toEqual(["papr_db_query", "papr_db_schema", "papr_db_write", "papr_job_status", "papr_list_jobs", "papr_run_job"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["papr_db_query", "papr_db_read", "papr_db_schema", "papr_db_write", "papr_job_status", "papr_list_jobs", "papr_run_job", "papr_run_read_action"]);
     const hint = (n: string) => tools.find((t) => t.name === n)!.annotations;
     expect(hint("papr_db_query")?.readOnlyHint).toBe(true);
     expect(hint("papr_db_write")?.destructiveHint).toBe(true);
+    expect(hint("papr_db_read")?.readOnlyHint).toBe(true);
+    expect(hint("papr_run_read_action")?.readOnlyHint).toBe(true);
     expect(hint("papr_run_job")?.destructiveHint).toBe(true);
   });
 
@@ -103,6 +108,41 @@ describe("data and job tools", () => {
     const r = await c.callTool({ name: "papr_db_schema", arguments: { slug: "crm" } });
     expect(r.isError).toBe(true);
     expect(txt(r)).toMatch(/isn't available in this connector/);
+  });
+
+  it("db_read sends table + filters to /api/db/acl-read, never SQL", async () => {
+    const seen: TunnelRequest[] = [];
+    const c = await connect(async (req) => { seen.push(req); return { status: 200, body: { rows: [{ id: 1 }], filtered: true } }; });
+    const r = await c.callTool({ name: "papr_db_read", arguments: { slug: "crm", table: "candidates", columns: ["id"], where: [{ column: "stage", value: "onsite" }], limit: 5 } });
+    expect(seen[0]).toMatchObject({ ...REF, method: "POST", path: "/api/db/acl-read", body: { table: "candidates", columns: ["id"], where: [{ column: "stage", value: "onsite" }], limit: 5 } });
+    expect(JSON.stringify(seen[0].body)).not.toMatch(/sql/i);
+    expect(txt(r)).toMatch(/^1 rows \(only rows shared with the user\)/);
+  });
+
+  it("db_read rejects table names that aren't plain identifiers", async () => {
+    const c = await connect(async () => { throw new Error("should not be called"); });
+    const r = await c.callTool({ name: "papr_db_read", arguments: { slug: "crm", table: "x; DROP TABLE y" } });
+    expect(r.isError).toBe(true);
+  });
+
+  it("private-table refusal on db_query points to papr_db_read", async () => {
+    const c = await connect(async () => ({ status: 403, body: { error: 'Table "candidates" is private', code: "table_private" } }));
+    const r = await c.callTool({ name: "papr_db_query", arguments: { slug: "crm", sql: "SELECT * FROM candidates" } });
+    expect(txt(r)).toMatch(/papr_db_read/);
+  });
+
+  it("run_read_action runs read actions only", async () => {
+    const seen: TunnelRequest[] = [];
+    const c = await connect(async (req) => { seen.push(req); return { status: 200, body: { candidates: [] } }; });
+    const ok = await c.callTool({ name: "papr_run_read_action", arguments: { slug: "crm", action: "list_candidates", params: { limit: 5 } } });
+    expect(ok.isError).toBeFalsy();
+    expect(seen[0]).toMatchObject({ method: "POST", path: "/api/app/backend/list_candidates", body: { params: { limit: "5" } } });
+    const write = await c.callTool({ name: "papr_run_read_action", arguments: { slug: "crm", action: "send_offer" } });
+    expect(write.isError).toBe(true);
+    expect(txt(write)).toMatch(/card/);
+    const unknown = await c.callTool({ name: "papr_run_read_action", arguments: { slug: "crm", action: "nope" } });
+    expect(txt(unknown)).toMatch(/list_candidates/);
+    expect(seen).toHaveLength(1);
   });
 
   it("unknown app ref gives a plain hint", async () => {

@@ -107,6 +107,9 @@ export const MEASURED_CORE_TOOL_IDS: readonly string[] = [
   // Hand-placed: brand changes must go through the confirm card. Deferred, the agent
   // falls back to hand-editing brand.json, which skips the card.
   "update_brand",
+  // Hand-placed: "open X here / on the right" must work without a discovery round-trip,
+  // or the agent falls back to webview_launch_app, a hidden preview the user never sees.
+  "open_app_beside_chat",
 ];
 
 /** Discovery and dispatch. Never deferred, or deferred tools are unreachable. */

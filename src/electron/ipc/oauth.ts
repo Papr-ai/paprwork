@@ -136,8 +136,17 @@ async function persistOAuthConnection(
   await syncOAuthTokenToApiKeys(provider, tokenInput.accessToken);
   trackOAuthStep(provider, "key_synced", options);
 
-  trackOAuthStep(provider, "connected", options);
-  trackOAuthCompleted(provider, options);
+  // Record the ChatGPT plan so support can see why a model is refused
+  // (Free / Go only get Luna through Codex) without asking the user.
+  const planType =
+    provider === "openai"
+      ? (await import("../../gateway/utils/chatgptPlan.js")).readChatGptPlanType(
+          tokenInput.accessToken,
+        )
+      : null;
+  const connectedProps = planType ? { ...options, plan_type: planType } : options;
+  trackOAuthStep(provider, "connected", connectedProps);
+  trackOAuthCompleted(provider, connectedProps);
   sendOAuthStatus(provider, "connected");
 }
 
@@ -771,11 +780,17 @@ export async function initializeOAuthIPC(
 
       const isExpired = oauthTokenStorage!.isTokenExpired(token, 0);
 
+      // Free / Go only get Luna through ChatGPT sign-in; the UI defaults to it.
+      const planType = (
+        await import("../../gateway/utils/chatgptPlan.js")
+      ).readChatGptPlanType(token.accessToken);
+
       return {
         connected: true,
         accountId: token.accountId,
         expiresAt: token.expiresAt,
         isExpired,
+        planType,
         // An expired token that can still be refreshed renews itself on the
         // next request, so the card must not raise an alarm about it. Only one
         // that has expired with no way back needs the user. Without this the

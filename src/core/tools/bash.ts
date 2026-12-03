@@ -253,7 +253,7 @@ import {
   detectNamespaceGitTrapCommand,
 } from "../utils/namespaceGitTrapGuard.js";
 import { isPaprAppsOrJobsSearchPath } from "../utils/paprAgentPaths.js";
-import { getShellCommand } from "../utils/platform.js";
+import { getAgentShellCommand } from "../utils/platform.js";
 import { classifyChildProcessError, isSpawnResourceError } from "../utils/childProcessErrors.js";
 import { notifySpawnResourceError } from "../utils/spawnResourceErrorHandler.js";
 import { execShellCommand } from "../utils/shellExec.js";
@@ -728,12 +728,12 @@ async function executeBackgroundedCommand(
   gov?: BashGovernorHandle,
 ): Promise<ToolResult<BashOutput>> {
   return new Promise((resolve) => {
-    const [shellPath, shellArgs] = getShellCommand(command);
+    const sh = getAgentShellCommand(command);
 
     // Spawn detached with stdio ignored to prevent hanging on orphaned pipes
-    const proc = spawn(shellPath, shellArgs, {
+    const proc = spawn(sh.shell, sh.args, {
       cwd: cwd || process.cwd(),
-      env: Object.keys(env).length > 0 ? { ...process.env, ...env } : process.env,
+      env: sh.env(Object.keys(env).length > 0 ? { ...process.env, ...env } : process.env),
       detached: true,
       stdio: "ignore", // Critical: don't inherit stdio pipes
     });
@@ -1119,6 +1119,7 @@ async function executeBashCommandInner(
           timeout,
           maxBuffer: 100 * 1024 * 1024,
           env: mergedExecEnv,
+          agentShell: true,
           onSpawn: gov.onSpawn,
         }));
       } finally {
@@ -1490,10 +1491,10 @@ async function executeBashCommandStreamingInner(
     let stderrData = "";
     let killTimer: NodeJS.Timeout | null = null;
 
-    const [shellPath, shellArgs] = getShellCommand(command);
-    const proc = spawn(shellPath, shellArgs, {
+    const sh = getAgentShellCommand(command);
+    const proc = spawn(sh.shell, sh.args, {
       cwd: cwd || process.cwd(),
-      env: env ? { ...process.env, ...(env as Record<string, string>) } : process.env,
+      env: sh.env(env ? { ...process.env, ...(env as Record<string, string>) } : process.env),
       timeout,
       stdio: SPAWN_STDIO_IGNORE_IN,
     });

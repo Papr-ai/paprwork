@@ -101,7 +101,7 @@ Operating System (macOS/Windows/Linux)
 - `dialog.showMessageBox(options)` - Alert/confirm dialogs
 - `clipboard.writeText(text)` - Copy to clipboard
 - `clipboard.readText()` - Read from clipboard
-- `notification.show(options)` - Native OS notifications
+- `notification.show(options)` - Legacy. New apps use `papr.notify` (kinds in metadata.json, teammates via `to`)
 - `app.getPath(name)` - Get standard paths (downloads, documents, etc.)
 
 **Security measures:**
@@ -174,10 +174,7 @@ async function exportUsers() {
   });
   
   if (!result.canceled) {
-    await window.paprAPI.invoke('notification.show', {
-      title: 'Export Complete',
-      body: `Saved ${users.length} users`
-    });
+    await papr.notify({ kind: 'export.done', title: `Saved ${users.length} users` });
   }
 }
 ```
@@ -195,10 +192,7 @@ function emailSupport() {
 ```typescript
 async function copyLink() {
   await window.paprAPI.invoke('clipboard.writeText', shareUrl);
-  await window.paprAPI.invoke('notification.show', {
-    title: 'Link Copied',
-    body: 'Share link copied to clipboard'
-  });
+  showToast('Link copied'); // in-app feedback; not a notification
 }
 ```
 
@@ -266,7 +260,7 @@ const ALLOWED_APIS = {
    - "Email me" → `shell.openExternal` with mailto:
    - "Open GitHub" → `shell.openExternal` with https:
    - "Copy Link" → `clipboard.writeText`
-   - "Notify" → `notification.show`
+   - "Notify" → `papr.notify({ kind })` (declared in metadata.json)
 
 2. Verify:
    - CSV saves to chosen location
@@ -284,7 +278,7 @@ await window.paprAPI.invoke('shell.openExternal', 'https://github.com');
 await window.paprAPI.invoke('clipboard.writeText', 'test');
 // → Copies to clipboard
 
-await window.paprAPI.invoke('notification.show', { title: 'Test', body: 'Hi!' });
+await papr.notify({ kind: 'test.ping', title: 'Hi!' }); // kind declared in metadata.json
 // → Shows notification
 ```
 
@@ -296,7 +290,7 @@ await window.paprAPI.invoke('notification.show', { title: 'Test', body: 'Hi!' })
 | Open mailto: | ❌ Opens in iframe | ✅ Opens Mail.app |
 | Open https: | ❌ Opens in iframe | ✅ Opens browser |
 | Copy to clipboard | ❌ Permission denied | ✅ `clipboard.writeText` |
-| Show notification | ❌ No access | ✅ `notification.show` |
+| Show notification | ❌ No access | ✅ `papr.notify` (kinds in metadata.json) |
 | Add new action | ❌ Requires backend API endpoint | ✅ Add to whitelist (3 lines) |
 
 ## Future Enhancements (Optional)

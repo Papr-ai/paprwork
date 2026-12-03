@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-23T20:04:10.385Z",
-  "entryCount": 224,
+  "generatedAt": "2026-12-02T22:39:08.095Z",
+  "entryCount": 233,
   "entries": [
     {
       "id": "access-members",
@@ -499,7 +499,7 @@
     {
       "id": "agent-tool-create_database",
       "title": "create_database",
-      "summary": "Create an independent SQLite database (registry entry + local file). Schema: papr_db_create_migration({ dbId, name, sql }) — names, writes and applies the migration. Never write_file/bash into migrations/ (blocked; applied migrations are immutable). Every synced table MUST have a PRIMARY KEY (INTEGER or TEXT) — required for cloud sync and row versioning. Next: attach_database({ appId, dbId, alias }) so the mini-app can read/write via /api/db/* with sourceId. Jobs that fill the DB: create_job({ writeDbIds: [dbId] }). isolation: 'shared' (default) or 'per-user' (separate Turso DB per signed-i...",
+      "summary": "Create an independent SQLite database (registry entry + local file). Schema: papr_db_create_migration({ dbId, name, sql }) — names, writes and applies the migration. Never write_file/bash into migrations/ (blocked; applied migrations are immutable). Every synced table MUST have a PRIMARY KEY — required for cloud sync and row versioning. Use a natural TEXT key (e.g. 'repo#123') or a random one (id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(12))))), never INTEGER/AUTOINCREMENT: every desktop counts its own ids, so synced copies hand out the same id twice. Next: attach_database({ appId, db...",
       "surfaces": [
         "agent-tool"
       ],
@@ -634,7 +634,7 @@
     {
       "id": "agent-tool-create_sub_agent",
       "title": "create_sub_agent",
-      "summary": "Create or update a persistent sub-agent profile. Specify icon (robot, search, code, pen, chart) for sidebar/mini-chat. If allowedToolIds not specified, defaults to ['bash', 'read_file', 'write_file'].",
+      "summary": "Create or update a persistent sub-agent profile. Specify icon (robot, search, code, pen, chart) for sidebar/mini-chat. If allowedToolIds not specified, defaults to ['bash', 'read_file', 'write_file']. runtime shapes the run: replace the system prompt, switch memory/wiki context, tools or web search off. Prompt caching and context trimming stay on unless there is a specific reason. Bare model (writer/classifier/scorer): runtime: { systemPromptMode: 'replace', memoryContext: false, wikiContext: false, tools: false }.",
       "surfaces": [
         "agent-tool"
       ],
@@ -911,6 +911,25 @@
       "playbookRef": "preloaded-app-and-jobs-guide"
     },
     {
+      "id": "agent-tool-enrich_companies",
+      "title": "enrich_companies",
+      "summary": "Get details for companies you already have (by domain): name, description and web authority. Location, size, tech used and open roles are returned when known (coverage is still sparse). Unknown domains come back in notFound; brand-new ones may be pending.",
+      "surfaces": [
+        "agent-tool"
+      ],
+      "runtimes": [
+        "desktop"
+      ],
+      "toolId": "enrich_companies",
+      "keywords": [
+        "enrich_companies",
+        "enrich",
+        "companies",
+        "tool",
+        "agent"
+      ]
+    },
+    {
       "id": "agent-tool-evaluate_run",
       "title": "evaluate_run",
       "summary": "Manually trigger evaluation of a job run against its execution recipe. Returns detailed scoring across all rubric dimensions. Use when autoEvaluate is off, or to re-evaluate a specific run.",
@@ -949,6 +968,25 @@
         "agent"
       ],
       "playbookRef": "preloaded-app-and-jobs-guide"
+    },
+    {
+      "id": "agent-tool-find_companies",
+      "title": "find_companies",
+      "summary": "Find companies from Papr's company dataset. Pass `like` (seed domains) for lookalikes, `filters` for structured criteria, or both (lookalikes narrowed by filters). Returns domain, name and match score. Free-text descriptions aren't supported yet: give example domains instead. Use enrich_companies for details.",
+      "surfaces": [
+        "agent-tool"
+      ],
+      "runtimes": [
+        "desktop"
+      ],
+      "toolId": "find_companies",
+      "keywords": [
+        "find_companies",
+        "find",
+        "companies",
+        "tool",
+        "agent"
+      ]
     },
     {
       "id": "agent-tool-follow_up_mention",
@@ -1059,7 +1097,7 @@
     {
       "id": "agent-tool-get_cloud_app_publish",
       "title": "get_cloud_app_publish",
-      "summary": "Get cloud publish status for a mini-app (apps.papr.ai).\n\nReturns live status, slug, loginAccess, externalLink, codeAccess (off | install), requireSignIn, perUserIsolation, Community listing, URLs, and **lineage** (mode fork|track, source.slug) when installed via install_cloud_app.\n\nIf the copy is on the team's shared data (lineage.databasePolicy shared), also returns trackInstallWarning: code changes go to the owner with submit_cloud_app_pr, and shared rows sync with push_cloud_sync. A copy on its own data has no warning and publishes to its own link.\n\n**Prefer this over export_app_bundle**...",
+      "summary": "Get cloud publish status for a mini-app (apps.papr.ai).\n\nShare `shareLink` as-is.\n\nReturns live status, slug, loginAccess, externalLink, codeAccess (off | install), requireSignIn, perUserIsolation, Community listing, URLs, and **lineage** (mode fork|track, source.slug) when installed via install_cloud_app.\n\nIf the copy is on the team's shared data (lineage.databasePolicy shared), also returns trackInstallWarning: code changes go to the owner with submit_cloud_app_pr, and shared rows sync with push_cloud_sync. A copy on its own data has no warning and publishes to its own link.\n\n**Prefer thi...",
       "surfaces": [
         "agent-tool"
       ],
@@ -1270,7 +1308,7 @@
     {
       "id": "agent-tool-get_key",
       "title": "get_key",
-      "summary": "Check whether a custom API key exists without exposing its value. If the key does not exist, guide the user to add it in Settings → API Keys → Custom API Keys.",
+      "summary": "Check whether a custom API key exists without exposing its value. If the key does not exist, guide the user to add it in Settings → Integration Keys.",
       "surfaces": [
         "agent-tool"
       ],
@@ -1906,7 +1944,7 @@
     {
       "id": "agent-tool-list_keys",
       "title": "list_keys",
-      "summary": "List all custom API keys configured in Settings. Returns metadata (name, description, permission) but NOT values. Use this to check what keys are available before trying to use them.",
+      "summary": "List all custom API keys configured in Settings. Returns metadata (name, description, permission, sharedWith) but NOT values. Use this to check what keys are available before trying to use them. sharedWith shows who else can use each key; to give a teammate a key, the owner changes Who can use it in Settings → Integration Keys (never send values over chat, email or password managers).",
       "surfaces": [
         "agent-tool"
       ],
@@ -2100,6 +2138,28 @@
       ]
     },
     {
+      "id": "agent-tool-open_app_beside_chat",
+      "title": "open_app_beside_chat",
+      "summary": "Show an installed mini-app to the user on the right of this chat (split view). Not installed? install_cloud_app first. webview_launch_app is a hidden test preview.",
+      "surfaces": [
+        "agent-tool"
+      ],
+      "runtimes": [
+        "desktop"
+      ],
+      "toolId": "open_app_beside_chat",
+      "keywords": [
+        "open_app_beside_chat",
+        "open",
+        "app",
+        "beside",
+        "chat",
+        "tool",
+        "agent"
+      ],
+      "playbookRef": "preloaded-app-and-jobs-guide"
+    },
+    {
       "id": "agent-tool-page_wait_for",
       "title": "page_wait_for",
       "summary": "Wait for page content. Pick target based on what you are testing:\n• target='mini_app' — AFTER webview_launch_app when verifying a Papr mini-app preview\n• target='browser' — AFTER browser_navigate or prepare_browser (Papr Chrome, headless Playwright, or embedded Electron fallback)\nEMBEDDED ELECTRON FALLBACK ONLY (when Google Chrome is not installed): use ONLY time — page_wait_for({ target: 'browser', time: 3 }). text/textGone/selector require Playwright and FAIL on the embedded fallback — use browser_snapshot then browser_click instead.\nOn Papr Chrome and headless Playwright, text/selector w...",
@@ -2211,7 +2271,7 @@
     {
       "id": "agent-tool-papr_db_create_migration",
       "title": "papr_db_create_migration",
-      "summary": "Create AND apply a new schema migration on a registry database. Pass a short name + SQL only — the system assigns the filename NNNN_YYYYMMDDHHMMSS_name.sql (next number + UTC timestamp) so collaborators can never produce the same filename. Then applies it like papr_db_apply_migration (once on the replica, then pushed to Turso through sync). Use this for EVERY new schema change; do not write_file migration files or pick numbers yourself. Never edit or rename existing migration files. Never hard-code a user id: write '{{papr.owner_user_id}}' (quoted) for owner/user columns in seed rows or bac...",
+      "summary": "Create AND apply a new schema migration on a registry database. Pass a short name + SQL only — the system assigns the filename NNNN_YYYYMMDDHHMMSS_name.sql (next number + UTC timestamp) so collaborators can never produce the same filename. Then applies it like papr_db_apply_migration (once on the replica, then pushed to Turso through sync). On the team's shared data (or an owner's live app with Preview data on) it returns testedOnly: true instead: passed on a test copy, shown in Preview, applied for real on accept/publish. Use this for EVERY new schema change; do not write_file migration fi...",
       "surfaces": [
         "agent-tool"
       ],
@@ -2456,7 +2516,7 @@
     {
       "id": "agent-tool-publish_cloud_app",
       "title": "publish_cloud_app",
-      "summary": "Publish or update cloud sharing for a mini-app on apps.papr.ai.\n\n**Installed copies:** a copy on its OWN data (Community installs, per-user team apps, detached copies) publishes to its own link like any app; it never updates the original. A copy on the TEAM's shared data is refused: send code with submit_cloud_app_pr, and shared rows with push_cloud_sync. Check get_cloud_app_publish → lineage.databasePolicy.\n\n**Preferred path for sharing** (when Cloud Sync + Papr login are on):\n- **Community + fork/install:** loginAccess=public, codeAccess=install\n- **Live web only:** loginAccess=public (or...",
+      "summary": "Publish or update cloud sharing for a mini-app on apps.papr.ai.\n\nShare `shareLink` as-is.\n\n**Installed copies:** a copy on its OWN data (Community installs, per-user team apps, detached copies) publishes to its own link like any app; it never updates the original. A copy on the TEAM's shared data can't publish code: send code with submit_cloud_app_pr, and shared rows with push_cloud_sync. Sharing-only changes (loginAccess, externalLink, requireSignIn, uploadMaxMb) from such a copy are applied to the original app, like the Share sheet; the server allows them for Admins (audiences.myRole / ca...",
       "surfaces": [
         "agent-tool"
       ],
@@ -3216,6 +3276,45 @@
         "agent"
       ],
       "playbookRef": "preloaded-app-and-jobs-guide"
+    },
+    {
+      "id": "agent-tool-suggest_brand_change",
+      "title": "suggest_brand_change",
+      "summary": "Sleep cycle only: leave a workspace brand suggestion for an admin to review in Settings › Brand. Never changes the brand. Use when several apps drift from the brand the same way (the same override or new font). Give the evidence (app names and what they use). Repeats of a suggestion the user dismissed are ignored.",
+      "surfaces": [
+        "agent-tool"
+      ],
+      "runtimes": [
+        "desktop"
+      ],
+      "toolId": "suggest_brand_change",
+      "keywords": [
+        "suggest_brand_change",
+        "suggest",
+        "brand",
+        "change",
+        "tool",
+        "agent"
+      ]
+    },
+    {
+      "id": "agent-tool-update_brand",
+      "title": "update_brand",
+      "summary": "Change a brand: colors, fonts, logo, voice or style (glass/flat/editorial). Use this instead of editing brand.json or BRAND.md. Before calling, ask the user once whether the change is for THIS APP or the WHOLE WORKSPACE unless they already said. scope \"app\" changes only that app, right away. scope \"workspace\" shows the user a confirm card with before/after; nothing changes for the team until they click Apply, so say \"Apply it on the card below\" and do not claim it is done. If the user is not a workspace admin the result lists the admins: offer to ask one with mention_person.",
+      "surfaces": [
+        "agent-tool"
+      ],
+      "runtimes": [
+        "desktop"
+      ],
+      "toolId": "update_brand",
+      "keywords": [
+        "update_brand",
+        "update",
+        "brand",
+        "tool",
+        "agent"
+      ]
     },
     {
       "id": "agent-tool-update_job",
@@ -4301,6 +4400,56 @@
       "playbookRef": "preloaded-miniapp-contracts"
     },
     {
+      "id": "sdk-papr-app-frame",
+      "title": "papr-app-frame.ts",
+      "summary": "Mini-app SDK module (papr-app-frame.ts)",
+      "surfaces": [
+        "mini-app-sdk"
+      ],
+      "runtimes": [
+        "desktop",
+        "cloud"
+      ],
+      "sdkRoute": "/__papr__/papr-app-frame.ts",
+      "keywords": [
+        "papr-app-frame.ts",
+        "/__papr__/papr-app-frame.ts",
+        "(see",
+        "source",
+        "file)",
+        "sdk",
+        "papr",
+        "__papr__"
+      ],
+      "example": "import { papr } from '/__papr__/papr-app-frame.ts';",
+      "playbookRef": "preloaded-miniapp-contracts"
+    },
+    {
+      "id": "sdk-papr-app-nest",
+      "title": "papr-app-nest.ts",
+      "summary": "Mini-app SDK module (papr-app-nest.ts)",
+      "surfaces": [
+        "mini-app-sdk"
+      ],
+      "runtimes": [
+        "desktop",
+        "cloud"
+      ],
+      "sdkRoute": "/__papr__/papr-app-nest.ts",
+      "keywords": [
+        "papr-app-nest.ts",
+        "/__papr__/papr-app-nest.ts",
+        "(see",
+        "source",
+        "file)",
+        "sdk",
+        "papr",
+        "__papr__"
+      ],
+      "example": "import { papr } from '/__papr__/papr-app-nest.ts';",
+      "playbookRef": "preloaded-miniapp-contracts"
+    },
+    {
       "id": "sdk-papr-auth-guard",
       "title": "papr-auth-guard.ts",
       "summary": "Auto-injected cloud auth guard",
@@ -4687,6 +4836,73 @@
       "playbookRef": "preloaded-miniapp-contracts"
     },
     {
+      "id": "sdk-papr-notifications",
+      "title": "papr-notifications.ts",
+      "summary": "<papr-notifications> bell for published apps: the signed-in visitor's notices from this app with your buttons (hidden inside Papr Work)",
+      "surfaces": [
+        "mini-app-sdk"
+      ],
+      "runtimes": [
+        "desktop",
+        "cloud"
+      ],
+      "sdkRoute": "/__papr__/papr-notifications.ts",
+      "keywords": [
+        "papr-notifications.ts",
+        "/__papr__/papr-notifications.ts",
+        "<papr-notifications></papr-notifications>",
+        "(registered",
+        "by",
+        "papr-sdk",
+        "import)",
+        "sdk",
+        "papr",
+        "__papr__"
+      ],
+      "example": "import { papr } from '/__papr__/papr-notifications.ts';",
+      "playbookRef": "preloaded-miniapp-contracts"
+    },
+    {
+      "id": "sdk-papr-notify",
+      "title": "papr-notify.ts",
+      "summary": "Send notifications of kinds declared in metadata.json notifications.kinds (users can turn each kind off)",
+      "surfaces": [
+        "mini-app-sdk"
+      ],
+      "runtimes": [
+        "desktop",
+        "cloud"
+      ],
+      "sdkRoute": "/__papr__/papr-notify.ts",
+      "keywords": [
+        "papr-notify.ts",
+        "/__papr__/papr-notify.ts",
+        "papr.notify({",
+        "kind",
+        "title",
+        "body?",
+        "key?",
+        "level?",
+        "forYou?",
+        "to?",
+        "needsAction?",
+        "due?",
+        "actions?",
+        "})",
+        "papr.notify.resolve(key)",
+        "papr.onNotificationAction(fn)",
+        "papr.people()",
+        "(prefer",
+        "papr-sdk",
+        "import)",
+        "sdk",
+        "papr",
+        "__papr__"
+      ],
+      "example": "import { papr } from '/__papr__/papr-notify.ts';",
+      "playbookRef": "preloaded-miniapp-contracts"
+    },
+    {
       "id": "sdk-papr-preview-fetch-gate",
       "title": "papr-preview-fetch-gate.ts",
       "summary": "Auto-injected fetch gate — pauses /api/* while preview hidden",
@@ -4759,6 +4975,10 @@
         "papr.files.*",
         "papr.connect.*",
         "papr.search.*",
+        "papr.notify",
+        "papr.notify.resolve",
+        "papr.onNotificationAction",
+        "papr.people",
         "papr.onHandoff",
         "papr.preview.*",
         "sdk",

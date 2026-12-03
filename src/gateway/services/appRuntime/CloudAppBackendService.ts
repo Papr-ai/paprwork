@@ -7,7 +7,13 @@
  */
 
 import { createHash } from "node:crypto";
-import type { AppBackendRunResult } from "../../../core/types/appBackend.js";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import type {
+  AppBackendRunResult,
+  AppBackendWebhookVerify,
+} from "../../../core/types/appBackend.js";
 import { sanitizeError } from "../../../core/tools/security.js";
 import {
   filterVaultKeyNames,
@@ -115,6 +121,75 @@ export function checkBundleFingerprint(
   return actual === expected ? { stale: false } : { stale: true, expected, actual };
 }
 
+/** Verified webhook request, as handed to the handler. */
+export interface WebhookRunInput {
+  method: string;
+  /** Lower-cased, credentials already stripped. */
+  headers: Record<string, string>;
+  query: Record<string, string>;
+  body: Buffer;
+  deliveryId?: string;
+}
+
+/** Bodies up to this size are also inlined as PAPR_WEBHOOK_BODY (Linux caps one env string at 128 KiB). */
+export const WEBHOOK_INLINE_BODY_MAX = 64 * 1024;
+
+/**
+ * Webhook actions run only from a verified /hooks request, and /hooks runs
+ * only webhook actions. Either mix-up is a 403.
+ */
+export function assertWebhookEntryAllowed(
+  actionName: string,
+  isWebhookAction: boolean,
+  viaWebhook: boolean,
+): void {
+  if (isWebhookAction && !viaWebhook) {
+    throw Object.assign(
+      new Error(`"${actionName}" is a webhook: it only runs from a signed request to /hooks/…`),
+      { status: 403 },
+    );
+  }
+  if (!isWebhookAction && viaWebhook) {
+    throw Object.assign(new Error("Webhook not found"), { status: 404 });
+  }
+}
+
+export const WEBHOOK_MAX_TIMEOUT_MS = 240_000;
+
+/** The token-auth secret travels in a header/query param: never hand it to the handler. */
+export function withoutWebhookSecret(
+  hook: WebhookRunInput,
+  verify: AppBackendWebhookVerify,
+): WebhookRunInput {
+  if (verify.type !== "token") return hook;
+  const headers = { ...hook.headers };
+  const query = { ...hook.query };
+  if (verify.header) delete headers[verify.header.toLowerCase()];
+  if (verify.query) delete query[verify.query];
+  return { ...hook, headers, query };
+}
+
+/** Adds PAPR_WEBHOOK_* to env. Returns the private temp dir holding the body (caller removes it). */
+export async function writeWebhookEnv(
+  env: Record<string, string>,
+  hook: WebhookRunInput,
+): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "papr-hook-"));
+  const bodyFile = path.join(dir, "body");
+  await fs.writeFile(bodyFile, hook.body, { mode: 0o600 });
+  env.PAPR_WEBHOOK = "1";
+  env.PAPR_WEBHOOK_METHOD = hook.method;
+  env.PAPR_WEBHOOK_HEADERS = JSON.stringify(hook.headers);
+  env.PAPR_WEBHOOK_QUERY = JSON.stringify(hook.query);
+  env.PAPR_WEBHOOK_BODY_FILE = bodyFile;
+  env.PAPR_WEBHOOK_BODY_BYTES = String(hook.body.length);
+  if (hook.body.length <= WEBHOOK_INLINE_BODY_MAX) {
+    env.PAPR_WEBHOOK_BODY = hook.body.toString("utf8");
+  }
+  if (hook.deliveryId) env.PAPR_WEBHOOK_DELIVERY_ID = hook.deliveryId;
+  return dir;
+}
+
 export class CloudAppBackendService {
   async runAction(
     auth: AppRuntimeRouteAuth,
@@ -141,6 +216,12 @@ export class CloudAppBackendService {
         /** Caller's app share role from memory validate_access (newer servers). */
         role?: string;
       };
+      /**
+       * Set only by the /hooks route after memory verified the signature. Without
+       * it, webhook actions are refused: calling one through /api/app/backend
+       * would skip the signature check.
+       */
+      webhook?: WebhookRunInput;
     },
   ): Promise<AppBackendRunResult & { action: string }> {
     const actionName = input.action.trim();
@@ -152,6 +233,7 @@ export class CloudAppBackendService {
     if (!spec) {
       throw new Error(`Unknown backend action: ${actionName}`);
     }
+    assertWebhookEntryAllowed(actionName, Boolean(spec.webhook), Boolean(input.webhook));
     assertActionEffectAllowed(actionName, spec.effect, input.cloudAccess);
     if (input.cloudAccess) {
       assertActionAclAllowed(
@@ -194,7 +276,10 @@ export class CloudAppBackendService {
       );
     }
 
-    const timeoutMs = resolveActionTimeoutMs(spec, input.timeoutMs);
+    // A webhook run's grant lives 5 minutes; keep the handler well inside it.
+    const timeoutMs = input.webhook
+      ? Math.min(resolveActionTimeoutMs(spec), WEBHOOK_MAX_TIMEOUT_MS)
+      : resolveActionTimeoutMs(spec, input.timeoutMs);
 
     const dataSources =
       preloadedDataSources ??
@@ -252,6 +337,10 @@ export class CloudAppBackendService {
     });
     runEnv[PAPR_GATEWAY_URL_ENV] =
       `http://127.0.0.1:${CLOUD_APP_HOST_PORT}`;
+    const webhookTmp =
+      input.webhook && spec.webhook
+        ? await writeWebhookEnv(runEnv, withoutWebhookSecret(input.webhook, spec.webhook.verify))
+        : null;
 
     // Handlers run from a temp dir in the cloud — bring along the local modules they
     // import (backend/X.py, backend/lib/X.py) so `from caller import ...` resolves
@@ -286,6 +375,7 @@ export class CloudAppBackendService {
       };
     } finally {
       revokeBackendDbProxyToken(proxyEnv.PAPR_DB_PROXY_TOKEN);
+      if (webhookTmp) await fs.rm(webhookTmp, { recursive: true, force: true }).catch(() => {});
     }
   }
 }

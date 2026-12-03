@@ -38,6 +38,8 @@ export interface CodeIndexingSettings {
 export interface UIPreferences {
   lastModelId: string | null;
   enabledPickerModelIds?: string[] | null;
+  /** Model every new chat opens on. null = the last model the user picked. */
+  defaultChatModelId?: string | null;
   onboardingDismissed: boolean;
   onboardingStep1Completed: boolean;
   onboardingStep2Completed: boolean;
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: SettingsData = {
   uiPreferences: {
     lastModelId: null,
     enabledPickerModelIds: null,
+    defaultChatModelId: null,
     onboardingDismissed: false,
     onboardingStep1Completed: false,
     onboardingStep2Completed: false,

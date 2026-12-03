@@ -11,8 +11,17 @@ import { resolvePaprCloudFeatureAccess } from "../../src/core/utils/paprCloudFea
 import { usePaprCloudFeatureStore } from "../stores/paprCloudFeatureStore";
 import { usePremiumAccessStore } from "../stores/premiumAccessStore";
 import { isPremiumProxyModel } from "../../src/core/agents/premiumModels";
-import { resolveGlobalDefaultForAuth } from "../utils/authAwareModelDefaults";
-import { writeNewChatDefaultModel } from "../utils/chatModelMemory";
+import {
+  CHATGPT_RESTRICTED_DEFAULT_MODEL_ID,
+  hasRestrictedChatGptPlan,
+  isChatGptPlanGatedModel,
+  isRestrictedChatGptOnly,
+  resolveGlobalDefaultForAuth,
+} from "../utils/authAwareModelDefaults";
+import {
+  readNewChatDefaultModel,
+  writeNewChatDefaultModel,
+} from "../utils/chatModelMemory";
 import { gateway } from "../src/lib/gateway";
 import type { ProviderAuthPreference } from "../utils/effectiveProviderAuth";
 
@@ -27,7 +36,13 @@ export interface AuthStatus {
    * the turn may never take. Use `resolveEffectiveAuth` rather than these
    * flags directly when the question is "what is this turn running on".
    */
-  openai: { oauth: boolean; apiKey: boolean; preference: ProviderAuthPreference };
+  openai: {
+    oauth: boolean;
+    apiKey: boolean;
+    preference: ProviderAuthPreference;
+    /** ChatGPT plan from the sign-in token; null when unknown or not signed in. */
+    chatgptPlan?: string | null;
+  };
   anthropic: {
     oauth: boolean;
     apiKey: boolean;
@@ -114,6 +129,9 @@ export function useAuthStatus() {
         oauth: openaiOAuth.status.connected && !openaiOAuth.status.isExpired,
         apiKey: hasKey("OPENAI_API_KEY"),
         preference: preferences.openai,
+        chatgptPlan: openaiOAuth.status.connected
+          ? (openaiOAuth.status.planType ?? null)
+          : null,
       },
       anthropic: {
         oauth:
@@ -134,6 +152,7 @@ export function useAuthStatus() {
     paprLoggedIn,
     openaiOAuth.status.connected,
     openaiOAuth.status.isExpired,
+    openaiOAuth.status.planType,
     anthropicOAuth.status.connected,
     anthropicOAuth.status.isExpired,
     preferences.openai,
@@ -205,6 +224,29 @@ export function useAuthStatus() {
       .send("settings:save-ui-preferences", { lastModelId: modelId })
       .catch(() => {});
   }, [status.anthropic.oauth, status.openai.oauth, status]);
+
+  // Already-connected Free / Go accounts never hit the connect edge above, so
+  // move their new-chat default off a model ChatGPT will not run for them.
+  useEffect(() => {
+    if (!hasRestrictedChatGptPlan(status)) return;
+    const current = readNewChatDefaultModel();
+    // A GPT model the plan lacks always becomes Luna (that is what answers).
+    // Auto only does when ChatGPT is the sole provider; with Claude or Gemini
+    // connected, Auto can still route somewhere better.
+    const replace =
+      !!current &&
+      current !== CHATGPT_RESTRICTED_DEFAULT_MODEL_ID &&
+      (isChatGptPlanGatedModel(current) ||
+        (current === "auto" && isRestrictedChatGptOnly(status)));
+    if (replace) {
+      writeNewChatDefaultModel(CHATGPT_RESTRICTED_DEFAULT_MODEL_ID);
+      gateway
+        .send("settings:save-ui-preferences", {
+          lastModelId: CHATGPT_RESTRICTED_DEFAULT_MODEL_ID,
+        })
+        .catch(() => {});
+    }
+  }, [status]);
 
   const isModelAvailable = useCallback(
     (model: { id: string; provider: string; requiresApiKey: string }) => {

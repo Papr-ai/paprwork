@@ -23,6 +23,7 @@
 import { McpHostBridge, windowPort, type BridgePort, type HostContext, type ToolResult } from "./papr-mcp-bridge.ts";
 import { installMcpTransport, tunnelRequest, type AppRef } from "./papr-mcp-transport.ts";
 import { CARD_CSS, frameHtml } from "./papr-card-style.ts";
+import { FULL_APP_VIEW, nestFullApp, type NestedApp } from "./papr-app-nest.ts";
 
 export type CardEffect = "read" | "write" | "external";
 
@@ -45,6 +46,8 @@ export interface CardAppInfo extends AppRef {
   /** Monochrome SVG markup for the tile (optional; initials otherwise). */
   icon?: string;
   openUrl?: string;
+  /** The app's full UI is published (dist/cards/app.html): show "Expand". */
+  fullApp?: boolean;
   view?: string;
   data?: Record<string, unknown>;
 }
@@ -250,6 +253,54 @@ export async function card(opts: CardOptions, deps: CardDeps = {}): Promise<Card
   }
   ($("pc-open") as HTMLButtonElement).onclick = () => void onOpen();
 
+  // "Expand": the whole app, fullscreen when the host allows it (inline otherwise).
+  let lastResult: ToolResult | null = null;
+  let full: NestedApp | null = null;
+  const back = doc.createElement("button");
+  back.className = "pc-back";
+  back.textContent = "Back to card";
+  back.hidden = true;
+  doc.body.appendChild(back);
+  const collapse = async (): Promise<void> => {
+    full?.close();
+    full = null;
+    back.hidden = true;
+    doc.body.classList.remove("pc-full", "pc-inline");
+    await bridge.requestDisplayMode("inline");
+  };
+  back.onclick = () => void collapse();
+  async function expand(): Promise<void> {
+    const btn = $("pc-exp") as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = "Opening…";
+    try {
+      const res = await callTool("papr_card_html", { namespaceId: ctx.app.namespaceId, slug: ctx.app.slug, view: FULL_APP_VIEW });
+      const html = (res.structuredContent as { html?: string } | undefined)?.html;
+      if (res.isError || !html) throw new Error("unavailable");
+      const mode = await bridge.requestDisplayMode("fullscreen");
+      doc.body.classList.add("pc-full");
+      doc.body.classList.toggle("pc-inline", mode !== "fullscreen");
+      back.hidden = false;
+      full = nestFullApp({
+        doc,
+        win: win as unknown as Window,
+        container: doc.body,
+        html,
+        bridge,
+        result: lastResult ?? { content: [], structuredContent: { namespaceId: ctx.app.namespaceId, slug: ctx.app.slug } },
+        hostContext: () => bridge.hostContext,
+        title: ctx.app.title ?? ctx.app.slug,
+      });
+      ctx.tellClaude(`The user expanded ${ctx.app.title ?? ctx.app.slug} to the full app.`);
+    } catch {
+      $("pc-note").textContent = "The full app isn't available here. Use Open in Papr.";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Expand";
+    }
+  }
+  ($("pc-exp") as HTMLButtonElement).onclick = () => void expand();
+
   function renderPrimary(): void {
     const act = $("pc-act");
     renderFooter();
@@ -298,7 +349,12 @@ export async function card(opts: CardOptions, deps: CardDeps = {}): Promise<Card
   // Primary params usually read form fields: re-check them as the user types.
   ctx.body.addEventListener("input", () => renderPrimary());
 
-  bridge.onHostContext = (h) => (ctx.theme = applyTheme(doc, h));
+  bridge.onHostContext = (h) => {
+    ctx.theme = applyTheme(doc, h);
+    full?.forward("ui/notifications/host-context-changed", h as Record<string, unknown>);
+    // The host left fullscreen (Esc / its own close): go back to the card.
+    if (full && h.displayMode === "inline" && !doc.body.classList.contains("pc-inline")) void collapse();
+  };
   bridge.onToolResult = (r) => {
     const sc = (r.structuredContent ?? {}) as Partial<CardAppInfo>;
     if (!sc.namespaceId || !sc.slug) {
@@ -306,6 +362,8 @@ export async function card(opts: CardOptions, deps: CardDeps = {}): Promise<Card
       return;
     }
     ctx.app = sc as CardAppInfo;
+    lastResult = r;
+    ($("pc-exp") as HTMLButtonElement).hidden = !sc.fullApp;
     ctx.data = sc.data ?? {};
     resolveRef({ namespaceId: sc.namespaceId, slug: sc.slug });
     const title = sc.title ?? sc.slug;

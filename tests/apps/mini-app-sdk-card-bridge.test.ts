@@ -76,6 +76,15 @@ describe("MCP transport", () => {
     expect(apiPathOf("/static/app.css")).toBeNull();
   });
 
+  it("routes /api calls from opaque card frames (Claude's about:srcdoc / blob:)", () => {
+    for (const base of ["about:srcdoc", "about:blank", "blob:https://x.claudemcpcontent.com/abc"]) {
+      expect(apiPathOf("/api/app/backend/pipeline", base)).toBe("/api/app/backend/pipeline");
+      expect(apiPathOf("/api/db/query?x=1", base)).toBe("/api/db/query?x=1");
+      expect(apiPathOf("https://cdn.example.com/api/x", base)).toBeNull();
+      expect(apiPathOf("/static/app.css", base)).toBeNull();
+    }
+  });
+
   it("tunnels fetch('/api/…') and passes other URLs through", async () => {
     const callTool = vi.fn<CallTool>(async () => ok({ rows: [{ n: 1 }] }));
     const real = vi.fn(async () => new Response("cdn"));

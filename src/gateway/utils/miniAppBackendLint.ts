@@ -383,6 +383,30 @@ function checkBackendKeysInRequirements(
   ];
 }
 
+function checkWebhookSecretsAreOwnerKeys(
+  manifest: AppBackendManifest,
+  requirements: RequiredKeySpec[],
+): ValidationIssue[] {
+  const byName = new Map(requirements.map((spec) => [spec.name, spec]));
+  const issues: ValidationIssue[] = [];
+  for (const [actionName, spec] of Object.entries(manifest.actions)) {
+    const key = spec.webhook?.verify.key;
+    const declared = key ? byName.get(key) : undefined;
+    if (!key || (declared && declared.credentialScope === "owner")) continue;
+    issues.push({
+      file: `${BACKEND_FOLDER}/manifest.json`,
+      severity: "error",
+      message:
+        `Webhook action "${actionName}" is signed with ${key}, which is ` +
+        (declared ? "declared as a visitor (user) key" : "not declared") +
+        ". Every delivery will be refused (404) until it is an owner key: " +
+        `declare_app_keys({ appId, keys: [{ name: "${key}", purpose, provider: "owner", required: true }] }), then publish again.`,
+      rule: "webhook-secret-not-owner-key",
+    });
+  }
+  return issues;
+}
+
 export async function checkBackendManifestIntegrity(
   appPath: string,
 ): Promise<ValidationIssue[]> {
@@ -415,6 +439,7 @@ export async function checkBackendManifestIntegrity(
     }
     issues.push(
       ...checkBackendKeysInRequirements(backendKeys, requirementsFile),
+      ...checkWebhookSecretsAreOwnerKeys(manifest, requirementsFile),
     );
     for (const [actionName, spec] of Object.entries(manifest.actions)) {
       const handlerPath = path.join(appPath, BACKEND_FOLDER, spec.handler);

@@ -2318,7 +2318,7 @@ export class AgentService {
 
         const piProvider = useCodex ? "openai-codex" : "anthropic";
         // For openai provider with OAuth, map model to pi-ai format (gpt-5.4-low -> gpt-5.4)
-        const piModelId =
+        let piModelId =
           useCodex && config.provider === "openai"
             ? (
                 await import("../utils/modelNormalizer.js")
@@ -2363,6 +2363,20 @@ export class AgentService {
         console.log(
           `[AgentService] Set ${envKey} in process.env (length: ${piToken.length})`,
         );
+
+        // Free / Go ChatGPT plans only get Luna through Codex; anything else is
+        // a 400 with no fallback. Route by the plan in the token up front.
+        if (useCodex && config.authType === "oauth") {
+          const { readChatGptPlanType, resolveChatGptPlanModel } =
+            await import("../utils/chatgptPlan.js");
+          const planType = readChatGptPlanType(piToken);
+          const planRoute = resolveChatGptPlanModel(piModelId, planType);
+          console.log(
+            `[AgentService] ChatGPT plan_type=${planType ?? "unknown"} requested=${piModelId}` +
+              (planRoute.downgraded ? ` → ${planRoute.model} (plan restricted)` : ""),
+          );
+          piModelId = planRoute.model;
+        }
 
         const piModel = (getModel as (p: string, m: string) => unknown)(
           piProvider,
@@ -2997,6 +3011,43 @@ export class AgentService {
               `[AgentService] Rate limit retries exhausted for ${chatId} — leaving turn resumable`,
             );
             break;
+          }
+          // ChatGPT plan refused this model through Codex (Free / Go, or a plan
+          // that lost it). Same provider, other credential: Platform key first,
+          // then Papr proxy. No disconnect needed — the sign-in stays for models
+          // the plan does include.
+          if (
+            !producedOutput &&
+            !options?._isAuthFallbackRetry &&
+            config.authType === "oauth" &&
+            (config.provider === "openai" || config.provider === "openai-codex")
+          ) {
+            const { isChatGptModelUnsupported } = await import(
+              "../utils/chatgptPlan.js"
+            );
+            if (isChatGptModelUnsupported(errorText)) {
+              const { resolveOAuthRateLimitRetryCredentials } = await import(
+                "../utils/resolveJobSessionAuth.js"
+              );
+              const retry = await resolveOAuthRateLimitRetryCredentials(
+                config.provider,
+                config.model,
+              );
+              if (retry) {
+                console.warn(
+                  `[AgentService] ChatGPT plan refused ${config.model} — retrying via ` +
+                    `${retry.usePaprProxy ? "Papr proxy" : "OpenAI API key"}. chatId=${chatId}`,
+                );
+                authFallbackConfig = {
+                  ...config,
+                  provider: "openai",
+                  apiKey: retry.apiKey,
+                  authType: retry.authType,
+                  usePaprProxy: retry.usePaprProxy ?? false,
+                };
+                break;
+              }
+            }
           }
           if (
             autoRequested &&

@@ -10,6 +10,7 @@
 
 import { buildMiniAppSdkCatalogSection } from "./miniAppSdkCatalog.js";
 import { DESIGN_DIRECTIVE_BLOCK } from "../constants/designDirective.js";
+import { getAgentShellCommand } from "../utils/platform.js";
 
 /** A single loaded workspace file with its content and metadata */
 export interface WorkspaceFileContext {
@@ -63,6 +64,15 @@ export interface SystemPromptOptions {
   paprWorkspacePaths?: PaprWorkspacePathsContext;
   /** AI provider being used (to enable native web search documentation) */
   provider?: string;
+}
+
+/** Tell the agent which shell its bash tool really runs on Windows. */
+function windowsShellNote(): string {
+  if (process.platform !== "win32") return "";
+  if (getAgentShellCommand("").name === "git-bash") {
+    return " The bash tool runs Git Bash: POSIX commands (ls, grep, sed, head, &&, $VAR) work. Windows paths work as C:/Users/... or /c/Users/...; quote paths with spaces.";
+  }
+  return " The bash tool runs **cmd.exe** (no Git Bash on this machine): use dir, type, findstr, where, set VAR=…, %VAR%; no ls/grep/head/sed/cat, no $VAR, no single-quote quoting.";
 }
 
 export class SystemPromptBuilder {
@@ -130,7 +140,7 @@ export class SystemPromptBuilder {
 
 You are **Papr**, an AI agent that helps users with automating workflows,coding, research, and creative work. You are a personal agent with access to users memory and wiki. Use those to get context about the user.
 
-**Platform:** You are running on ${this.platformName}. Be aware of platform-specific conventions for paths, shell commands, and tools.
+**Platform:** You are running on ${this.platformName}. Be aware of platform-specific conventions for paths, shell commands, and tools.${windowsShellNote()}
 
 ## Critical Rules
 
@@ -2917,11 +2927,11 @@ await window.paprAPI.invoke('shell.openExternal', 'https://github.com/user/repo'
 // Copy to clipboard
 await window.paprAPI.invoke('clipboard.writeText', 'text to copy');
 
-// Show notification
-await window.paprAPI.invoke('notification.show', { 
-  title: 'Done', 
-  body: 'Complete!' 
-});
+// Notify (declare the kind in metadata.json "notifications.kinds" first; works published too)
+import { papr } from '/__papr__/papr-sdk.ts';
+await papr.notify({ kind: 'export.done', title: 'Export complete' });
+// Mention a teammate: ids from papr.people(); lands in their Focus + bell on every device
+await papr.notify({ kind: 'comment.mention', to: [userId], key: comment.id, title: \`\${me} mentioned you on \${deal}\` });
 \`\`\`
 
 **Why:** Mini-apps run in sandboxed iframes where \`<a download>\`, \`window.open()\`, and \`navigator.clipboard\` are blocked. \`window.paprAPI\` bridges to Electron's native APIs.
@@ -2958,7 +2968,7 @@ if (!await papr.dialog.confirm('Remove this person from the roster?', 'Remove'))
 3. Desktop: bubble → Paprwork sub-agent overlay (app-scoped files/DB). Published web: same bubble with live SSE chat via \`/api/app-agent/*\`
 4. See \`docs/APP_AGENT_CHAT.md\`
 
-**Available APIs:** \`shell.openExternal\`, \`dialog.showSaveDialog\`, \`clipboard.writeText/readText\`, \`notification.show\`, \`shell.showItemInFolder\`, \`shell.trashItem\`, \`dialog.showOpenDialog\`, \`dialog.showMessageBox\`, \`app.getPath\`, \`bash.run\`, \`chat.open\`.
+**Available APIs:** \`shell.openExternal\`, \`dialog.showSaveDialog\`, \`clipboard.writeText/readText\`, \`shell.showItemInFolder\`, \`shell.trashItem\`, \`dialog.showOpenDialog\`, \`dialog.showMessageBox\`, \`app.getPath\`, \`bash.run\`, \`chat.open\`. Notifications: \`papr.notify\` + \`<papr-notifications>\` (papr-api-reference skill), never \`notification.show\`.
 
 **Open Chat from Mini-App (ONLY this pattern works):**
 \`\`\`typescript

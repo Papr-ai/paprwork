@@ -23,7 +23,7 @@ import { getPaprAppsRoot } from "../../core/utils/paprRoot.js";
 import { parseDataSourcesFile } from "./appDataSources.js";
 import { CLOUD_LINEAGE_FILENAME } from "./CloudAppLineageService.js";
 import { resolveTursoDatabaseNameForSource } from "./DatabaseRegistryService.js";
-import { resolveSharedPrimaryTursoEntry } from "./sharedPrimaryTursoResolve.js";
+import { listTeamCopiesUsingDatabase, type TeamCopyUsingDatabase } from "./sharedPrimaryTursoResolve.js";
 
 /**
  * A team copy could not get a token for the team's database (the server
@@ -32,9 +32,17 @@ import { resolveSharedPrimaryTursoEntry } from "./sharedPrimaryTursoResolve.js";
  */
 export class SharedDatabaseUnreachableError extends Error {
   readonly code = "shared_database_unreachable";
-  constructor(readonly databaseName: string) {
+  constructor(
+    readonly databaseName: string,
+    /** Team copies that expected a different owner, e.g. `Report ("audit")`. */
+    readonly expectedBy: readonly string[] = [],
+  ) {
     super(
-      `Can't reach the team's data for ${databaseName}: the cloud returned a different database than this team copy uses. Will retry.`,
+      expectedBy.length > 0
+        ? `Can't reach the team's data for ${databaseName}: ${expectedBy.join(", ")} ` +
+            `expects this database from its publisher, but the cloud gave a copy owned by someone else. ` +
+            `That app's link may point at another app's database: compare its data-sources.json with the publisher's (Ask Pen). Will retry.`
+        : `Can't reach the team's data for ${databaseName}: the cloud returned a different database than this team copy uses. Will retry.`,
     );
     this.name = "SharedDatabaseUnreachableError";
   }
@@ -85,31 +93,45 @@ export function tokenScopeAppIdFor(localAppId: string | undefined): string | und
   return trimmed;
 }
 
+function judgeable(c: TeamCopyUsingDatabase): boolean {
+  // Only copies the install explicitly put on team data. Older linked installs
+  // have no databasePolicy; some (public/link access) are legitimately on their
+  // own data, so an own-segment token is correct there.
+  return c.databasePolicy === "shared" && Boolean(c.source.orgId && c.source.namespaceId && c.source.userId);
+}
+
+function teamCopiesFor(databaseName: string): TeamCopyUsingDatabase[] {
+  try {
+    return listTeamCopiesUsingDatabase(databaseName);
+  } catch {
+    return [];
+  }
+}
+
 /**
- * False when a team copy on this desktop uses `databaseName` but the cached
- * token points somewhere other than the publisher's segment. Unknown → true
- * (never throw away a token we cannot judge).
+ * False when the team copy on this desktop that uses `databaseName` expects a
+ * different publisher segment than the token points at. Same rule as before
+ * (first copy found decides): accepting a token on ANY copy's say-so could let
+ * one app silently read another publisher's copy of the same name, which is
+ * worse than a visible refusal. Unknown → true.
  */
 export function cachedTokenMatchesInstall(
   databaseName: string,
   tursoUrl: string,
 ): boolean {
-  let entry: ReturnType<typeof resolveSharedPrimaryTursoEntry> = null;
-  try {
-    entry = resolveSharedPrimaryTursoEntry(databaseName);
-  } catch {
-    return true;
-  }
-  if (!entry) return true;
-  const lineage = readLineage(entry.localAppId);
-  // Only judge copies the install explicitly put on team data. Older linked
-  // installs have no databasePolicy; some of them (public/link access) are
-  // legitimately on their own data, so an own-segment token is correct there.
-  if (lineage?.databasePolicy !== "shared") return true;
-  if (!lineage.source.orgId || !lineage.source.namespaceId || !lineage.source.userId) {
-    return true;
-  }
-  return tursoUrl.startsWith(tursoSegmentUrlPrefix(lineage.source));
+  const first = teamCopiesFor(databaseName)[0];
+  if (!first || !judgeable(first)) return true;
+  return tursoUrl.startsWith(tursoSegmentUrlPrefix(first.source));
+}
+
+/** Labels for the refusal message: `Report ("audit")` per copy expecting another owner. */
+export function teamCopiesExpectingOtherOwner(databaseName: string, tursoUrl: string): string[] {
+  return teamCopiesFor(databaseName)
+    .filter((c) => judgeable(c) && !tursoUrl.startsWith(tursoSegmentUrlPrefix(c.source)))
+    .map((c) => {
+      const title = c.appTitle ?? c.localAppId;
+      return c.aliases.length > 0 ? `${title} (${c.aliases.map((x) => `"${x}"`).join(", ")})` : title;
+    });
 }
 
 /** Turso short names an app links (registry DBs + job DBs). */

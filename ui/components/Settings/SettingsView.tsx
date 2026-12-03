@@ -229,7 +229,12 @@ export function SettingsView() {
     }
     return toConnectionsTab(readSettingsViewTab() ?? "profile");
   });
-  const [scrollToPickerModels, setScrollToPickerModels] = useState(false);
+  const [scrollToPickerModels, setScrollToPickerModels] = useState(() => {
+    const nav = useSettingsNavigationStore.getState();
+    if (nav.pendingSection !== "picker-models") return false;
+    nav.acknowledgeSection();
+    return true;
+  });
 
   const setActiveTab = useCallback((requested: SettingsTab) => {
     if (requested === "keys" || requested === "platforms") {
@@ -267,6 +272,7 @@ export function SettingsView() {
         });
       }
       if (detail?.section === "picker-models") {
+        useSettingsNavigationStore.getState().acknowledgeSection();
         setScrollToPickerModels(true);
       }
     };

@@ -88,19 +88,147 @@ export function dataSourcesForProposal(baseRaw: string | undefined, localRaw: st
   return JSON.stringify({ ...base.extra, sources: [...base.sources, ...added] }, null, 2);
 }
 
+interface DataSourcesPullOptions {
+  /** data-sources.json at the commit this copy was last synced to (ids already local). */
+  baseRaw?: string;
+  /**
+   * Copy on the team's shared data: the publisher's links are the team's
+   * links. A local source may not give one of the publisher's names (alias)
+   * to a different database.
+   */
+  teamCopy?: boolean;
+  /**
+   * True for a database this copy created itself (a draft): never dropped for
+   * sharing a name with a publisher link. Unknown → treat as draft.
+   */
+  isDraftDb?: (dbId: string) => boolean;
+}
+
+interface TeamAliasIndex {
+  aliases: Set<string>;
+  dbIds: Set<string>;
+}
+
+/** Publisher link names, from DATABASE links only (job links are remapped per install). */
+function teamAliasIndex(sources: DataSourceEntry[]): TeamAliasIndex {
+  const dbSources = sources.filter((s) => typeof s.dbId === "string" && s.dbId.trim());
+  return {
+    aliases: new Set(dbSources.map(aliasOf).filter(Boolean) as string[]),
+    dbIds: new Set(dbSources.map((s) => (s.dbId as string).trim())),
+  };
+}
+
 /**
- * Pull: keep this machine's sources (and their local dbPaths) and add any
- * source the publisher linked since. Returns null when nothing changes.
+ * A database link that gives one of the publisher's link names to a database
+ * the publisher doesn't use. Job-only links, drafts, and links whose database
+ * the publisher also uses never count.
  */
-export function dataSourcesForPull(localRaw: string | undefined, upstreamRaw: string): string | null {
+function givesPublisherNameToOtherDb(
+  s: DataSourceEntry,
+  pub: TeamAliasIndex,
+  isDraftDb?: (dbId: string) => boolean,
+): boolean {
+  const dbId = typeof s.dbId === "string" ? s.dbId.trim() : "";
+  if (!dbId || pub.dbIds.has(dbId)) return false;
+  const alias = aliasOf(s);
+  if (!alias || !pub.aliases.has(alias)) return false;
+  return !(isDraftDb?.(dbId) ?? false);
+}
+
+function aliasOf(s: DataSourceEntry): string | undefined {
+  const alias = typeof s.alias === "string" ? s.alias.trim() : "";
+  return alias || undefined;
+}
+
+/**
+ * Pull: merge the publisher's links into this machine's file.
+ *
+ * - Local dbPaths are kept for every source both sides have.
+ * - Sources the publisher added are added.
+ * - With the base (last synced version) we can tell a removal from a local
+ *   addition: a source that was in the base and is gone upstream was removed
+ *   by the publisher, so it goes here too. Without a base nothing is removed.
+ * - Team copy: a local-only source that reuses one of the publisher's names
+ *   for another database is dropped. That is the only way such a link could
+ *   ever be fixed, and the app would otherwise read the wrong database
+ *   (2026-12 GTM Gap Audit Report: "audit" pointed at another team app's db).
+ *
+ * Returns null when nothing changes.
+ */
+export function dataSourcesForPull(
+  localRaw: string | undefined,
+  upstreamRaw: string,
+  options: DataSourcesPullOptions = {},
+): string | null {
   const upstream = parseSources(upstreamRaw);
   if (!upstream) return null;
   const local = parseSources(localRaw);
   if (!local) return upstreamRaw;
-  const known = new Set(local.sources.map(sourceKey));
-  const added = upstream.sources.filter((s) => !known.has(sourceKey(s)));
-  if (added.length === 0) return null;
-  return JSON.stringify({ ...local.extra, sources: [...local.sources, ...added] }, null, 2);
+  const base = parseSources(options.baseRaw);
+
+  const upstreamKeys = new Set(upstream.sources.map(sourceKey));
+  const pubIndex = teamAliasIndex(upstream.sources);
+  const baseKeys = new Set((base?.sources ?? []).map(sourceKey));
+
+  const kept = local.sources.filter((s) => {
+    const key = sourceKey(s);
+    if (upstreamKeys.has(key)) return true;
+    // Removed (or re-pointed) by the publisher since the last sync.
+    if (base && baseKeys.has(key)) return false;
+    if (options.teamCopy && givesPublisherNameToOtherDb(s, pubIndex, options.isDraftDb)) return false;
+    return true;
+  });
+  const keptKeys = new Set(kept.map(sourceKey));
+  const added = upstream.sources.filter((s) => !keptKeys.has(sourceKey(s)));
+  const next = [...kept, ...added];
+  if (next.length === local.sources.length && next.every((s, i) => s === local.sources[i])) return null;
+  return JSON.stringify({ ...local.extra, sources: next }, null, 2);
+}
+
+/**
+ * Team copy: local sources that give one of the publisher's link names to a
+ * different database than the publisher uses. Read from the Live copy (the
+ * publisher's files as last pulled). Empty when nothing conflicts.
+ */
+export function conflictingTeamSources(
+  localRaw: string | undefined,
+  publisherRaw: string | undefined,
+  options: {
+    isDraftDb?: (dbId: string) => boolean;
+    /**
+     * Only flag a link when this copy ALSO still has the publisher's link for
+     * that name (a duplicate). Used by the startup repair, which adds nothing
+     * back: dropping a lone link would leave the app without that name.
+     */
+    onlyDuplicates?: boolean;
+  } = {},
+): DataSourceEntry[] {
+  const local = parseSources(localRaw);
+  const publisher = parseSources(publisherRaw);
+  if (!local || !publisher) return [];
+  const pubKeys = new Set(publisher.sources.map(sourceKey));
+  const pub = teamAliasIndex(publisher.sources);
+  const keptAliases = new Set(
+    local.sources
+      .filter((s) => typeof s.dbId === "string" && pub.dbIds.has(s.dbId.trim()))
+      .map(aliasOf)
+      .filter(Boolean) as string[],
+  );
+  return local.sources.filter((s) => {
+    if (pubKeys.has(sourceKey(s))) return false;
+    if (!givesPublisherNameToOtherDb(s, pub, options.isDraftDb)) return false;
+    return !options.onlyDuplicates || keptAliases.has(aliasOf(s) as string);
+  });
+}
+
+/** Local file minus the given sources (by key). Null when nothing to drop. */
+export function dataSourcesWithout(localRaw: string, drop: readonly DataSourceEntry[]): string | null {
+  const local = parseSources(localRaw);
+  if (!local || drop.length === 0) return null;
+  const dropKeys = new Set(drop.map(sourceKey));
+  const next = local.sources.filter((s) => !dropKeys.has(sourceKey(s)));
+  if (next.length === local.sources.length) return null;
+  return JSON.stringify({ ...local.extra, sources: next }, null, 2);
 }
 
 /** Replica / machine bookkeeping on a registry record — never shared. */

@@ -131,6 +131,11 @@ export interface AppRuntimeRouteAuth {
   shareToken?: string;
   /** Parse _User.objectId from apps.papr.ai sign-in (same as desktop external_user_id). */
   externalUserId?: string;
+  /**
+   * Memory-signed grant for a verified webhook run (POST /hooks/...). Replaces
+   * visitor credentials: owner-backend access to this one app, no caller.
+   */
+  webhookGrant?: string;
 }
 
 /** Browser-SQL token request: only `tables` are reachable (Turso-enforced). */

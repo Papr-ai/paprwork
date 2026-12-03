@@ -153,3 +153,23 @@ export function buildCoordinatorStatusReport(
     label: "Nothing uploading right now",
   };
 }
+
+/**
+ * Team copies linked to a publisher on shared data never publish: their edits go to the
+ * owner as a proposal. Their per-machine files always differ, so the coordinator reports
+ * "Changes waiting to publish" forever. Replace that with the same wording as the share bar.
+ * Failures, conflicts, uploads and queue states pass through unchanged.
+ */
+export function forProposeOnlyCopy(
+  report: CoordinatorStatusReport | null,
+): CoordinatorStatusReport | null {
+  if (!report || report.status !== "waiting" || report.waitingReason !== "dirty") {
+    return report;
+  }
+  return {
+    status: "idle",
+    label: "Linked to publisher",
+    detail: "Edits here go to the owner as a proposal, not Publish",
+    ...(report.appId ? { appId: report.appId } : {}),
+  };
+}

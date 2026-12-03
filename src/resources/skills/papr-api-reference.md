@@ -79,6 +79,21 @@ papr.jobs.subscribe({
 
 Route: `GET /api/jobs/events` (SSE) — see catalog entry `jobs-events-sse`.
 
+### Notifications — mention a teammate
+
+Kind ids are lowercase dotted and yours (`comment.mention`, `task.assigned`); `app.*`, `mention.*`, `chat.*`, `job.*`, `billing.*` are reserved for Papr.
+
+```javascript
+import { papr } from '/__papr__/papr-sdk.ts';
+const people = await papr.people();                       // [{ userId, name, email, me }] — same org
+const me = people.find((p) => p.me);
+// @-picker in your comment box: filter `people` by name, then on save:
+await papr.notify({ kind: 'comment.mention', to: mentionedIds, key: `${comment.id}`,
+  title: `${me.name} mentioned you on ${deal.name}`, body: comment.text.slice(0, 140) });
+```
+
+They get it in Focus, the bell and (per their settings) on desktop, on every device; you don't. Up to 20 people per call, rate-limited. A mention someone must act on: add `needsAction: true` (below).
+
 ### Notifications — action items with buttons
 
 Declare the kind in `metadata.json` (`"notifications": { "kinds": [{ "id": "approval.needed", "label": "Something needs your approval", "level": "priority" }] }`), then:

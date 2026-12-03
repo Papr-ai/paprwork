@@ -459,6 +459,70 @@ const { stdout, stderr, exitCode } = await res.json();
 
 Handlers receive **`PAPR_ACTION_PARAMS`** (JSON string of all merged params), **`PAPR_PARAM_{key}`** (one env var per param — e.g. `passcode` → `PAPR_PARAM_passcode`), vault keys as env vars, and when signed in **`PAPR_CALLER_USER_ID`** / **`PAPR_CALLER_EMAIL`** (top-level env). **There is no `PAPR_PARAMS_JSON`.** Gateway **overwrites** spoofed identity in merged params too — `PAPR_PARAM_PAPR_CALLER_USER_ID` equals the session id (fail-safe). Prefer top-level `PAPR_CALLER_USER_ID` for ACL; never trust client `userId` / `role` params. Print JSON to stdout (Python: `json.dump`, Node/TS: `console.log(JSON.stringify(...))`).
 
+#### Webhooks into a backend action (published apps)
+
+Let an outside system (Salesforce Flow / Outbound Message, Stripe, GitHub, Slack, Zapier…) **push** into the app instead of polling. Add `webhook` to one action:
+
+```json
+"sf-opportunity-changed": {
+  "handler": "sf_opportunity_changed.py",
+  "runtime": "python",
+  "sourceId": "board",
+  "keys": ["SF_CLIENT_ID", "SF_CLIENT_SECRET"],
+  "timeoutMs": 60000,
+  "webhook": {
+    "methods": ["POST"],
+    "verify": { "type": "token", "key": "SF_HOOK_SECRET", "header": "x-papr-hook-token" },
+    "deliveryIdHeader": "x-delivery-id"
+  }
+}
+```
+
+URL after publish: `https://apps.papr.ai/hooks/{namespaceId}/{slug}/{action}`.
+
+**`verify` is required** — pick what the sender supports:
+
+| type | sender | fields |
+|---|---|---|
+| `token` | anything that can set a header (Salesforce Named Credential, Zapier) | `header` (preferred) or `query`, optional `prefix` (e.g. `"Bearer "`) |
+| `hmac-sha256` | generic signed payloads | `header`, `encoding` hex\|base64, optional `prefix` |
+| `github` | GitHub | — (uses `X-Hub-Signature-256`) |
+| `stripe` | Stripe | optional `toleranceSec` (30–900, default 300) |
+| `slack` | Slack | optional `toleranceSec` |
+
+Security model (what the platform guarantees — don't re-implement it in the handler):
+- `verify.key` is an **owner** vault key (declare it with `credentialScope: owner` in requirements). Memory checks the signature; the secret is **never** passed to the handler and must **not** be listed in `keys`.
+- Webhook actions only run from `/hooks/…`; `/api/app/backend/<action>` refuses them. `/hooks/…` refuses ordinary actions.
+- The run has **no caller**: shared linked databases only (per-user DBs, `:caller_id`, user-scoped keys all refuse). `acl` other than `public` and `runsOn: "mac"` are rejected.
+- Body ≤ 1 MB, timeout ≤ 240 s, rate-limited per hook and per IP. With `deliveryIdHeader` (or Stripe/Slack signatures) repeat deliveries are acknowledged without re-running; a failed run is released so the sender's retry runs again.
+- Refusals return only a status code. Handler `stderr` never reaches the sender.
+
+Handler env: `PAPR_WEBHOOK=1`, `PAPR_WEBHOOK_METHOD`, `PAPR_WEBHOOK_HEADERS` (JSON, credentials removed), `PAPR_WEBHOOK_QUERY` (JSON), `PAPR_WEBHOOK_BODY_FILE` (exact bytes), `PAPR_WEBHOOK_BODY` (≤ 64 KB only), `PAPR_WEBHOOK_DELIVERY_ID`. Stdout JSON becomes the 200 response; non-zero exit → 500.
+
+```python
+import json, os
+from papr_db import connect, write
+
+event = json.loads(open(os.environ["PAPR_WEBHOOK_BODY_FILE"], "rb").read())
+con = connect("board")
+write(con, "INSERT INTO sb_opps (id, stage, updated_at) VALUES (?, ?, ?) "
+           "ON CONFLICT(id) DO UPDATE SET stage = excluded.stage, updated_at = excluded.updated_at",
+      [event["Id"], event["StageName"], event["LastModifiedDate"]])
+print(json.dumps({"ok": True}))
+```
+
+Treat the payload as a **hint**: re-read the record from the source API when it matters (a valid signature proves who sent it, not that it is current). Writes are idempotent upserts keyed on the source id.
+
+**Setup checklist (in this order — skipping a step gives a bare 404):**
+1. Add the `webhook` block to the action in `backend/manifest.json` and write the handler.
+2. Declare the secret as an **owner** key: `declare_app_keys({ appId, keys: [{ name: "SF_HOOK_SECRET", purpose: "Checks that deliveries really come from Salesforce", provider: "owner", required: true }] })`. Declared as `user` (or not declared) → every delivery is refused with 404. `validate_app` flags this.
+3. The user puts the secret value in **Settings → Integration Keys** under that exact name (never paste it in chat). For token/hmac types they generate it (e.g. `openssl rand -hex 32`) and paste the same value into the sender; for GitHub/Stripe/Slack they copy the signing secret from that service.
+4. **Publish** (or publish again). Memory learns which keys are owner keys only on publish, so adding a webhook to an app that is already live does nothing until the next publish.
+5. Give the user the URL `https://apps.papr.ai/hooks/{namespaceId}/{slug}/{action}` (from the publish result's `shareUrl` host + namespace + slug) and tell them which header carries the token/signature. Webhooks only work on the published app — the desktop preview has no `/hooks` route.
+6. Test: one correctly signed request should return the handler's JSON; an unsigned one returns 401.
+
+Not a webhook: if the outside system can be **polled** on a schedule, or the "event" comes from the user's own Mac, use a scheduled job instead.
+
 **Older apps:** may lack `backend/` entirely — `POST /api/app/backend/:action` returns ENOENT on manifest (route exists). Scaffold `manifest.json` + handler before first use. New apps get this from `create_app`.
 
 **Three different “requirements” (do not conflate):**
@@ -609,6 +673,8 @@ When a published app misbehaves on `apps.papr.ai` — stale data, missing job ru
 **Migration ledger duplicates:** Legacy rows may show both `0001_init` and `0001_init.sql`. Harmless for schema (same migration) but can false-flag `ledgerPaired: false`. Fix: `papr_db_reconcile_sync({ dbId, action: "dedupe_migration_ledger" })` then re-check parity.
 
 **Turso vs local mismatch:** `query_cloud_turso({ appId, alias, sql: "SELECT COUNT(*) FROM your_table" })` and compare to `read_app_data_health` or `papr_db_sync_status` — **never** bash `sqlite3` on registry replica DB files (bash blocks this; WAL wedge risk).
+
+**Teammate's copy fails with "Can't reach the team's data … different database":** usually a bad link (one of the publisher's link names pointing at another database) in that copy's `data-sources.json`. Follow `CLOUD_VS_DESKTOP_GUIDE.md` → "Team copy can't reach the team's data". Don't delete databases and don't ask the publisher to republish.
 
 **Do NOT use** `turso` CLI, `apps.papr.ai/api/db/query` from bash, or Memory API for cloud ops debugging — use the tools above (they use Papr credentials correctly).
 
@@ -1432,15 +1498,26 @@ const { text } = await window.paprAPI.invoke('clipboard.readText');
 console.log('Clipboard contains:', text);
 ```
 
-**Notifications:**
-```typescript
-// Show native OS notification
-await window.paprAPI.invoke('notification.show', {
-  title: 'Export Complete',
-  body: 'Your data has been saved successfully',
-  urgency: 'normal' // low, normal, or critical
-});
+**Notifications:** use `papr.notify`. Declare each kind once in `metadata.json`
+(ids are lowercase dotted, e.g. `export.done`; `app.*`, `mention.*`, `chat.*`, `job.*`, `billing.*` are reserved):
+```json
+"notifications": { "kinds": [
+  { "id": "export.done", "label": "An export finished", "level": "fyi" },
+  { "id": "comment.mention", "label": "Someone mentioned you", "level": "priority" }
+] }
 ```
+```typescript
+import { papr } from '/__papr__/papr-sdk.ts';
+// To yourself
+await papr.notify({ kind: 'export.done', title: 'Export complete' });
+// Mention a teammate (same org): reaches their Focus, bell and desktop under their own settings
+const people = await papr.people();             // [{ userId, name, email, me }]
+await papr.notify({ kind: 'comment.mention', to: [person.userId], key: comment.id,
+  title: `${me.name} mentioned you on ${deal.name}` });
+```
+Add `<papr-notifications></papr-notifications>` to the header for a bell on the published app.
+Action items with buttons: see papr-api-reference → Notifications. Users can turn each kind off in Settings.
+`notification.show` is legacy (no kinds, one switch for the whole app); validate_app warns on it.
 
 **Show Files in Finder/Explorer:**
 ```typescript
@@ -1472,22 +1549,15 @@ async function handleExport() {
     });
     
     if (!result.canceled) {
-      // Show success notification
-      await window.paprAPI.invoke('notification.show', {
-        title: 'Export Complete',
-        body: `Saved ${users.length} users to ${result.filePath}`
-      });
+      // Success notice (kind 'export.done' declared in metadata.json)
+      await papr.notify({ kind: 'export.done', title: `Saved ${users.length} users` });
       
       // Optionally reveal in Finder
       await window.paprAPI.invoke('shell.showItemInFolder', result.filePath);
     }
   } catch (error) {
-    console.error('Export failed:', error);
-    await window.paprAPI.invoke('notification.show', {
-      title: 'Export Failed',
-      body: error.message,
-      urgency: 'critical'
-    });
+    // Failures the user is looking at belong in the UI, not a notification
+    showError(`Export failed: ${error.message}`);
   }
 }
 ```
@@ -1516,9 +1586,8 @@ All mini-apps have access to these APIs via `window.paprAPI.invoke(method, ...ar
 - `clipboard.writeText(text)` - Copy text to clipboard
 - `clipboard.readText()` - Read text from clipboard (returns `{ text }`)
 
-**notification module:**
-- `notification.show(options)` - Show native OS notification
-  - Options: `{ title, body, urgency: 'low'|'normal'|'critical' }`
+**Notifications:** `papr.notify({ kind, title, to?, key?, needsAction?, actions? })` from `/__papr__/papr-sdk.ts`
+(see Notifications above). `notification.show` is legacy: don't use it in new apps.
 
 **app module:**
 - `app.getPath(name)` - Get standard paths

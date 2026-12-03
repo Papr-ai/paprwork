@@ -31,6 +31,8 @@ export interface AccessibleApp {
   /** Backend actions and jobs, stored by memory at publish. */
   actions?: Array<{ name: string; description?: string; effect?: string }>;
   jobs?: Array<{ id: string; name: string; needsDesktop?: boolean }>;
+  /** A public Community app outside the user's workspaces (scope community/all). */
+  community?: boolean;
 }
 
 export interface ClaudeApp extends AccessibleApp {
@@ -44,6 +46,8 @@ export const hasCards = (a: ClaudeApp): boolean => Object.keys(a.cards.views).le
 export interface CatalogDeps {
   listAccessibleApps(caller: McpCaller): Promise<AccessibleApp[]>;
   loadCardsManifest(caller: McpCaller, ref: { namespaceId: string; slug: string }): Promise<unknown | null>;
+  /** Public Community apps (memory decides which). Only fetched when Claude asks for scope community/all. */
+  listCommunityApps?(caller: McpCaller): Promise<AccessibleApp[]>;
 }
 
 export interface CatalogOptions {
@@ -64,7 +68,7 @@ const KINDS = new Set(["status", "action", "approval"]);
 /** Defensive parse: cards.json is app-repo content, so treat it as untrusted. */
 export function parseCardsManifest(raw: unknown): CardsManifest | null {
   if (!raw || typeof raw !== "object") return null;
-  const r = raw as { version?: unknown; summary?: unknown; whenToUse?: unknown; examples?: unknown; views?: unknown };
+  const r = raw as { version?: unknown; summary?: unknown; whenToUse?: unknown; examples?: unknown; views?: unknown; app?: unknown };
   const list = (x: unknown, n: number): string[] | undefined => {
     if (!Array.isArray(x)) return undefined;
     const out = x.filter((e): e is string => typeof e === "string" && !!e.trim()).map((e) => e.trim().slice(0, 120)).slice(0, n);
@@ -93,11 +97,13 @@ export function parseCardsManifest(raw: unknown): CardsManifest | null {
       ...(view.actionSpec && typeof view.actionSpec === "object" ? { actionSpec: view.actionSpec } : {}),
     };
   }
-  if (Object.keys(views).length === 0) return null;
+  const a = r.app as { file?: unknown; bytes?: unknown } | undefined;
+  const app = a && typeof a === "object" && a.file === "app.html" ? { file: "app.html", bytes: typeof a.bytes === "number" ? a.bytes : 0 } : undefined;
+  if (Object.keys(views).length === 0 && !app) return null;
   const summary = typeof r.summary === "string" && r.summary.trim() ? r.summary.trim().slice(0, 300) : undefined;
   const whenToUse = typeof r.whenToUse === "string" && r.whenToUse.trim() ? r.whenToUse.trim().slice(0, 280) : undefined;
   const examples = list(r.examples, 6);
-  return { version: 1, ...(summary ? { summary } : {}), ...(whenToUse ? { whenToUse } : {}), ...(examples ? { examples } : {}), views };
+  return { version: 1, ...(summary ? { summary } : {}), ...(whenToUse ? { whenToUse } : {}), ...(examples ? { examples } : {}), ...(app ? { app } : {}), views };
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -283,9 +289,16 @@ async function buildCatalog(caller: McpCaller, deps: CatalogDeps, opts: CatalogO
 }
 
 /** memory: GET /v1/cloud/apps/accessible (all workspaces, as the caller). */
-export function memoryAccessibleApps(baseUrl: string, fetchImpl: typeof fetch = fetch): CatalogDeps["listAccessibleApps"] {
+export type AppScope = "mine" | "community" | "all";
+
+export function memoryAccessibleApps(
+  baseUrl: string,
+  fetchImpl: typeof fetch = fetch,
+  scope: AppScope = "mine",
+): CatalogDeps["listAccessibleApps"] {
   return async (caller) => {
-    const res = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/v1/cloud/apps/accessible`, {
+    const q = scope === "mine" ? "" : `?scope=${scope}`;
+    const res = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/v1/cloud/apps/accessible${q}`, {
       headers: { accept: "application/json", "X-Session-Token": caller.sessionToken },
       signal: AbortSignal.timeout(10_000),
     });
@@ -301,8 +314,14 @@ export function memoryAccessibleApps(baseUrl: string, fetchImpl: typeof fetch = 
       updatedAt: typeof a.updatedAt === "string" ? a.updatedAt : undefined,
       icon: typeof a.icon === "string" && /^\s*<svg[\s>]/i.test(a.icon) && a.icon.length < 8_000 ? withSvgNs(a.icon) : undefined,
       ...capabilitiesOf(a.capabilities),
+      ...(a.catalogScope === "community" ? { community: true } : {}),
     }));
   };
+}
+
+/** A memory row as a ClaudeApp (no cards.json fetch: Community rows carry their capabilities). */
+export function asClaudeApp(a: AccessibleApp): ClaudeApp {
+  return { ...a, cards: a.cards ?? NO_CARDS };
 }
 
 /** memory's stored capabilities → cards (null = published without cards), actions, jobs. */

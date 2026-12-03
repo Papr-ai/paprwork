@@ -48,6 +48,8 @@ import { paprDbTools } from "./paprDb.js";
 import { paprApiReferenceTools } from "./paprApiReference.js";
 import { jevTools } from "./jevDecide.js";
 import { architectTriageTools } from "./architectTriage.js";
+import { scoutCompanyTools } from "./scoutCompanies.js";
+import { openAppTools } from "./openApp.js";
 
 export const databaseTools = [
   createDatabaseTool,
@@ -97,6 +99,8 @@ export const allTools = [
   ...paprApiReferenceTools,
   ...collabTools,
   ...brandTools,
+  ...scoutCompanyTools,
+  ...openAppTools,
 ];
 
 /**
@@ -113,12 +117,14 @@ export const toolsByCategory = {
   filesystem: [...filesystemTools, editFileTool],
   browser: browserTools,
   webview: webviewTools,
+  openApp: openAppTools,
   papr: [
     ...paprMemoryTools,
     ...paprDocumentMemoryTools,
     ...paprWorkspaceTools,
     ...wikiGraphTools,
     ...paprApiReferenceTools,
+    ...scoutCompanyTools,
   ],
   documents: documentTools,
   skills: skillsTools,

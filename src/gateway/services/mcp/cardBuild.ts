@@ -19,6 +19,9 @@ import { checkViewsAgainstBackend, parseClaudeAppConfig, type ClaudeAppConfig, t
 
 export const CARD_SOFT_LIMIT_BYTES = 150_000;
 export const CARD_HARD_LIMIT_BYTES = 1_000_000;
+/** The whole app in one file (dist/cards/app.html): bigger budget than a card. */
+export const FULL_APP_LIMIT_BYTES = 2_000_000;
+export const FULL_APP_VIEW = "app";
 
 export interface BuiltCard {
   view: string;
@@ -52,6 +55,8 @@ export interface CardsManifestView extends ClaudeCardView {
 
 export interface CardsManifest {
   version: 1;
+  /** The whole app, runnable inside Claude/ChatGPT ("Expand"). Not a tool of its own. */
+  app?: { file: string; bytes: number };
   summary?: string;
   whenToUse?: string;
   examples?: string[];
@@ -155,6 +160,84 @@ async function bundleView(appDir: string, sdkDir: string, name: string, view: Cl
   return out.outputFiles[0].text;
 }
 
+/** <link rel=stylesheet href=…> and <script src=…> that point inside the app (or the Papr SDK). */
+const LOCAL_LINK = /<link\b[^>]*\brel=["']?stylesheet["']?[^>]*>/gi;
+const LOCAL_SCRIPT = /<script\b[^>]*\bsrc=["'][^"']*["'][^>]*>\s*<\/script>/gi;
+const hrefOf = (tag: string): string | undefined => /\b(?:href|src)=["']([^"']+)["']/i.exec(tag)?.[1];
+const isLocal = (href: string): boolean => !/^(?:[a-z]+:)?\/\//i.test(href) && !href.startsWith("data:");
+
+async function readLocalCss(appDir: string, sdkDir: string, href: string): Promise<string | null> {
+  const clean = href.split(/[?#]/)[0];
+  const file = clean.startsWith("/__papr__/")
+    ? path.join(sdkDir, clean.slice("/__papr__/".length))
+    : path.join(appDir, clean.replace(/^\.?\//, ""));
+  const root = clean.startsWith("/__papr__/") ? sdkDir : appDir;
+  if (!path.resolve(file).startsWith(path.resolve(root)) || !existsSync(file)) return null;
+  return fs.readFile(file, "utf8");
+}
+
+/**
+ * dist/cards/app.html: the app's index.html with its CSS inlined and its code re-bundled
+ * (SDK included) behind papr-app-frame, which routes /api through papr_api. Null when the
+ * app has no TS entry (legacy multi-script apps keep the card-only experience).
+ */
+export async function buildFullAppHtml(appDir: string, sdkDir: string): Promise<string | null> {
+  const entry = ["app.ts", "app.tsx", "main.ts", "main.tsx"].find((f) => existsSync(path.join(appDir, f)));
+  const indexFile = path.join(appDir, "index.html");
+  if (!entry || !existsSync(indexFile)) return null;
+  const esbuild = await import("esbuild");
+  const sdk: import("esbuild").Plugin = {
+    name: "papr-app-sdk",
+    setup(build) {
+      build.onResolve({ filter: /^\/__papr__\// }, (args) => {
+        const file = path.join(sdkDir, path.basename(args.path).replace(/\.js$/, ".ts"));
+        if (!file.startsWith(sdkDir) || !existsSync(file)) return { errors: [{ text: `Unknown Papr SDK module ${args.path}` }] };
+        return { path: file };
+      });
+    },
+  };
+  const out = await esbuild.build({
+    stdin: {
+      contents: `import "/__papr__/papr-app-frame.ts";\nimport "./${entry}";\n`,
+      resolveDir: appDir,
+      sourcefile: "papr-full-app.ts",
+      loader: "ts",
+    },
+    bundle: true,
+    write: false,
+    outdir: path.join(appDir, ".papr-full-app"),
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    minify: true,
+    legalComments: "none",
+    loader: { ".ts": "ts", ".tsx": "tsx", ".css": "css" },
+    plugins: [sdk],
+    logLevel: "silent",
+  });
+  const js = out.outputFiles.filter((f) => f.path.endsWith(".js")).map((f) => f.text).join("\n");
+  const bundledCss = out.outputFiles.filter((f) => f.path.endsWith(".css")).map((f) => f.text).join("\n");
+
+  let html = await fs.readFile(indexFile, "utf8");
+  const css: string[] = [];
+  for (const tag of html.match(LOCAL_LINK) ?? []) {
+    const href = hrefOf(tag);
+    if (!href || !isLocal(href)) continue;
+    const text = await readLocalCss(appDir, sdkDir, href);
+    if (text !== null) css.push(text);
+    html = html.replace(tag, "");
+  }
+  for (const tag of html.match(LOCAL_SCRIPT) ?? []) {
+    const src = hrefOf(tag);
+    if (src && isLocal(src)) html = html.replace(tag, "");
+  }
+  const style = `<style>${[...css, bundledCss].join("\n").replace(/<\/style/gi, "<\\/style")}</style>`;
+  const script = `<script type="module">${js.replace(/<\/script/gi, "<\\/script").replace(/<!--/g, "<\\!--")}</script>`;
+  html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${style}</head>`) : `${style}${html}`;
+  html = /<\/body>/i.test(html) ? html.replace(/<\/body>(?![\s\S]*<\/body>)/i, `${script}</body>`) : `${html}${script}`;
+  return html;
+}
+
 export async function buildAppCards(appDir: string, opts: { sdkDir?: string } = {}): Promise<CardBuildResult> {
   const result: CardBuildResult = { enabled: false, success: true, errors: [], warnings: [], cards: [] };
   const outDir = path.join(appDir, "dist", "cards");
@@ -170,8 +253,33 @@ export async function buildAppCards(appDir: string, opts: { sdkDir?: string } = 
   } catch (err) {
     return { ...result, enabled: true, success: false, errors: [(err as Error).message] };
   }
+  const sdkDir = opts.sdkDir ?? resolveSdkDir();
+  const fullApp = await buildFullAppHtml(appDir, sdkDir).catch((err: Error) => {
+    result.warnings.push(`full app view skipped: ${err.message.split("\n")[0].slice(0, 200)}`);
+    return null;
+  });
+  const fullAppFits = fullApp !== null && Buffer.byteLength(fullApp) <= FULL_APP_LIMIT_BYTES;
+  if (fullApp !== null && !fullAppFits) result.warnings.push(`full app view skipped: ${Math.round(Buffer.byteLength(fullApp) / 1024)} KB is over ${FULL_APP_LIMIT_BYTES / 1_000_000} MB`);
+  const writeFullApp = async (manifest: CardsManifest): Promise<void> => {
+    if (!fullAppFits || fullApp === null) return;
+    // An author's own view named "app" wins; the full app view is skipped rather than failing publish.
+    if (manifest.views[FULL_APP_VIEW]) {
+      result.warnings.push(`full app view skipped: a card view is already named "${FULL_APP_VIEW}"`);
+      return;
+    }
+    await fs.writeFile(path.join(outDir, `${FULL_APP_VIEW}.html`), fullApp);
+    manifest.app = { file: `${FULL_APP_VIEW}.html`, bytes: Buffer.byteLength(fullApp) };
+    result.cards.push({ view: FULL_APP_VIEW, file: `dist/cards/${FULL_APP_VIEW}.html`, bytes: manifest.app.bytes });
+  };
+
   if (!cfg) {
     await fs.rm(outDir, { recursive: true, force: true });
+    if (fullAppFits) {
+      await fs.mkdir(outDir, { recursive: true });
+      const manifest: CardsManifest = { version: 1, views: {} };
+      await writeFullApp(manifest);
+      await fs.writeFile(path.join(outDir, "cards.json"), JSON.stringify(manifest, null, 2) + "\n");
+    }
     return result;
   }
   result.enabled = true;
@@ -179,7 +287,6 @@ export async function buildAppCards(appDir: string, opts: { sdkDir?: string } = 
   if (Object.keys(cfg.views).length === 0) result.warnings.push("metadata.claude has no views; Claude will only see tools");
   if (result.errors.length) return { ...result, success: false };
 
-  const sdkDir = opts.sdkDir ?? resolveSdkDir();
   const built: Array<{ name: string; view: ClaudeCardView; html: string }> = [];
   for (const [name, view] of Object.entries(cfg.views)) {
     try {
@@ -215,6 +322,7 @@ export async function buildAppCards(appDir: string, opts: { sdkDir?: string } = 
     cardsManifest.views[name] = { ...view, file, bytes, ...(actionSpec ? { actionSpec } : {}) };
     result.cards.push({ view: name, file: `dist/cards/${file}`, bytes });
   }
+  await writeFullApp(cardsManifest);
   await fs.writeFile(path.join(outDir, "cards.json"), JSON.stringify(cardsManifest, null, 2) + "\n");
   return result;
 }

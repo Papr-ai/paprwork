@@ -20,13 +20,17 @@ import { useAuthStatus } from "../../hooks/useAuthStatus";
 import { useOllama } from "../../hooks/useOllama";
 import { useChat } from "../../hooks/useChat";
 import { useChatStore, defaultChatState } from "../../stores/chatStore";
+import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore";
 import { useTabStore } from "../../stores/tabStore";
 import type { Tab } from "../../stores/tabStore";
 import {
   CHAT_MODELS,
   getModelById,
 } from "../../constants/models";
-import { resolveAuthAwareDefaultModelIds } from "../../utils/authAwareModelDefaults";
+import {
+  resolveAuthAwareDefaultModelIds,
+  withChatGptPlanModels,
+} from "../../utils/authAwareModelDefaults";
 import type { AIModel } from "../../constants/models";
 import { migratePickerModelId } from "../../constants/modelPicker";
 import { useModelPickerSettings } from "../../hooks/useModelPickerSettings";
@@ -237,7 +241,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
   const { ensureModel, progress, installing } = useOllama({
     subscribeDownloadProgress: true,
   });
-  const { pickerModels } = useModelPickerSettings();
+  const { pickerModels: savedPickerModels } = useModelPickerSettings();
+  // Free / Go ChatGPT sign-ins only run Luna through ChatGPT, and it is their
+  // default — so it must be in the picker even if their saved list predates it.
+  const pickerModels = useMemo(
+    () => withChatGptPlanModels(savedPickerModels, authStatus),
+    [savedPickerModels, authStatus],
+  );
   const pickerModelIds = useMemo(
     () => pickerModels.map((m) => m.id),
     [pickerModels],
@@ -790,9 +800,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
   }, []);
 
   const handleOpenSettingsModels = useCallback(() => {
-    const { createTab, switchToTab } = useTabStore.getState();
-    const tabId = createTab("settings", "settings", "Settings");
-    switchToTab(tabId);
+    const { tabs, createTab, switchToTab } = useTabStore.getState();
+    const existing = tabs.find(
+      (tab) => tab.type === "settings" && tab.entityId === "settings",
+    );
+    // Settings may not be mounted yet, so the event alone can be missed and
+    // the view opens on its last tab (often Profile). The store survives that.
+    useSettingsNavigationStore
+      .getState()
+      .navigate({ tab: "models", section: "picker-models" });
+    switchToTab(existing?.id ?? createTab("settings", "settings", "Settings"));
     window.dispatchEvent(
       new CustomEvent("papr:open-settings", {
         detail: { tab: "models", section: "picker-models" },
@@ -1300,9 +1317,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
    */
   const historyLoadFailed = chatState?.historyLoadFailed ?? false;
   const knownMessageCount = useChatStore((state) => state.chats.find((c) => c.id === chatId)?.messageCount);
+  // A chat that was never sent (temp id) or that the server says is empty can't be
+  // hiding history, so its history fetch doesn't swap the new chat screen out for a
+  // bare input for a second on open.
+  const knownEmpty = chatId.startsWith("temp-") || knownMessageCount === 0;
   const isHome =
     messages.length === 0 &&
-    !chatIsLoading &&
+    (!chatIsLoading || knownEmpty) &&
     !isSending &&
     !isWaitingForAgentSlot &&
     resolveEmptyChatPaneReason({ historyLoadFailed, knownMessageCount }) === "new-chat";
