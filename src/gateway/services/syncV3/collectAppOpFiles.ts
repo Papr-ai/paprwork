@@ -424,45 +424,76 @@ async function planDeletesFor(
   return plan;
 }
 
-/** backend/manifest.json and backend/bundle.json name the handler files to run. */
-export const BACKEND_INDEX_PATHS: ReadonlySet<string> = new Set([
+/**
+ * Files that switch the web copy to a new version: the backend index (names
+ * the handler files to run) and the revision marker (the host caches every
+ * file per revision). They go in the flush that completes the publish, never
+ * before the files they point at.
+ */
+export const FINAL_FLUSH_PATHS: ReadonlySet<string> = new Set([
   "backend/manifest.json",
   "backend/bundle.json",
+  ".papr-cloud-revision",
 ]);
 
-/**
- * Walk order with the backend index last. The batch budget defers everything
- * after the point it fills up, so the index is only sent in a flush that also
- * carried (or already had) every handler before it.
- */
-export function backendIndexLast<T extends { repoPath: string }>(candidates: readonly T[]): T[] {
-  const rest = candidates.filter((c) => !BACKEND_INDEX_PATHS.has(c.repoPath));
-  const index = candidates.filter((c) => BACKEND_INDEX_PATHS.has(c.repoPath));
-  return [...rest, ...index];
+/** Walk order with the final-flush files last, so the batch budget defers them first. */
+export function finalFlushLast<T extends { repoPath: string }>(candidates: readonly T[]): T[] {
+  const rest = candidates.filter((c) => !FINAL_FLUSH_PATHS.has(c.repoPath));
+  const last = candidates.filter((c) => FINAL_FLUSH_PATHS.has(c.repoPath));
+  return [...rest, ...last];
+}
+
+/** Repo paths the local backend/manifest.json needs on the web: handlers + backend/lib. */
+export async function backendRequiredPaths(appDir: string): Promise<(p: string) => boolean> {
+  const handlers = new Set<string>();
+  try {
+    const raw = JSON.parse(await fs.readFile(path.join(appDir, "backend", "manifest.json"), "utf8")) as {
+      actions?: Record<string, { handler?: unknown }>;
+    };
+    for (const a of Object.values(raw.actions ?? {})) {
+      if (typeof a?.handler === "string") handlers.add(`backend/${a.handler}`);
+    }
+  } catch {
+    // No backend, or unreadable: nothing is required.
+  }
+  return (p) => handlers.has(p) || p.startsWith("backend/lib/");
+}
+
+export interface FinalFlushHold {
+  /** Final-flush files taken out of this flush. */
+  held: string[];
+  /** "deferred": more files follow in this publish. "blocked": a required backend file can't be uploaded. */
+  reason: "deferred" | "blocked" | null;
+  /** Required backend files refused by the size limit (reason "blocked"). */
+  blockers: string[];
 }
 
 /**
- * Drop the backend index from this flush when other backend files were held
- * back (batch budget) or refused (size limit). Removes them from `files` in
- * place and returns the held paths.
+ * Take the final-flush files out of this flush when the publish isn't complete:
+ * other files were deferred by the batch budget, or a file the backend index
+ * needs was refused. Mutates `files`.
  */
-export function holdBackendIndexIfIncomplete(
+export function holdFinalFlushIfIncomplete(
   files: AppRepoOpFile[],
-  skipped: ReadonlyArray<{ path: string }>,
+  refused: ReadonlyArray<{ path: string }>,
   deferred: number,
-): string[] {
-  const backendRefused = skipped.some(
-    (s) => s.path.startsWith("backend/") && !BACKEND_INDEX_PATHS.has(s.path),
-  );
-  if (deferred === 0 && !backendRefused) return [];
+  isRequired: (repoPath: string) => boolean,
+): FinalFlushHold {
+  const blockers = refused.map((r) => r.path).filter((p) => isRequired(p));
+  const reason = deferred > 0 ? "deferred" : blockers.length > 0 ? "blocked" : null;
+  if (!reason) return { held: [], reason: null, blockers: [] };
+  // Blocked: the old index and its handlers stay intact (deletes are held
+  // too), so the revision marker can ship and frontend changes go live.
+  const holdPath = (p: string) =>
+    reason === "deferred" ? FINAL_FLUSH_PATHS.has(p) : p.startsWith("backend/") && FINAL_FLUSH_PATHS.has(p);
   const held: string[] = [];
   for (let i = files.length - 1; i >= 0; i -= 1) {
-    if (BACKEND_INDEX_PATHS.has(files[i]!.path) && files[i]!.content !== null) {
+    if (holdPath(files[i]!.path) && files[i]!.content !== null) {
       held.push(files[i]!.path);
       files.splice(i, 1);
     }
   }
-  return held.reverse();
+  return { held: held.reverse(), reason, blockers };
 }
 
 export interface CollectAppOpFilesResult {
@@ -484,7 +515,7 @@ export async function collectAppOpFiles(
   appId: string,
 ): Promise<CollectAppOpFilesResult> {
   const walk = await walkAppForSync(paprDir, appId);
-  const candidates = backendIndexLast(walk.candidates);
+  const candidates = finalFlushLast(walk.candidates);
 
   // Loaded once per flush. Reading it per file meant parsing the whole cache
   // several hundred times for one app.
@@ -520,16 +551,19 @@ export async function collectAppOpFiles(
     batchBytes += outcome.byteLength;
   }
 
-  // The backend index only ships once every handler it names is on the web.
-  // Otherwise the web copy points at handlers that aren't there and every call
-  // to those actions fails (TruPointe, Dec 2026: 8 of 22 actions 500ed).
-  const heldIndex = holdBackendIndexIfIncomplete(opCandidates, skipped, deferred);
-  if (heldIndex.length > 0) {
-    deferred += heldIndex.length;
-    console.warn(
-      `[collectAppOpFiles] ${appId}: holding ${heldIndex.join(", ")} until every ` +
-        "backend handler it references is uploaded.",
-    );
+  // The version switch (backend index + revision marker) only ships once every
+  // file it points at is on the web. Otherwise the web copy names handlers
+  // that aren't there (TruPointe, Dec 2026: 8 of 22 actions failed), and the
+  // host caches that half-state under the new revision.
+  const isRequired = await backendRequiredPaths(path.join(paprDir, "apps", appId));
+  const hold = holdFinalFlushIfIncomplete(opCandidates, skipped, deferred, isRequired);
+  if (hold.reason === "deferred") {
+    deferred += hold.held.length;
+  } else if (hold.reason === "blocked") {
+    // Not counted as deferred: another flush can't fix it, so no re-queue loop.
+    const why = `waiting for ${hold.blockers.join(", ")}, which can't be uploaded (size limit)`;
+    for (const p of hold.held) skipped.push({ path: p, reason: why });
+    console.warn(`[collectAppOpFiles] ${appId}: backend update not published — ${why}`);
   }
 
   if (deferred > 0) {
@@ -546,6 +580,11 @@ export async function collectAppOpFiles(
   // delete if someone changed the web copy in the meantime.
   const deletePlan = await planDeletesFor(paprDir, appId, walk, cachedOids);
   for (const d of deletePlan.deletes) {
+    // Deletes ride with the version switch: removing old handlers before the
+    // new index is live breaks the version the web is still serving. Blocked
+    // backend: keep its old files; everything else can go.
+    if (hold.reason === "deferred") continue;
+    if (hold.reason === "blocked" && d.path.startsWith("backend/")) continue;
     opCandidates.push({ path: d.path, content: null, parentHash: d.parentHash });
   }
 
