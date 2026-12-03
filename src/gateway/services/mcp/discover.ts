@@ -99,9 +99,21 @@ export function toCommunityApp(a: Record<string, unknown>): CommunityApp | null 
  */
 const signed = new Map<string, { url: string | null; at: number }>();
 const SIGN_TTL_MS = 10 * 60_000; // memory signs for 15 minutes
-export function memoryMediaSigner(caller: McpCaller, fetchImpl: typeof fetch = fetch): MediaSigner {
-  return async (url) => {
-    if (!/\/v1\/cloud\/apps\/media\//.test(url)) return url;
+/**
+ * Memory builds media links on its public host (PAPR_MEMORY_PUBLIC_URL, default memory.papr.ai),
+ * which on dev points at prod: prod has no such app, answers 404, and every picture was dropped.
+ * Always ask the memory server that listed the app.
+ */
+export function onMemory(url: string, memoryBaseUrl?: string): string {
+  const m = /^https?:\/\/[^/]+(\/v1\/cloud\/apps\/media\/.*)$/.exec(url);
+  if (!m || !memoryBaseUrl) return url;
+  return `${memoryBaseUrl.replace(/\/$/, "")}${m[1]}`;
+}
+
+export function memoryMediaSigner(caller: McpCaller, fetchImpl: typeof fetch = fetch, memoryBaseUrl?: string): MediaSigner {
+  return async (raw) => {
+    if (!/\/v1\/cloud\/apps\/media\//.test(raw)) return raw;
+    const url = onMemory(raw, memoryBaseUrl);
     const key = `${caller.userId}|${url}`;
     const hit = signed.get(key);
     if (hit && Date.now() - hit.at < SIGN_TTL_MS) return hit.url;
@@ -111,6 +123,7 @@ export function memoryMediaSigner(caller: McpCaller, fetchImpl: typeof fetch = f
       const to = res.headers.get("location");
       out = res.status >= 300 && res.status < 400 && to && /^https:\/\//.test(to) ? to : res.ok ? url : null;
     } catch { out = null; }
+    if (!out) console.warn(`[mcp/discover] picture not viewable: ${url.replace(/^https?:\/\/[^/]+/, "")}`);
     if (signed.size > 2_000) signed.clear();
     signed.set(key, { url: out, at: Date.now() });
     return out;
@@ -144,7 +157,7 @@ export function memoryCommunityApps(memoryBaseUrl: string, caller: McpCaller, fe
     const data = (await res.json()) as { apps?: Array<Record<string, unknown>> };
     return (data.apps ?? []).flatMap((a) => toCommunityApp(a) ?? []);
   };
-  return Object.assign(list, { sign: memoryMediaSigner(caller, fetchImpl) });
+  return Object.assign(list, { sign: memoryMediaSigner(caller, fetchImpl, memoryBaseUrl) });
 }
 
 export interface DiscoverResult {
