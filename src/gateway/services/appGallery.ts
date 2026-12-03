@@ -15,6 +15,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
 import { getPaprAppsRoot } from "../../core/utils/paprRoot.js";
+import { buildWithRestart } from "../utils/esbuildService.js";
 
 export const GALLERY_DIR = "gallery";
 export const GALLERY_ENTRY = "index.ts";
@@ -223,7 +224,7 @@ export async function buildGallery(appId: string, take = ""): Promise<GalleryBui
   };
   let out: import("esbuild").BuildResult & { outputFiles: import("esbuild").OutputFile[] };
   try {
-    out = await esbuild.build({
+    out = await buildWithRestart(esbuild, {
       entryPoints: [entry],
       bundle: true,
       write: false,
