@@ -10,7 +10,7 @@
  * and show for chats that have no open tab.
  */
 import { useMemo } from "react";
-import { chatMarksKey, parseMarksKey, useNoticeStore } from "../../stores/noticeStore";
+import { appMarksKey, chatMarksKey, parseMarksKey, useNoticeStore } from "../../stores/noticeStore";
 import { useWorkingChatIds } from "../Agent/agentWork";
 import type { NoticeMark } from "../../../src/core/types/notices";
 
@@ -55,5 +55,27 @@ export function useChatActivity(): (chatId: string) => ChatActivity {
   return useMemo(
     () => (chatId: string) => (working.has(chatId) ? "working" : activityFromMark(marks.get(chatId))),
     [working, marks],
+  );
+}
+
+/** Strongest open notice mark per app id (proposals to review, merges, the app's own items). */
+export function useAppMarks(): ReadonlyMap<string, NoticeMark> {
+  const key = useNoticeStore(appMarksKey);
+  return useMemo(() => parseMarksKey(key), [key]);
+}
+
+/** Resolver for an app's dot: blue while something there waits on you, green for news. */
+export function useAppActivity(): (appId: string) => ChatActivity {
+  const marks = useAppMarks();
+  return useMemo(() => (appId: string) => activityFromMark(marks.get(appId)), [marks]);
+}
+
+/** Resolver for any tab: chats use chat activity, apps their notice dot, everything else none. */
+export function useTabActivity(): (type: string, entityId: string) => ChatActivity {
+  const chat = useChatActivity();
+  const app = useAppActivity();
+  return useMemo(
+    () => (type: string, entityId: string) => (type === "chat" ? chat(entityId) : type === "app" ? app(entityId) : undefined),
+    [chat, app],
   );
 }

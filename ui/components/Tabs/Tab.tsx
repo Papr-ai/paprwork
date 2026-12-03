@@ -6,7 +6,7 @@ import React, { useState, useRef } from "react";
 import { useTabs } from "../../hooks/useTabs";
 import type { Tab as TabType } from "../../stores/tabStore";
 import { FocusTabIcon } from "./FocusTabIcon";
-import { useChatActivity } from "../Chat/chatActivity";
+import { useTabActivity } from "../Chat/chatActivity";
 import { MemoryIcon } from "../Memory/MemoryIcon";
 import "./Tab.css";
 
@@ -34,7 +34,7 @@ export function Tab({
 }: TabProps) {
   const { switchToTab, closeTab, moveTab, enableSplitView, disableSplitView } =
     useTabs();
-  const activityOf = useChatActivity();
+  const activityOf = useTabActivity();
   const [isDragging, setIsDragging] = useState(false);
   const [dragPosition, setDragPosition] = useState<
     "before" | "after" | "on-top" | null
@@ -169,8 +169,8 @@ export function Tab({
 
   const getIcon = () => <TabGlyph tab={tab} />;
 
-  // Green / blue come from the notices table (chat done, waiting on you), same as the rail and lists.
-  const activity = tab.type === "chat" ? activityOf(tab.entityId) : undefined;
+  // Green / blue come from the notices table (chat done, a proposal waiting on you), same as the rail and lists.
+  const activity = activityOf(tab.type, tab.entityId);
   const tabStatusClass = isActive
     ? ""
     : tab.isStreaming
