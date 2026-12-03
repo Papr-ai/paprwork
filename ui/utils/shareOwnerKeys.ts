@@ -48,7 +48,7 @@ export async function shareOwnerKeysWithInstallers(input: {
   // All keys at once: one local write + one vault push each; the key list reloads once at the end.
   await Promise.all(plans.map(async (plan) => {
     const value = (await store.getKeyValue(plan.keyId)) ?? "";
-    if (!value) return;
+    if (!value) return void out.refused.push(plan.name); // never skip silently
     try {
       await window.electronAPI.customKeys.update(plan.keyId, {
         value, vaultAudience: plan.nextAudience, vaultAudienceMemberIds: plan.memberIds,
