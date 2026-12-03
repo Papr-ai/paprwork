@@ -231,7 +231,7 @@ export class CloudAppBackendService {
     const manifest = artifacts.manifest;
     const spec = manifest.actions[actionName];
     if (!spec) {
-      throw new Error(`Unknown backend action: ${actionName}`);
+      throw Object.assign(new Error(`Unknown backend action: ${actionName}`), { status: 404 });
     }
     assertWebhookEntryAllowed(actionName, Boolean(spec.webhook), Boolean(input.webhook));
     assertActionEffectAllowed(actionName, spec.effect, input.cloudAccess);
@@ -269,10 +269,13 @@ export class CloudAppBackendService {
 
     const { env: vaultEnv, missing } = vaultResult;
     if (vaultKeyNames.length && missing.length > 0) {
-      throw new Error(
-        `Missing vault keys for action ${actionName}: ${missing.join(", ")}. ` +
-          "Ensure the key exists in Settings → Integration Keys, is declared in backend/manifest.json " +
-          `"keys", and appears in requirements.json (cloud catalog). Republish the app after updating requirements.`,
+      throw Object.assign(
+        new Error(
+          `Missing vault keys for action ${actionName}: ${missing.join(", ")}. ` +
+            "Ensure the key exists in Settings → Integration Keys, is declared in backend/manifest.json " +
+            `"keys", and appears in requirements.json (cloud catalog). Republish the app after updating requirements.`,
+        ),
+        { status: 424 },
       );
     }
 
