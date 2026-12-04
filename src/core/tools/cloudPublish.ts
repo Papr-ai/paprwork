@@ -85,9 +85,9 @@ const codeAccessSchema = z.enum(["off", "install"]);
 const workspaceRoleSchema = z.enum(["none", "viewer", "contributor", "maintainer"]);
 const publicRoleSchema = z.enum(["none", "viewer", "contributor"]);
 const personSchema = z.object({
-  userId: z.string().optional().describe("Papr user id (externalUserId from list_namespace_users)"),
+  userId: z.string().optional(),
   email: z.string().optional(),
-  domain: z.string().optional().describe("Whole email domain, e.g. acme.com (max role maintainer)"),
+  domain: z.string().optional(),
   role: z.enum(["none", "viewer", "contributor", "maintainer", "admin"]),
 });
 
@@ -109,21 +109,21 @@ const publishCloudAppSchema = z.object({
     ),
   workspaceRole: workspaceRoleSchema
     .optional()
-    .describe("Share sheet → Workspace role. contributor = teammates can install a copy and propose changes; viewer = use only; none = off."),
+    .describe("Workspace role. contributor = can install + propose changes"),
   linkRole: publicRoleSchema
     .optional()
-    .describe("Share sheet → Anyone with the link role (none = link off). contributor = can edit data."),
+    .describe("Anyone with the link (none = off)"),
   communityRole: publicRoleSchema
     .optional()
-    .describe("Share sheet → Community role (none = not listed). contributor = anyone can install/customize the code."),
+    .describe("Community (none = not listed)"),
   people: z
     .array(personSchema)
     .optional()
-    .describe("Share sheet → People with access. The FULL list (replaces the current one); read get_cloud_app_publish → audiences.people first and send it back with your change."),
+    .describe("People with access: the FULL list (replaces it). Read audiences.people first"),
   codeAccess: codeAccessSchema
     .optional()
     .describe(
-      "Legacy apps only (not yet on Share sheet roles). On role apps code access follows the roles: set workspaceRole/communityRole/linkRole/people to contributor instead; this field is ignored there.",
+      "Legacy apps only; ignored on role apps (use contributor roles)",
     ),
   requireSignIn: z
     .boolean()
@@ -337,17 +337,16 @@ Share \`shareLink\` as-is.
 **Installed copies:** a copy on its OWN data (Community installs, per-user team apps, detached copies) publishes to its own link like any app; it never updates the original. A copy on the TEAM's shared data can't publish code: send code with submit_cloud_app_pr, and shared rows with push_cloud_sync. Sharing-only changes (loginAccess, externalLink, requireSignIn, uploadMaxMb) from such a copy are applied to the original app, like the Share sheet; the server allows them for Admins (audiences.myRole / canManageAccess in get_cloud_app_publish). Check get_cloud_app_publish → lineage.databasePolicy.
 
 **Preferred path for sharing** (when Cloud Sync + Papr login are on):
-- **Team can install + propose changes:** workspaceRole=contributor
-- **Community + fork/install:** communityRole=contributor (Community needs an approved gallery)
-- **Live web only:** communityRole=viewer (or workspaceRole/linkRole=viewer)
-- **Named people:** people=[{ email, role }] — the full list, read audiences.people first
+- **Team installs + proposes:** workspaceRole=contributor
+- **Community fork/install:** communityRole=contributor
+- **Live web only:** viewer roles
 - **Private cloud:** loginAccess=private, externalLink=off
 
 Access is applied through the same audiences model as the Share sheet (People with access / Public access), so changes show up there:
 1. loginAccess — private | team (Workspace: Viewer) | public (Listed in Community: Viewer) | none
 2. externalLink — off | read (Anyone with the link: Viewer) | read_write (Anyone with the link: Contributor). Link and Community are one "Public access" row: turning the link on with loginAccess=team turns Community off.
 Listing in Community needs an approved gallery (409 community_needs_gallery otherwise).
-3. Roles (preferred, exactly the Share sheet): workspaceRole, linkRole, communityRole (none | viewer | contributor; workspace also maintainer) and people. Contributor or above = can install a copy and propose code changes. codeAccess is only for legacy apps not yet on roles; on role apps it is ignored.
+3. Roles (preferred, = Share sheet): workspaceRole, linkRole, communityRole, people. Contributor+ can install and propose code.
 
 **Share sheet / multi-user options:**
 4. requireSignIn — Community (loginAccess=public, externalLink=off): force Papr sign-in while staying listed
