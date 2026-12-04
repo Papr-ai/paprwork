@@ -23,7 +23,7 @@ let expiredProvider: Provider | null = null;
 
 /** Credits to retry on when this refusal is an expired sign-in, else null. */
 export function creditsAfterRefusedSignIn(input: {
-  auth: { authType?: "oauth" | "apiKey"; usePaprProxy?: boolean };
+  auth: { apiKey?: string; authType?: "oauth" | "apiKey"; usePaprProxy?: boolean };
   errorText: string;
   producedOutput: boolean;
   paprApiKey: string | undefined;
