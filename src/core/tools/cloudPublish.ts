@@ -109,21 +109,21 @@ const publishCloudAppSchema = z.object({
     ),
   workspaceRole: workspaceRoleSchema
     .optional()
-    .describe("Workspace role. contributor = can install + propose changes"),
+    .describe("Workspace role"),
   linkRole: publicRoleSchema
     .optional()
-    .describe("Anyone with the link (none = off)"),
+    .describe("Anyone with the link"),
   communityRole: publicRoleSchema
     .optional()
-    .describe("Community (none = not listed)"),
+    .describe("Community"),
   people: z
     .array(personSchema)
     .optional()
-    .describe("People with access: the FULL list (replaces it). Read audiences.people first"),
+    .describe("FULL people list (replaces it)"),
   codeAccess: codeAccessSchema
     .optional()
     .describe(
-      "Legacy apps only; ignored on role apps (use contributor roles)",
+      "Legacy apps only",
     ),
   requireSignIn: z
     .boolean()
@@ -342,11 +342,11 @@ Share \`shareLink\` as-is.
 - **Live web only:** viewer roles
 - **Private cloud:** loginAccess=private, externalLink=off
 
-Access is applied through the same audiences model as the Share sheet (People with access / Public access), so changes show up there:
+Access uses the Share sheet's audiences model:
 1. loginAccess — private | team (Workspace: Viewer) | public (Listed in Community: Viewer) | none
 2. externalLink — off | read (Anyone with the link: Viewer) | read_write (Anyone with the link: Contributor). Link and Community are one "Public access" row: turning the link on with loginAccess=team turns Community off.
 Listing in Community needs an approved gallery (409 community_needs_gallery otherwise).
-3. Roles (preferred, = Share sheet): workspaceRole, linkRole, communityRole, people. Contributor+ can install and propose code.
+3. Roles (= Share sheet): workspaceRole, linkRole, communityRole, people. Contributor+ installs and proposes code.
 
 **Share sheet / multi-user options:**
 4. requireSignIn — Community (loginAccess=public, externalLink=off): force Papr sign-in while staying listed
@@ -354,7 +354,7 @@ Listing in Community needs an approved gallery (409 community_needs_gallery othe
 
 **Examples:** Community sign-in + private data: communityRole=viewer, requireSignIn=true, perUserIsolation=true. Unlisted invite: loginAccess=none, externalLink=read_write.
 
-**Publish access ≠ row isolation.** Use perUserIsolation or create_database({ isolation: "per-user" }) for separate Turso DBs per user. Use owner_session column for anonymous funnels.
+**Publish access ≠ row isolation** (use perUserIsolation; owner_session column for anonymous funnels).
 
 Set unpublish=true to remove from cloud entirely.
 
