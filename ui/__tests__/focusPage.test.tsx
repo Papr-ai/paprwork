@@ -74,4 +74,21 @@ describe("Focus page (native)", () => {
     fireEvent.click(container.querySelector(".t3back")!);
     expect(container.querySelector(".hthree")).toBeTruthy();
   });
+
+  it("\"N need you\" is the same number as Pen's count, including Updates (an app's action item)", async () => {
+    const { useNoticeStore } = await import("../stores/noticeStore");
+    const { DEFAULT_NOTICE_PREFS } = await import("../../src/core/notifications/prefs");
+    const now = new Date().toISOString();
+    act(() => useNoticeStore.getState().setNotices([{
+      id: "app:ops:ops.incident:oom", key: "app:ops:ops.incident:oom", kind: "ops.incident", type: "condition", level: "priority", mark: "blue", count: 1,
+      title: "SEV2: Cloud Run memory OOM", source: { type: "app", id: "ops", name: "Ops Monitor" }, owner: { kind: "app", id: "ops", name: "Ops Monitor" },
+      resolveGroup: "app:ops:item:oom", actions: [{ label: "Open", intent: "open" }], createdAt: now, updatedAt: now,
+    }] as never, DEFAULT_NOTICE_PREFS));
+    const { container } = render(<FocusPage />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    const need = [...container.querySelectorAll(".hero-stats .stat")].find((s) => s.textContent?.includes("need you"));
+    expect(container.textContent).toContain("SEV2: Cloud Run memory OOM");
+    expect(need?.querySelector(".stat-num")?.textContent).toBe("1");
+    act(() => useNoticeStore.getState().setNotices([], DEFAULT_NOTICE_PREFS));
+  });
 });
