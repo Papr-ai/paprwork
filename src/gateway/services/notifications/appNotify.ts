@@ -31,7 +31,7 @@ export async function sendToTeammates(to: unknown[], notice: Record<string, unkn
 }
 
 export { appItemGroup, appNotice, type NotifyArgs } from "../../../core/notifications/appNotice.js";
-import { appItemGroup } from "../../../core/notifications/appNotice.js";
+import { appItemGroup, appNotice, type NotifyArgs } from "../../../core/notifications/appNotice.js";
 
 /** papr.notify.resolve(key): clear the action item here, then for every teammate it was sent to. */
 export async function resolveAppItem(appId: string, key: string): Promise<{ resolved: boolean; teammates: number }> {
@@ -72,4 +72,32 @@ export async function withAppKinds<C extends { apps: { id: string; name: string 
   const declared = (await Promise.all(installed.filter((a) => !seen.has(`app:${a.id}`)).map(async (a) => ({ id: `app:${a.id}`, name: a.title, kinds: await readAppKinds(a.id).catch(() => []) }))))
     .filter((a) => a.kinds.length);
   return { ...center, apps: [...listed, ...declared] };
+}
+
+/**
+ * papr.notify for one app, from any caller (the app's page over the websocket, or its jobs and
+ * backend actions over HTTP). The kind must be declared; `to` sends to teammates through the server.
+ */
+export async function sendAppNotice(appId: string, name: string, p: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (typeof p.title !== "string" || !p.title.trim()) throw new Error("papr.notify needs a title");
+  const { checkAppNotify } = await import("../../../core/notifications/appKinds.js");
+  const check = checkAppNotify(await readAppKinds(appId), { kind: p.kind, level: p.level });
+  if (!check.ok) throw new Error(check.error);
+  const body = typeof p.body === "string" ? p.body.slice(0, 500) : undefined;
+  const key = typeof p.key === "string" && p.key ? p.key.slice(0, 200) : p.title;
+  const args = p as unknown as NotifyArgs;
+  const { trackFeature } = await import("../featureTelemetry.js");
+  if (Array.isArray(p.to) && p.to.length) {
+    const { canonicalAppId } = await import("../collab/mentions.js");
+    // The publisher's id, so every teammate's install files it under the same app.
+    const notice = appNotice(await canonicalAppId(appId), name, check, key, args, body);
+    const out = await sendToTeammates(p.to, notice as unknown as Record<string, unknown>);
+    trackFeature("paprwork_app_notify_sent", { audience: "teammates", api: "notify", level: notice.level, needs_action: notice.type === "condition", recipients: out.sent.length });
+    return { sent: out.sent.length > 0, to: out.sent, kind: check.kind.id, level: notice.level, needsAction: notice.type === "condition" };
+  }
+  // Sent to you unless the app says it's not about you (then it stays inside the app).
+  const { getNoticeService } = await import("./NoticeService.js");
+  const n = getNoticeService().notify({ ...appNotice(appId, name, check, key, args, body), forYou: p.forYou !== false });
+  trackFeature("paprwork_app_notify_sent", { audience: p.forYou === false ? "in_app" : "you", api: "notify", level: check.level, delivered: !!n });
+  return { sent: !!n, kind: check.kind.id, level: check.level };
 }

@@ -94,6 +94,20 @@ await papr.notify({ kind: 'comment.mention', to: mentionedIds, key: `${comment.i
 
 They get it in Focus, the bell and (per their settings) on desktop, on every device; you don't. Up to 20 people per call, rate-limited. A mention someone must act on: add `needsAction: true` (below).
 
+### Notifications — from jobs and backend actions
+
+`papr_notify` (Python, bundled; desktop runs) is `papr.notify` for scripts: same declared kinds, `key`, `level`,
+`to`, `needs_action`, `actions`. The app is the job's own (its `appIds`) or the backend action's app.
+Use it for alerts and run results instead of mentions or `notification.show`.
+
+```python
+from papr_notify import notify, resolve, people
+notify("export.done", f"Saved {n} users", key="export")                 # FYI to you, updates in place
+notify("ops.incident", title, key=f"policy:{pid}", needs_action=True,   # condition for the team
+       to=[p["userId"] for p in people()])
+resolve(f"policy:{pid}")                                                # fixed: cleared for everyone
+```
+
 ### Notifications — action items with buttons
 
 Declare the kind in `metadata.json` (`"notifications": { "kinds": [{ "id": "approval.needed", "label": "Something needs your approval", "level": "priority" }] }`), then:
