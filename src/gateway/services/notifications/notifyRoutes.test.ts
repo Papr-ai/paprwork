@@ -73,7 +73,7 @@ describe("/api/notifications from jobs and backend actions", () => {
     const g = leaseNotifyGrant("ops");
     const r = await post("/api/notifications/send", { kind: "x", title: "t" }, g.env.PAPR_NOTIFY_TOKEN);
     expect(r.status).toBe(400);
-    expect((await r.json()).error).toMatch(/not declared/);
+    expect(((await r.json()) as { error: string }).error).toMatch(/not declared/);
     g.release();
   });
 
