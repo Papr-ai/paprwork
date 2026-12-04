@@ -58,3 +58,29 @@ describe("code access follows the roles (papr-docs regression, Dec 3)", () => {
     expect(set).toHaveBeenCalledWith("app-1", expect.objectContaining({ codeAccess: "install", audiencesModel: true }));
   });
 });
+
+describe("publish_cloud_app sets Share sheet roles directly", () => {
+  it("explicit roles and people go straight into the patch", async () => {
+    const { audiencesPatchFromArgs } = await import("../../../src/gateway/services/cloudAppAudiences.js");
+    const people = [{ email: "elliott@papr.ai", role: "contributor" as const }];
+    expect(audiencesPatchFromArgs({}, { workspaceRole: "contributor", people }, { ...v9 } as never)).toEqual({ workspaceRole: "contributor", grants: people });
+  });
+  it("adds the audiences marker on a legacy app", async () => {
+    const { audiencesPatchFromArgs } = await import("../../../src/gateway/services/cloudAppAudiences.js");
+    expect(audiencesPatchFromArgs({}, { communityRole: "contributor" }, null)).toEqual({ accessModel: "audiences", communityRole: "contributor" });
+  });
+  it("explicit roles win over the legacy mapping", async () => {
+    const { audiencesPatchFromArgs } = await import("../../../src/gateway/services/cloudAppAudiences.js");
+    expect(audiencesPatchFromArgs({ loginAccess: "team" }, { workspaceRole: "contributor" }, { ...v9 } as never)).toMatchObject({ workspaceRole: "contributor", communityRole: "none" });
+  });
+  it("roles alone are an access-only request (works from a team-data copy)", async () => {
+    const { isAccessOnlyRequest } = await import("../../../src/core/utils/publishAccessOnly.js");
+    expect(isAccessOnlyRequest({ workspaceRole: "contributor" })).toBe(true);
+    expect(isAccessOnlyRequest({ people: [] })).toBe(true);
+    expect(isAccessOnlyRequest({ workspaceRole: "contributor", codeAccess: "install" })).toBe(false);
+  });
+  it("describeAudiences returns the people list so agents can edit it", async () => {
+    const { describeAudiences } = await import("../../../src/gateway/services/cloudAppAudiences.js");
+    expect(describeAudiences({ ...v9, grants: [{ userId: "u1", role: "contributor" }] } as never)).toMatchObject({ people: [{ userId: "u1", role: "contributor" }] });
+  });
+});

@@ -12,12 +12,19 @@ export interface PublishRequestFields {
   externalLink?: unknown;
   requireSignIn?: unknown;
   uploadMaxMb?: unknown;
+  workspaceRole?: unknown;
+  linkRole?: unknown;
+  communityRole?: unknown;
+  people?: unknown;
   codeAccess?: unknown;
   perUserIsolation?: unknown;
   unpublish?: unknown;
 }
 
-const ACCESS_FIELDS = ["loginAccess", "externalLink", "requireSignIn", "uploadMaxMb"] as const;
+const ACCESS_FIELDS = [
+  "loginAccess", "externalLink", "requireSignIn", "uploadMaxMb",
+  "workspaceRole", "linkRole", "communityRole", "people",
+] as const;
 const PUBLISH_FIELDS = ["codeAccess", "perUserIsolation", "unpublish"] as const;
 
 /** True when the request touches access settings and nothing that needs a code publish. */
