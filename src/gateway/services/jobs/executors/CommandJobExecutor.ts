@@ -18,6 +18,7 @@ import {
 import { STANDALONE_APP_ID } from "../appIds.js";
 import { jobSdkEnv } from "../jobSdkEnv.js";
 import { leaseJobDbProxyEnv } from "../jobDbProxyEnv.js";
+import { leaseNotifyGrant } from "../../notifications/notifyGrants.js";
 import { ensureJobRuntime, defaultRuntimesRoot } from "../runtime/jobRuntime.js";
 import { platformCdpEnvForRun } from "../../../utils/platformCdpBridge.js";
 
@@ -112,7 +113,13 @@ export class CommandJobExecutor implements IJobExecutor {
     // Replica-managed databases: hand the job proxy credentials so papr_db
     // writes through the gateway instead of opening a raw write handle, which
     // would truncate the WAL and wedge the sync engine.
-    const dbProxy = leaseJobDbProxyEnv(writeTargets, linkedAppId);
+    const dbLease = leaseJobDbProxyEnv(writeTargets, linkedAppId);
+    // papr_notify sends as this job's app (never an app the script names).
+    const notifyGrant = leaseNotifyGrant(linkedAppId);
+    const dbProxy = {
+      env: { ...dbLease.env, ...notifyGrant.env },
+      release: () => { dbLease.release(); notifyGrant.release(); },
+    };
 
     const env: NodeJS.ProcessEnv = {
       ...nvmEnv,

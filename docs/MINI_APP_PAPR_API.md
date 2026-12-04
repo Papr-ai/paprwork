@@ -101,7 +101,7 @@ Operating System (macOS/Windows/Linux)
 - `dialog.showMessageBox(options)` - Alert/confirm dialogs
 - `clipboard.writeText(text)` - Copy to clipboard
 - `clipboard.readText()` - Read from clipboard
-- `notification.show(options)` - Legacy. New apps use `papr.notify` (kinds in metadata.json, teammates via `to`)
+- `notification.show(options)` - Legacy. New apps use `papr.notify` (kinds in metadata.json, teammates via `to`). Jobs and backend actions use `papr_notify` (Python: `notify`, `resolve`, `people`) → `POST /api/notifications/send|resolve`, sent as their own app
 - `app.getPath(name)` - Get standard paths (downloads, documents, etc.)
 
 **Security measures:**
