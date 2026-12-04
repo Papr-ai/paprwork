@@ -18,7 +18,6 @@
  *   notifications:stats    → how much reached you in the last N days (counts only)
  */
 import type { WebSocket } from "ws";
-import type { NotifyArgs } from "../services/notifications/appNotify.js";
 import type { WSMessage } from "./index.js";
 import { sendError, sendResponse } from "./index.js";
 import { getNoticeService } from "../services/notifications/NoticeService.js";
@@ -95,28 +94,9 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
       }
       case "notifications:app-notify": {
         if (typeof p.appId !== "string" || !p.appId || typeof p.title !== "string" || !p.title.trim()) throw new Error("appId and title required");
-        const { readAppKinds } = await import("../services/notifications/appNotify.js");
-        const { checkAppNotify } = await import("../../core/notifications/appKinds.js");
-        const check = checkAppNotify(await readAppKinds(p.appId), { kind: p.kind, level: p.level });
-        if (!check.ok) throw new Error(check.error);
+        const { sendAppNotice } = await import("../services/notifications/appNotify.js");
         const name = typeof p.appName === "string" && p.appName ? p.appName : "Mini-app";
-        const body = typeof p.body === "string" ? p.body.slice(0, 500) : undefined;
-        const key = typeof p.key === "string" && p.key ? p.key.slice(0, 200) : p.title;
-        const { appNotice } = await import("../services/notifications/appNotify.js");
-        if (Array.isArray(p.to) && p.to.length) {
-          const { sendToTeammates } = await import("../services/notifications/appNotify.js");
-          const { canonicalAppId } = await import("../services/collab/mentions.js");
-          // The publisher's id, so every teammate's install files it under the same app.
-          const notice = appNotice(await canonicalAppId(p.appId), name, check, key, p as unknown as NotifyArgs, body);
-          const out = await sendToTeammates(p.to, notice as unknown as Record<string, unknown>);
-          { const { trackFeature } = await import("../services/featureTelemetry.js"); trackFeature("paprwork_app_notify_sent", { audience: "teammates", api: "notify", level: notice.level, needs_action: notice.type === "condition", recipients: out.sent.length }); }
-          sendResponse(ws, { id: message.id, success: true, data: { sent: out.sent.length > 0, to: out.sent, kind: check.kind.id, level: notice.level, needsAction: notice.type === "condition" } });
-          return;
-        }
-        // Sent to you unless the app says it's not about you (then it stays inside the app).
-        const n = service.notify({ ...appNotice(p.appId, name, check, key, p as unknown as NotifyArgs, body), forYou: p.forYou !== false });
-        { const { trackFeature } = await import("../services/featureTelemetry.js"); trackFeature("paprwork_app_notify_sent", { audience: p.forYou === false ? "in_app" : "you", api: "notify", level: check.level, delivered: !!n }); }
-        sendResponse(ws, { id: message.id, success: true, data: { sent: !!n, kind: check.kind.id, level: check.level } });
+        sendResponse(ws, { id: message.id, success: true, data: await sendAppNotice(p.appId, name, p) });
         return;
       }
       case "notifications:app-resolve": {

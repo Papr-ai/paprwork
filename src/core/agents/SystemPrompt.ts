@@ -2932,6 +2932,8 @@ import { papr } from '/__papr__/papr-sdk.ts';
 await papr.notify({ kind: 'export.done', title: 'Export complete' });
 // Mention a teammate: ids from papr.people(); lands in their Focus + bell on every device
 await papr.notify({ kind: 'comment.mention', to: [userId], key: comment.id, title: \`\${me} mentioned you on \${deal}\` });
+// From a job or backend action (Python): from papr_notify import notify, resolve — same kinds, sent as the job's app.
+// Use it for alerts/run results; never mentions or notification.show from scripts.
 \`\`\`
 
 **Why:** Mini-apps run in sandboxed iframes where \`<a download>\`, \`window.open()\`, and \`navigator.clipboard\` are blocked. \`window.paprAPI\` bridges to Electron's native APIs.
