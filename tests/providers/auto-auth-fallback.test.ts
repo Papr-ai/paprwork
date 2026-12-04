@@ -20,6 +20,10 @@ describe("Auto provider health", () => {
     expect(isProviderAuthError(proxied)).toBe(true);
     expect(isProviderAuthError("401 Unauthorized")).toBe(true);
     expect(isProviderAuthError("API key not valid. Please pass a valid API key.")).toBe(true);
+    // ChatGPT (Codex) sign-in refusals carry no status code in the message.
+    expect(isProviderAuthError("Could not parse your authentication token. Please try signing in again.")).toBe(true);
+    expect(isProviderAuthError("Your authentication token has expired. Please try signing in again.")).toBe(true);
+    expect(isProviderAuthError("Failed to extract accountId from token")).toBe(true);
   });
 
   it("does not treat quota, rate limits or outages as auth refusals", () => {
