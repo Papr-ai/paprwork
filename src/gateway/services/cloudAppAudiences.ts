@@ -41,7 +41,7 @@ export interface AudiencesAccess extends AccessStateLike {
   /** True when the caller may change access (Admins). */
   canManage?: boolean;
   /** Named people / domains with their roles. */
-  grants?: { role?: AudienceRole }[];
+  grants?: { userId?: string; email?: string; domain?: string; role?: AudienceRole }[];
 }
 
 const ROLE_RANK: Record<AudienceRole, number> = { none: 0, viewer: 1, contributor: 2, maintainer: 3, admin: 4 };
@@ -107,6 +107,34 @@ export function audiencesPatchFromSharing(args: LegacySharingArgs, current: Audi
   if (args.externalLink === "read_write") p.linkRole = "contributor";
   if (on(p.linkRole) && args.loginAccess !== "public") p.communityRole = "none";
   if (args.requireSignIn !== undefined) p.requireSignIn = args.requireSignIn;
+  return p;
+}
+
+/** Share sheet roles set directly (publish_cloud_app workspaceRole / linkRole / communityRole / people). */
+export interface RoleArgs {
+  workspaceRole?: AudienceRole;
+  linkRole?: AudienceRole;
+  communityRole?: AudienceRole;
+  /** Full list of named people / domains; replaces the current list (same as saving the sheet). */
+  people?: { userId?: string; email?: string; domain?: string; role: AudienceRole }[];
+}
+
+export function hasRoleArgs(a: RoleArgs): boolean {
+  return a.workspaceRole !== undefined || a.linkRole !== undefined || a.communityRole !== undefined || a.people !== undefined;
+}
+
+/**
+ * Patch for the Share sheet PUT: legacy sharing args mapped first, then explicit
+ * roles win. Always on the audiences model, like every Share sheet save.
+ */
+export function audiencesPatchFromArgs(legacy: LegacySharingArgs, roles: RoleArgs, current: AudiencesAccess | null): AudiencesPatch {
+  const touchesLegacy = legacy.loginAccess !== undefined || legacy.externalLink !== undefined || legacy.requireSignIn !== undefined;
+  const p: AudiencesPatch = touchesLegacy ? audiencesPatchFromSharing(legacy, current) : {};
+  if (current?.accessModel !== "audiences") p.accessModel = "audiences";
+  if (roles.workspaceRole !== undefined) p.workspaceRole = roles.workspaceRole;
+  if (roles.linkRole !== undefined) p.linkRole = roles.linkRole;
+  if (roles.communityRole !== undefined) p.communityRole = roles.communityRole;
+  if (roles.people !== undefined) p.grants = roles.people;
   return p;
 }
 
@@ -202,5 +230,6 @@ export function describeAudiences(a: AudiencesAccess | null): Record<string, unk
     ...(a.uploadMaxMb !== undefined ? { uploadMaxMb: a.uploadMaxMb } : {}),
     ...(a.callerRole ? { myRole: a.callerRole } : {}),
     ...(a.canManage !== undefined ? { canManageAccess: a.canManage } : {}),
+    ...(a.grants ? { people: a.grants } : {}),
   };
 }
