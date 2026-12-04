@@ -11,6 +11,7 @@ import {
   getCloudCatalogInstallModeOptions,
   requiresInstallModeChoice,
   resolveOneInstallSelection,
+  effectiveInstallCatalogScope,
 } from "../../core/utils/cloudCatalogInstallPolicy.js";
 import {
   getCloudAppInstallService,
@@ -111,7 +112,11 @@ function normalizeCatalogScope(
 export function buildCloudCatalogInstallInput(
   input: RunCloudCatalogInstallInput,
 ): CloudAppInstallInput {
-  const catalogScope = normalizeCatalogScope(input.catalogScope);
+  const requestedScope = normalizeCatalogScope(input.catalogScope);
+  // A public app opened from Team Apps installs like it does from Community.
+  const catalogScope = requestedScope
+    ? effectiveInstallCatalogScope(requestedScope, input.visibility)
+    : requestedScope;
   const codeInstallable = input.codeInstallable !== false;
   const policyInput = {
     catalogScope: catalogScope ?? "global",
