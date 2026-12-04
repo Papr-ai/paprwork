@@ -3079,6 +3079,31 @@ export class AgentService {
               }
             }
           }
+          // Cloud run: the vault's Claude/ChatGPT sign-in was refused (expired or
+          // signed out elsewhere). Finish on Papr credits and report it so the
+          // person is told to reconnect (cloudRunAuthExpiry.ts).
+          if (!options?._isAuthFallbackRetry) {
+            const { creditsAfterRefusedSignIn, markCloudRunSignInExpired } = await import(
+              "./cloudAgentGateway/cloudRunAuthExpiry.js"
+            );
+            const credits = creditsAfterRefusedSignIn({
+              auth: config,
+              errorText,
+              producedOutput,
+              paprApiKey: process.env.PAPR_API_KEY,
+            });
+            if (credits) {
+              markCloudRunSignInExpired(config.provider);
+              authFallbackConfig = {
+                ...config,
+                provider: config.provider === "openai-codex" ? "openai" : config.provider,
+                apiKey: credits.apiKey,
+                authType: credits.authType,
+                usePaprProxy: true,
+              };
+              break;
+            }
+          }
           if (
             !options?._isContextCompressRetry &&
             isContextLengthError(errorText)
