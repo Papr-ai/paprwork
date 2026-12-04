@@ -39,3 +39,22 @@ describe("audiencesAccessMode follows the link role, not the lagging linkPermiss
     expect(audiencesAccessMode({ ...a, audiences: { workspace: true, link: false, community: false } } as never)).toBe("team");
   });
 });
+
+describe("code access follows the roles (papr-docs regression, Dec 3)", () => {
+  it("Contributor anywhere turns it on; below that it's off", async () => {
+    const { codeAccessFromRoles } = await import("../../../src/gateway/services/cloudAppAudiences.js");
+    expect(codeAccessFromRoles({ ...v9, workspaceRole: "contributor" } as never)).toBe("install");
+    expect(codeAccessFromRoles({ ...v9, communityRole: "contributor" } as never)).toBe("install");
+    expect(codeAccessFromRoles({ ...v9, grants: [{ role: "maintainer" }] } as never)).toBe("install");
+    expect(codeAccessFromRoles({ ...v9 } as never)).toBe("off");
+    expect(codeAccessFromRoles({ ...v9, grants: [{ role: "viewer" }] } as never)).toBe("off");
+  });
+  it("syncAudiencePrefs saves it, so the next publish never sends a stale off", async () => {
+    const prefs = await import("../../../src/gateway/services/cloudPublishPrefs.js");
+    const { syncAudiencePrefs } = await import("../../../src/gateway/services/cloudAppAudiences.js");
+    const set = prefs.setAppPublishPrefs as unknown as ReturnType<typeof vi.fn>;
+    set.mockClear();
+    syncAudiencePrefs("app-1", { ...v9, workspaceRole: "contributor", communityRole: "contributor" } as never);
+    expect(set).toHaveBeenCalledWith("app-1", expect.objectContaining({ codeAccess: "install", audiencesModel: true }));
+  });
+});

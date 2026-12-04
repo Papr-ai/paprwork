@@ -520,3 +520,13 @@ describe("cloudPublishPrefs recovery helpers", () => {
     expect(ids.sort()).toEqual(["app-b", "app-c"].sort());
   });
 });
+
+describe("roles apps: codeAccess is not publish drift", () => {
+  it("ignores a local/server codeAccess mismatch once the app is on roles", async () => {
+    const { detectPublishDrift } = await import("../../../src/gateway/services/cloudPublishDrift.js");
+    const memory = { enabled: true, visibility: "team", linkPermission: "read", codeAccess: "install", slug: "s" } as never;
+    const base = { accessMode: "team", loginAccess: "team", externalLink: "off", codeAccess: "off" } as never;
+    expect(detectPublishDrift({ memory, prefs: base, expectedSlug: "s" })).toContain("codeAccess:install→off");
+    expect(detectPublishDrift({ memory, prefs: { ...(base as object), audiencesModel: true } as never, expectedSlug: "s" }).some((r) => r.startsWith("codeAccess"))).toBe(false);
+  });
+});
