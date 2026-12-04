@@ -312,9 +312,11 @@ export function detectPublishDrift(input: PublishDriftInput): string[] {
     );
   }
 
+  // Roles apps: code access follows the Share sheet roles on the server and a
+  // publish can't change it, so a local mismatch is not something to publish.
   const localCode: CodeAccess = prefs.codeAccess ?? "off";
   const memoryCode: CodeAccess = memory.codeAccess ?? "off";
-  if (localCode !== memoryCode) {
+  if (!prefs.audiencesModel && localCode !== memoryCode) {
     reasons.push(`codeAccess:${memoryCode}→${localCode}`);
   }
 
