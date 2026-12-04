@@ -334,7 +334,7 @@ export const publishCloudAppTool = createTool({
 
 Share \`shareLink\` as-is.
 
-**Installed copies:** a copy on its OWN data (Community installs, per-user team apps, detached copies) publishes to its own link like any app; it never updates the original. A copy on the TEAM's shared data can't publish code: send code with submit_cloud_app_pr, and shared rows with push_cloud_sync. Sharing-only changes (loginAccess, externalLink, requireSignIn, uploadMaxMb) from such a copy are applied to the original app, like the Share sheet; the server allows them for Admins (audiences.myRole / canManageAccess in get_cloud_app_publish). Check get_cloud_app_publish → lineage.databasePolicy.
+**Installed copies:** a copy on its OWN data publishes to its own link. A copy on the TEAM's shared data can't publish code (use submit_cloud_app_pr; rows via push_cloud_sync); sharing-only changes (roles, loginAccess, externalLink, requireSignIn, uploadMaxMb) apply to the original, Admins only. See get_cloud_app_publish → lineage.databasePolicy.
 
 **Preferred path for sharing** (when Cloud Sync + Papr login are on):
 - **Team installs + proposes:** workspaceRole=contributor
