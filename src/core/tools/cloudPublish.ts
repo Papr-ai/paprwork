@@ -352,11 +352,7 @@ Listing in Community needs an approved gallery (409 community_needs_gallery othe
 4. requireSignIn — Community (loginAccess=public, externalLink=off): force Papr sign-in while staying listed
 5. perUserIsolation — paprwork-local: per-user Turso DBs (also via create_database({ isolation: "per-user" }))
 
-**Examples:**
-- Community, anonymous funnel: loginAccess=public, requireSignIn=false, perUserIsolation=false
-- Community, sign-in + private data: loginAccess=public, requireSignIn=true, perUserIsolation=true
-- Workspace app: loginAccess=team, perUserIsolation=true
-- Unlisted invite, no account: loginAccess=none, externalLink=read_write
+**Examples:** Community sign-in + private data: communityRole=viewer, requireSignIn=true, perUserIsolation=true. Unlisted invite: loginAccess=none, externalLink=read_write.
 
 **Publish access ≠ row isolation.** Use perUserIsolation or create_database({ isolation: "per-user" }) for separate Turso DBs per user. Use owner_session column for anonymous funnels.
 
