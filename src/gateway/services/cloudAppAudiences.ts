@@ -40,6 +40,20 @@ export interface AudiencesAccess extends AccessStateLike {
   callerRole?: AudienceRole;
   /** True when the caller may change access (Admins). */
   canManage?: boolean;
+  /** Named people / domains with their roles. */
+  grants?: { role?: AudienceRole }[];
+}
+
+const ROLE_RANK: Record<AudienceRole, number> = { none: 0, viewer: 1, contributor: 2, maintainer: 3, admin: 4 };
+
+/**
+ * App-wide code access on a roles app: on when any audience or named person is
+ * Contributor or above. Same rule as the server (effective_code_access), so the
+ * saved prefs never hold a stale switch that a later publish would send.
+ */
+export function codeAccessFromRoles(a: AudiencesAccess): "install" | "off" {
+  const roles = [a.workspaceRole, a.linkRole, a.communityRole, ...(a.grants ?? []).map((g) => g?.role)];
+  return roles.some((r) => r && (ROLE_RANK[r] ?? 0) >= ROLE_RANK.contributor) ? "install" : "off";
 }
 
 /** Legacy publish_cloud_app sharing args, mapped onto audience roles like the Share sheet. */
@@ -128,6 +142,7 @@ export function syncAudiencePrefs(appId: string, a: AudiencesAccess | null): voi
     externalLink: open.link ? (linkWrites(a) ? "read_write" : "read") : "off",
     requireSignIn: a.requireSignIn === true,
     audiencesModel: true,
+    codeAccess: codeAccessFromRoles(a),
     ...(a.shareToken ? { shareToken: a.shareToken } : {}),
     // People are grants now; the old allowlists were folded in server-side.
     allowedUserIds: undefined,
