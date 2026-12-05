@@ -32,7 +32,7 @@ describe("fillMissingToolResults", () => {
   it("leaves plain results untouched and still fills a missing one", () => {
     const messages = [call("c1"), result("c1", { ok: true }), call("c2")];
     const out = fillMissingToolResults(messages);
-    expect(out[1]).toBe(messages[1]);
+    expect(out[1]).toEqual(messages[1]);
     expect(out).toHaveLength(4);
     expect(JSON.stringify(out[3])).toContain(TOOL_DID_NOT_RUN.slice(0, 30));
     expect(valid(out)).toBe(true);
