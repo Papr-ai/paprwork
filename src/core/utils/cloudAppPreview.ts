@@ -160,7 +160,7 @@ export const CLOUD_APP_SIGNUP_BUTTON_LABEL = "Create Papr account";
 export const CLOUD_APP_SIGNUP_LINK_LABEL = "New to Papr? Create account";
 export const CLOUD_APP_IDENTIFIER_PLACEHOLDER = "Phone number or email";
 export const CLOUD_APP_CONTINUE_LABEL = "Continue";
-export const CLOUD_APP_OTHER_SIGN_IN_LABEL = "Continue with Google, Apple, or more";
+export const CLOUD_APP_OTHER_SIGN_IN_LABEL = "Continue with Google, Microsoft, or Apple";
 export const CLOUD_APP_LOGIN_VIA_NOTE =
   "We'll text you a code, or ask for your password.";
 
@@ -184,6 +184,9 @@ function returnToFromLoginUrl(loginUrl: string): string {
 
 /** Papr mark (same gradient as the Discover top bar). */
 const PAPR_LOGO_MARK = `<svg viewBox="0 0 105 124" width="18" height="22" fill="none" aria-hidden="true"><path d="M28 101.5C-11.5 158 7 51 43.4 60.5c55.9 14.6 71.8-39.7 40.3-52.2C40.3-8.9 52 65 28 101.5Z" stroke="url(#gpl)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="gpl" x1="17.2" y1="89.4" x2="68.9" y2="35.8" gradientUnits="userSpaceOnUse"><stop stop-color="#0060E0"/><stop offset=".6" stop-color="#00ACFA"/><stop offset="1" stop-color="#0BCDFF"/></linearGradient></defs></svg>`;
+
+/** Provider marks for the "other sign-in" button (official brand colors; Apple follows text color). */
+const SSO_PROVIDER_LOGOS = `<span class="sso-logos" aria-hidden="true"><svg viewBox="0 0 48 48" width="18" height="18"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.6C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.6C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2A11.9 11.9 0 0 1 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3a12 12 0 0 1-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg><svg viewBox="0 0 21 21" width="16" height="16"><rect x="1" y="1" width="9" height="9" fill="#F25022"/><rect x="11" y="1" width="9" height="9" fill="#7FBA00"/><rect x="1" y="11" width="9" height="9" fill="#00A4EF"/><rect x="11" y="11" width="9" height="9" fill="#FFB900"/></svg><svg class="sso-apple" viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M12.15 6.9c-.95 0-2.42-1.08-3.96-1.04-2.04.03-3.91 1.18-4.96 3.01-2.12 3.68-.55 9.1 1.52 12.09 1.01 1.45 2.2 3.09 3.79 3.04 1.52-.07 2.09-.99 3.93-.99 1.83 0 2.35.99 3.96.95 1.64-.03 2.68-1.48 3.68-2.95 1.16-1.69 1.64-3.33 1.66-3.42-.04-.01-3.18-1.22-3.22-4.86-.03-3.04 2.48-4.49 2.6-4.56-1.43-2.09-3.62-2.32-4.39-2.38-2-.16-3.68 1.09-4.61 1.09zM15.53 3.83c.84-1.01 1.4-2.43 1.25-3.83-1.21.05-2.66.8-3.53 1.82-.78.9-1.45 2.34-1.27 3.71 1.34.1 2.71-.69 3.55-1.7"/></svg></span>`;
 
 export interface PreviewLandingOptions {
   loginUrl?: string;
@@ -231,7 +234,7 @@ export function buildPreviewLandingHtml(
           <input class="gate-input" name="identifier" type="text" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" required maxlength="254" placeholder="${CLOUD_APP_IDENTIFIER_PLACEHOLDER}" aria-label="${CLOUD_APP_IDENTIFIER_PLACEHOLDER}">
           <button class="btn btn--primary" type="submit">${CLOUD_APP_CONTINUE_LABEL}</button>
         </form>
-        <a class="btn btn--secondary" href="${loginUrl}" target="_blank" rel="noopener noreferrer">${CLOUD_APP_OTHER_SIGN_IN_LABEL}</a>
+        <a class="btn btn--secondary" href="${loginUrl}" target="_blank" rel="noopener noreferrer" aria-label="${CLOUD_APP_OTHER_SIGN_IN_LABEL}">${SSO_PROVIDER_LOGOS}<span><span class="sso-lead">Continue with </span>${CLOUD_APP_OTHER_SIGN_IN_LABEL.replace(/^Continue with /, "")}</span></a>
       </div>
       <p class="gate-via">${CLOUD_APP_LOGIN_VIA_NOTE}${
         signupUrl
@@ -269,7 +272,10 @@ export function buildPreviewLandingHtml(
     .btn:active { transform: scale(.98); }
     .btn--primary { color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 85%, #fff), var(--acc)); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 2px rgba(1,97,224,.3), 0 6px 16px rgba(1,97,224,.22); }
     .btn--primary:hover { filter: brightness(1.08); }
-    .btn--secondary { color: var(--acc); background: var(--chip); }
+    .btn--secondary { gap: 10px; padding: 0 16px; white-space: nowrap; color: var(--tx); background: var(--chip); }
+    .sso-logos { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+    .sso-logos svg { display: block; }
+    .sso-apple { color: var(--tx); margin-top: -2px; }
     .btn--secondary:hover { background: color-mix(in srgb, var(--tx) 10%, transparent); }
     .btn:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
     .gate-form { display: grid; gap: 10px; }
@@ -280,6 +286,7 @@ export function buildPreviewLandingHtml(
     .foot { padding: 0 16px 24px; text-align: center; font-size: 12.5px; color: var(--tx3); }
     .foot a:hover { color: var(--tx); }
     @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.99); } }
+    @media (max-width: 420px) { .sso-lead { display: none; } }
     @media (max-width: 480px) { .gate { padding: 32px 20px 24px; border-radius: 22px; } h1 { font-size: 26px; } }
     @media (prefers-reduced-motion: reduce) { .gate { animation: none; } }
   </style>
