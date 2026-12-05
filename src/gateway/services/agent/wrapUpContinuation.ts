@@ -166,6 +166,45 @@ export const TOOL_DID_NOT_RUN =
   "Do not assume it succeeded. Use another tool if you still need this.]";
 
 /**
+ * Make a tool result's JSON value plain JSON.
+ *
+ * Tool results in `response.messages` hold the live object a tool returned.
+ * The first request never re-validates them, but a continuation sends them back
+ * through streamText, which checks every message against ModelMessage[]. A
+ * Date, NaN, or function anywhere in the value fails that check and the whole
+ * turn dies with "The messages do not match the ModelMessage[] schema."
+ * A JSON round-trip turns those into what the provider would have received
+ * anyway (ISO strings, null, dropped keys).
+ */
+function toPlainJson(value: unknown): unknown {
+  try {
+    const text = JSON.stringify(value);
+    return text === undefined ? null : JSON.parse(text);
+  } catch {
+    return String(value);
+  }
+}
+
+function withPlainJsonResults(message: ModelMessage): ModelMessage {
+  if (message.role !== "tool") return message;
+  let changed = false;
+  const content = message.content.map((part) => {
+    if (
+      part.type === "tool-result" &&
+      (part.output.type === "json" || part.output.type === "error-json")
+    ) {
+      changed = true;
+      return {
+        ...part,
+        output: { ...part.output, value: toPlainJson(part.output.value) },
+      } as typeof part;
+    }
+    return part;
+  });
+  return changed ? { ...message, content } : message;
+}
+
+/**
  * Give every tool call a result before the messages are sent back.
  *
  * A step can end with a tool call that nothing executed: for example a native
@@ -178,7 +217,7 @@ export const TOOL_DID_NOT_RUN =
 export function fillMissingToolResults(messages: ModelMessage[]): ModelMessage[] {
   const out: ModelMessage[] = [];
   for (let i = 0; i < messages.length; i++) {
-    const message = messages[i];
+    const message = withPlainJsonResults(messages[i]);
     out.push(message);
     if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
 
@@ -190,7 +229,7 @@ export function fillMissingToolResults(messages: ModelMessage[]): ModelMessage[]
     }
     // Keep the results that did arrive in place; the filler goes after them.
     while (i + 1 < messages.length) {
-      const next = messages[i + 1];
+      const next = withPlainJsonResults(messages[i + 1]);
       if (next.role !== "tool") break;
       for (const part of next.content) {
         if (part.type === "tool-result") pending.delete(part.toolCallId);
