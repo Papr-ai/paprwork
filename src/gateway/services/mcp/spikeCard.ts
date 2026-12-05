@@ -63,6 +63,9 @@ const request = (method, params) => new Promise((ok, no) => { const id = "c" + s
 function theme(c) {
   ctx = { ...ctx, ...(c || {}) };
   document.documentElement.dataset.theme = ctx.theme === "dark" ? "dark" : "light";
+  // Space the host's own chrome covers (Claude mobile's fullscreen header): keep our bar below it.
+  const top = Number(ctx.safeAreaInsets?.top) || 0;
+  document.documentElement.style.setProperty("--pc-safe-top", Math.max(0, Math.min(200, top)) + "px");
   if (ctx.styles?.variables?.["--font-sans"]) document.documentElement.style.setProperty("--font-sans", ctx.styles.variables["--font-sans"]);
 }
 function size() {
@@ -112,11 +115,13 @@ async function expand(sc, text) {
   const re = document.createElement("button");
   re.className = "pc-back pc-refresh"; re.textContent = "↻"; re.title = "Refresh"; re.setAttribute("aria-label", "Refresh");
   re.onclick = () => nest?.reload();
-  document.body.append(re, back);
+  const bar = document.createElement("div");
+  bar.className = "pc-bar"; bar.append(re, back);
+  document.body.append(bar);
 }
 function collapse(sc, text) {
   nest?.frame.remove(); nest = null; unwatch();
-  document.querySelectorAll(".pc-back").forEach((b) => b.remove());
+  document.querySelectorAll(".pc-bar,.pc-back").forEach((b) => b.remove());
   document.body.classList.remove("is-nested", "pc-full", "pc-inline");
   request("ui/request-display-mode", { mode: "inline" }).catch(() => {});
   generic(sc, text); size();
@@ -155,7 +160,7 @@ async function nested(sc, text, opt = {}) {
   f.srcdoc = html;
   watchApp(sc);
   document.body.appendChild(f);
-  setTimeout(() => { if (!started) { f.remove(); nest = null; unwatch(); document.body.classList.remove("is-nested", "pc-full", "pc-inline"); document.querySelectorAll(".pc-back").forEach((b) => b.remove()); generic(sc, text); size(); } }, opt.full ? 15000 : 6000);
+  setTimeout(() => { if (!started) { f.remove(); nest = null; unwatch(); document.body.classList.remove("is-nested", "pc-full", "pc-inline"); document.querySelectorAll(".pc-bar,.pc-back").forEach((b) => b.remove()); generic(sc, text); size(); } }, opt.full ? 15000 : 6000);
   return true;
 }
 
