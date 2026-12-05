@@ -431,8 +431,11 @@ window.fetch = async function paprPlatformGuardFetch(
 
   if (url.includes(API_PREFIX) && isJobRunRequest(url, scoped.init)) {
     const jobId = parseJobRunBody(scoped.init);
+    // Mac-only jobs go to the server: it runs them in Papr Work on the clicker's own
+    // Mac when it's open, or answers 409 with why not (asleep, needs an update, no copy
+    // of the app) and the card below shows that. Only block here when offline.
     const desktopOnly = jobId ? desktopOnlyJobs.get(jobId) : undefined;
-    if (desktopOnly) {
+    if (desktopOnly && typeof navigator !== "undefined" && navigator.onLine === false) {
       const message = desktopRequiredMessage(desktopOnly);
       showDesktopRequiredCard(message);
       return desktopRequiredResponse({ message, jobName: desktopOnly.name });
