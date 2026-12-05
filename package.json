@@ -220,9 +220,9 @@
     "npm": ">=10.0.0"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.64",
-    "@ai-sdk/google": "^3.0.55",
-    "@ai-sdk/openai": "^3.0.49",
+    "@ai-sdk/anthropic": "^3.0.146",
+    "@ai-sdk/google": "^3.0.152",
+    "@ai-sdk/openai": "^3.0.147",
     "@google-cloud/pubsub": "^5.2.0",
     "@huggingface/tokenizers": "^0.2.0",
     "@libsql/client": "^0.14.0",
@@ -251,7 +251,7 @@
     "@toon-format/toon": "^4.1.1",
     "@tursodatabase/sync": "^0.8.4",
     "@types/react-syntax-highlighter": "^15.5.13",
-    "ai": "^6.0.89",
+    "ai": "^6.0.342",
     "better-sqlite3": "^12.6.2",
     "chrome-cookies-secure": "^3.0.2",
     "cron-parser": "^5.5.0",
