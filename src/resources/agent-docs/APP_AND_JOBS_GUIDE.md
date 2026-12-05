@@ -535,7 +535,7 @@ Not a webhook: if the outside system can be **polled** on a schedule, or the "ev
 | `apps/{appId}/requirements.json` | **Publish vault catalog** for `apps.papr.ai` (who may receive which integration keys) |
 | `apps/{appId}/papr-cloud-dependencies.json` | **Cross-app / database** install deps for community publish — **not** API keys |
 
-**Gateway from job code:** read `PAPR_GATEWAY_URL` (always set: desktop = local gateway, cloud = the sandbox's loopback). Prefer `papr_db` / `papr_llm` / `papr_files` over raw HTTP. In cloud runs only `/api/db/*`, `/api/llm/complete` and `/health` exist; other routes (`/api/jobs/run`, `/api/bash/run`, `/api/workspace/*`) are desktop-only and make the job local-only.
+**Gateway from job code:** read `PAPR_GATEWAY_URL` (always set: desktop = local gateway, cloud = the sandbox's loopback). Prefer `papr_db` / `papr_llm` / `papr_files` / `papr_notify` over raw HTTP. In cloud runs only `/api/db/*`, `/api/llm/complete` and `/health` exist; other routes (`/api/jobs/run`, `/api/bash/run`, `/api/workspace/*`) are desktop-only and make the job local-only.
 
 **Vault key injection (do not reverse-engineer):**
 1. User stores keys in **Settings → Integration Keys** (syncs to cloud vault on publish). Teammates who install the app and need the same key: the owner sets **Who can use it** to Selected members / Team / Organization on that key, and it shows up as a read-only mirror for them under the same name. Never route keys through Bitwarden, chat or email.
@@ -1518,6 +1518,17 @@ await papr.notify({ kind: 'comment.mention', to: [person.userId], key: comment.i
 Add `<papr-notifications></papr-notifications>` to the header for a bell on the published app.
 Action items with buttons: see papr-api-reference → Notifications. Users can turn each kind off in Settings.
 `notification.show` is legacy (no kinds, one switch for the whole app); validate_app warns on it.
+
+**From a job or backend action** (alerts, "run finished", a check that failed): `papr_notify`, same kinds,
+keys and levels, sent as the job's app (from its `appIds`) or the action's app. Desktop runs only.
+Never post to the mentions endpoint or call the OS notification API from a script.
+```python
+from papr_notify import notify, resolve, people
+# A condition: same key updates in place (never pings twice); resolve(key) clears it when fixed
+notify("ops.incident", "SEV2: Cloud Run OOM", key=f"policy:{policy_id}", needs_action=True,
+       body="Known cause: memory #708, not released", to=[p["userId"] for p in people()])
+resolve(f"policy:{policy_id}")
+```
 
 **Show Files in Finder/Explorer:**
 ```typescript

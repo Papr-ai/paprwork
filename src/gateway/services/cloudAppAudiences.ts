@@ -40,6 +40,20 @@ export interface AudiencesAccess extends AccessStateLike {
   callerRole?: AudienceRole;
   /** True when the caller may change access (Admins). */
   canManage?: boolean;
+  /** Named people / domains with their roles. */
+  grants?: { userId?: string; email?: string; domain?: string; role?: AudienceRole }[];
+}
+
+const ROLE_RANK: Record<AudienceRole, number> = { none: 0, viewer: 1, contributor: 2, maintainer: 3, admin: 4 };
+
+/**
+ * App-wide code access on a roles app: on when any audience or named person is
+ * Contributor or above. Same rule as the server (effective_code_access), so the
+ * saved prefs never hold a stale switch that a later publish would send.
+ */
+export function codeAccessFromRoles(a: AudiencesAccess): "install" | "off" {
+  const roles = [a.workspaceRole, a.linkRole, a.communityRole, ...(a.grants ?? []).map((g) => g?.role)];
+  return roles.some((r) => r && (ROLE_RANK[r] ?? 0) >= ROLE_RANK.contributor) ? "install" : "off";
 }
 
 /** Legacy publish_cloud_app sharing args, mapped onto audience roles like the Share sheet. */
@@ -96,6 +110,34 @@ export function audiencesPatchFromSharing(args: LegacySharingArgs, current: Audi
   return p;
 }
 
+/** Share sheet roles set directly (publish_cloud_app workspaceRole / linkRole / communityRole / people). */
+export interface RoleArgs {
+  workspaceRole?: AudienceRole;
+  linkRole?: AudienceRole;
+  communityRole?: AudienceRole;
+  /** Full list of named people / domains; replaces the current list (same as saving the sheet). */
+  people?: { userId?: string; email?: string; domain?: string; role: AudienceRole }[];
+}
+
+export function hasRoleArgs(a: RoleArgs): boolean {
+  return a.workspaceRole !== undefined || a.linkRole !== undefined || a.communityRole !== undefined || a.people !== undefined;
+}
+
+/**
+ * Patch for the Share sheet PUT: legacy sharing args mapped first, then explicit
+ * roles win. Always on the audiences model, like every Share sheet save.
+ */
+export function audiencesPatchFromArgs(legacy: LegacySharingArgs, roles: RoleArgs, current: AudiencesAccess | null): AudiencesPatch {
+  const touchesLegacy = legacy.loginAccess !== undefined || legacy.externalLink !== undefined || legacy.requireSignIn !== undefined;
+  const p: AudiencesPatch = touchesLegacy ? audiencesPatchFromSharing(legacy, current) : {};
+  if (current?.accessModel !== "audiences") p.accessModel = "audiences";
+  if (roles.workspaceRole !== undefined) p.workspaceRole = roles.workspaceRole;
+  if (roles.linkRole !== undefined) p.linkRole = roles.linkRole;
+  if (roles.communityRole !== undefined) p.communityRole = roles.communityRole;
+  if (roles.people !== undefined) p.grants = roles.people;
+  return p;
+}
+
 /**
  * The link audience's role decides read vs read+write, as in the Share sheet.
  * The server's legacy `linkPermission` / `visibility` can lag behind the role
@@ -128,6 +170,7 @@ export function syncAudiencePrefs(appId: string, a: AudiencesAccess | null): voi
     externalLink: open.link ? (linkWrites(a) ? "read_write" : "read") : "off",
     requireSignIn: a.requireSignIn === true,
     audiencesModel: true,
+    codeAccess: codeAccessFromRoles(a),
     ...(a.shareToken ? { shareToken: a.shareToken } : {}),
     // People are grants now; the old allowlists were folded in server-side.
     allowedUserIds: undefined,
@@ -187,5 +230,6 @@ export function describeAudiences(a: AudiencesAccess | null): Record<string, unk
     ...(a.uploadMaxMb !== undefined ? { uploadMaxMb: a.uploadMaxMb } : {}),
     ...(a.callerRole ? { myRole: a.callerRole } : {}),
     ...(a.canManage !== undefined ? { canManageAccess: a.canManage } : {}),
+    ...(a.grants ? { people: a.grants } : {}),
   };
 }

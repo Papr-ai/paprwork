@@ -20,6 +20,7 @@ import { getPaprRoot } from "../../../core/utils/paprRoot.js";
 import { getAppRuntimeLogService } from "../AppRuntimeLogService.js";
 import { recordPreviewBackendCall, recordPreviewBackendStdout } from "../../utils/previewLoadedData.js";
 import { resolveDesktopAppBackendDatabaseEnv } from "./appBackendDatabase.js";
+import { leaseNotifyGrant } from "../notifications/notifyGrants.js";
 import {
   mintBackendDbProxyEnv,
   revokeBackendDbProxyToken,
@@ -79,12 +80,13 @@ export class AppBackendService {
       proxyBaseUrl: `http://127.0.0.1:${GATEWAY_PORT}`,
       readOnly: input.probe,
     });
+    const notifyGrant = leaseNotifyGrant(input.probe ? undefined : input.appId);
     const env = buildBackendActionEnv({
       appId: input.appId,
       action: input.action,
       params: input.params,
       vaultEnv: input.vaultEnv,
-      databaseEnv: { ...databaseEnv, ...proxyEnv },
+      databaseEnv: { ...databaseEnv, ...proxyEnv, ...notifyGrant.env },
       paprRoot: this.paprRoot,
       appDir: path.join(this.paprRoot, "apps", input.appId),
       callerIdentity: input.callerIdentity,
@@ -106,6 +108,7 @@ export class AppBackendService {
       return result;
     } finally {
       revokeBackendDbProxyToken(proxyEnv.PAPR_DB_PROXY_TOKEN);
+      notifyGrant.release();
     }
   }
 }

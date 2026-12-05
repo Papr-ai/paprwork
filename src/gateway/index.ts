@@ -4592,6 +4592,8 @@ async function startGateway(): Promise<void> {
 
     // papr_llm.complete — jobs/backend actions call models through the chat stack.
     (await import("./services/llm/registerModelCallRoutes.js")).registerModelCallRoutes(app);
+    // papr_notify — jobs/backend actions send papr.notify as their own app.
+    (await import("./services/notifications/notifyRoutes.js")).registerNotifyRoutes(app);
 
     app.post("/api/bash/run", async (_req, res) => {
       const { MINI_APP_BASH_DISABLED_CODE, MINI_APP_BASH_DISABLED_MESSAGE } =

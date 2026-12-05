@@ -142,6 +142,32 @@ export function browseScopeFromCatalogScope(
 }
 
 /**
+ * A Community (public_read) app listed on the Team Apps tab. Teammates install
+ * these from either tab, so both must behave the same: a linked copy whose data
+ * the server decides (team member → team data, anyone else → own data). It used
+ * to fall through to a detached copy on an empty database (#1376).
+ */
+export function isTeamTabPublicApp(input: {
+  catalogScope: CommunityCatalogScope;
+  visibility?: string;
+  codeInstallable: boolean;
+}): boolean {
+  return input.codeInstallable && input.catalogScope === "namespace" && input.visibility === "public_read";
+}
+
+/**
+ * Catalog scope the install rules should use. A public app found on Team Apps
+ * follows the Community rules (strict server check before team data), the same
+ * path that already works when the teammate installs it from Community.
+ */
+export function effectiveInstallCatalogScope(
+  catalogScope: CommunityCatalogScope,
+  visibility?: string,
+): CommunityCatalogScope {
+  return catalogScope === "namespace" && visibility === "public_read" ? "global" : catalogScope;
+}
+
+/**
  * v5: one Install button. Every code-installable copy stays linked to the
  * original (track); the data follows the catalog: Community copies and team
  * apps without team sharing get their own data, team-shared apps start on the
@@ -153,7 +179,7 @@ export function resolveOneInstallSelection(input: {
   visibility?: string;
   codeInstallable: boolean;
 }): { mode: CloudAppInstallMode; installDbPolicy?: CloudCatalogInstallDbPolicy } {
-  if (!requiresInstallModeChoice(input)) {
+  if (!requiresInstallModeChoice(input) && !isTeamTabPublicApp(input)) {
     return { mode: "fork", installDbPolicy: "fork_empty" };
   }
   // Data is decided by the gateway after prepare, where it can see the

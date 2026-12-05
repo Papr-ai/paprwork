@@ -35,7 +35,7 @@ export function autoRefusedProviders(): Provider[] {
 /** A provider rejecting the credential itself, not a quota, outage or bad request. */
 export function isProviderAuthError(text: string): boolean {
   if (/rate.?limit|quota|credit balance|usage limit|overloaded/i.test(text)) return false;
-  return /authentication_error|invalid x-api-key|invalid api key|incorrect api key|api_key_invalid|api key not valid|unauthenticated|permission_denied|\b401\b|unauthorized/i.test(
+  return /authentication_error|invalid x-api-key|invalid api key|incorrect api key|api_key_invalid|api key not valid|unauthenticated|permission_denied|\b401\b|unauthorized|authentication token|token (?:has |is )?expired|sign(?:ing)? in again|extract accountid from token/i.test(
     text,
   );
 }

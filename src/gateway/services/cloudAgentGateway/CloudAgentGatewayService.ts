@@ -16,6 +16,7 @@ import {
 import { getCloudAgentSessionCache } from "./cloudAgentSessionCache.js";
 import { collectAppProposalChanges } from "./appAgentProposal.js";
 import { drainCloudDirectWrites } from "../cloudDirect/cloudDirectWriteLog.js";
+import { drainCloudRunSignInExpired } from "./cloudRunAuthExpiry.js";
 import type {
   CloudAgentRunRequest,
   CloudAgentRunResponse,
@@ -47,6 +48,7 @@ export class CloudAgentGatewayService {
     request: CloudAgentRunRequest,
   ): Promise<CloudAgentRunResponse> {
     const chatId = resolveCloudAgentChatId(request);
+    drainCloudRunSignInExpired();
     try {
       const result = await withCloudAgentRunContext(request, async () => {
         const agentService = getAgentService();
@@ -55,10 +57,12 @@ export class CloudAgentGatewayService {
         return agentService.runIsolatedJobSession({ ...jobSession, appendLog });
       });
 
+      const expired = drainCloudRunSignInExpired();
       return {
         exitCode: 0,
         output: result.text,
         chatId: result.chatId,
+        ...(expired ? { llmAuthExpired: expired } : {}),
       };
     } catch (error) {
       const message = (error as Error).message;
@@ -139,6 +143,7 @@ export class CloudAgentGatewayService {
     let handle: Awaited<ReturnType<typeof beginCloudAgentRun>> | undefined;
 
     drainCloudDirectWrites();
+    drainCloudRunSignInExpired();
     try {
       handle = await beginCloudAgentRun(request);
       exitCode = yield* this.yieldAgentStreamChunks(request);
@@ -163,6 +168,7 @@ export class CloudAgentGatewayService {
       });
     }
 
+    yield* this.yieldSignInExpired();
     yield* this.yieldCloudDbChanged();
 
     if (syncError) {
@@ -195,6 +201,7 @@ export class CloudAgentGatewayService {
     let handle: Awaited<ReturnType<typeof cache.acquireForTurn>> | undefined;
 
     drainCloudDirectWrites();
+    drainCloudRunSignInExpired();
     try {
       handle = await cache.acquireForTurn(request);
       exitCode = yield* this.yieldAgentStreamChunks(request);
@@ -214,6 +221,7 @@ export class CloudAgentGatewayService {
       releaseTurn();
     }
 
+    yield* this.yieldSignInExpired();
     yield* this.yieldCloudDbChanged();
 
     if (syncError) {
@@ -223,6 +231,16 @@ export class CloudAgentGatewayService {
     }
 
     yield { type: "done", exitCode, chatId };
+  }
+
+  /**
+   * The run's Claude/ChatGPT sign-in was refused and it finished on Papr
+   * credits. Memory marks the token dead and tells the person to reconnect;
+   * it strips this event before the browser.
+   */
+  private *yieldSignInExpired(): Generator<Record<string, unknown>> {
+    const provider = drainCloudRunSignInExpired();
+    if (provider) yield { type: "llm-auth-expired", provider };
   }
 
   /**

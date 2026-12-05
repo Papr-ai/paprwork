@@ -18,12 +18,25 @@ import {
   normalizeGoogleModelId,
 } from "./modelNormalizer.js";
 import { normalizeZaiModelId } from "./zaiModel.js";
+import { getPaprUserId } from "./paprUserId.js";
 
 const PAPR_PROXY_BASE =
   process.env.PAPR_AI_PROXY_BASE_URL ||
   (process.env.PAPR_MEMORY_SERVER_URL
     ? `${process.env.PAPR_MEMORY_SERVER_URL.replace(/\/$/, "")}/v1/ai`
     : "https://memory.papr.ai/v1/ai");
+
+/**
+ * The workspace API key authenticates; X-Papr-User-Id names the person running
+ * the chat or job so the proxy charges them, not whoever created the key. In a
+ * cloud agent run getPaprUserId() is the run's user (PAPRWORK_TELEMETRY_PAPR_USER_ID).
+ */
+export function paprProxyHeaders(paprApiKey: string): Record<string, string> {
+  const userId = getPaprUserId()?.trim();
+  return userId
+    ? { "X-API-Key": paprApiKey, "X-Papr-User-Id": userId }
+    : { "X-API-Key": paprApiKey };
+}
 
 /**
  * Create an AI SDK LanguageModel that routes through the Papr proxy.
@@ -33,7 +46,7 @@ export async function createProxyModel(
   modelId: string,
   paprApiKey: string,
 ): Promise<LanguageModel> {
-  const headers = { "X-API-Key": paprApiKey };
+  const headers = paprProxyHeaders(paprApiKey);
 
   switch (provider) {
     case "anthropic": {

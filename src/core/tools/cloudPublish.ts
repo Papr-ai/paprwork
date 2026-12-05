@@ -33,8 +33,10 @@ import { isAccessOnlyRequest } from "../utils/publishAccessOnly.js";
 import { isOnTeamData } from "../utils/copyAxes.js";
 import { getCloudAppLineageService } from "../../gateway/services/CloudAppLineageService.js";
 import {
-  audiencesPatchFromSharing,
+  audiencesPatchFromArgs,
   audiencesAccessMode,
+  codeAccessFromRoles,
+  hasRoleArgs,
   describeAudiences,
   fetchAudiences,
   saveAudiences,
@@ -80,6 +82,14 @@ function withAudiences(data: Record<string, unknown>, a: AudiencesAccess | null)
 const loginAccessSchema = z.enum(["private", "team", "public", "none"]);
 const externalLinkSchema = z.enum(["off", "read", "read_write"]);
 const codeAccessSchema = z.enum(["off", "install"]);
+const workspaceRoleSchema = z.enum(["none", "viewer", "contributor", "maintainer"]);
+const publicRoleSchema = z.enum(["none", "viewer", "contributor"]);
+const personSchema = z.object({
+  userId: z.string().optional(),
+  email: z.string().optional(),
+  domain: z.string().optional(),
+  role: z.enum(["none", "viewer", "contributor", "maintainer", "admin"]),
+});
 
 const getCloudAppPublishSchema = z.object({
   appId: z.string().uuid().describe("Mini-app ID"),
@@ -97,10 +107,23 @@ const publishCloudAppSchema = z.object({
     .describe(
       "External invite link: off, read (read-only secret URL), or read_write",
     ),
+  workspaceRole: workspaceRoleSchema
+    .optional()
+    .describe("Workspace role"),
+  linkRole: publicRoleSchema
+    .optional()
+    .describe("Anyone with the link"),
+  communityRole: publicRoleSchema
+    .optional()
+    .describe("Community"),
+  people: z
+    .array(personSchema)
+    .optional()
+    .describe("FULL people list (replaces it)"),
   codeAccess: codeAccessSchema
     .optional()
     .describe(
-      "off = live app only. install = Edit the code — others can fork/install from Community (use with loginAccess=public for Community catalog).",
+      "Legacy apps only",
     ),
   requireSignIn: z
     .boolean()
@@ -311,30 +334,27 @@ export const publishCloudAppTool = createTool({
 
 Share \`shareLink\` as-is.
 
-**Installed copies:** a copy on its OWN data (Community installs, per-user team apps, detached copies) publishes to its own link like any app; it never updates the original. A copy on the TEAM's shared data can't publish code: send code with submit_cloud_app_pr, and shared rows with push_cloud_sync. Sharing-only changes (loginAccess, externalLink, requireSignIn, uploadMaxMb) from such a copy are applied to the original app, like the Share sheet; the server allows them for Admins (audiences.myRole / canManageAccess in get_cloud_app_publish). Check get_cloud_app_publish → lineage.databasePolicy.
+**Installed copies:** a copy on its OWN data publishes to its own link. A copy on the TEAM's shared data can't publish code (use submit_cloud_app_pr; rows via push_cloud_sync); sharing-only changes (roles, loginAccess, externalLink, requireSignIn, uploadMaxMb) apply to the original, Admins only. See get_cloud_app_publish → lineage.databasePolicy.
 
 **Preferred path for sharing** (when Cloud Sync + Papr login are on):
-- **Community + fork/install:** loginAccess=public, codeAccess=install
-- **Live web only:** loginAccess=public (or team/link), codeAccess=off
+- **Team installs + proposes:** workspaceRole=contributor
+- **Community fork/install:** communityRole=contributor
+- **Live web only:** viewer roles
 - **Private cloud:** loginAccess=private, externalLink=off
 
-Access is applied through the same audiences model as the Share sheet (People with access / Public access), so changes show up there:
+Access uses the Share sheet's audiences model:
 1. loginAccess — private | team (Workspace: Viewer) | public (Listed in Community: Viewer) | none
 2. externalLink — off | read (Anyone with the link: Viewer) | read_write (Anyone with the link: Contributor). Link and Community are one "Public access" row: turning the link on with loginAccess=team turns Community off.
 Listing in Community needs an approved gallery (409 community_needs_gallery otherwise).
-3. codeAccess — off (view/use live app) | install (Community fork + install_cloud_app)
+3. Roles (= Share sheet): workspaceRole, linkRole, communityRole, people. Contributor+ installs and proposes code.
 
 **Share sheet / multi-user options:**
 4. requireSignIn — Community (loginAccess=public, externalLink=off): force Papr sign-in while staying listed
 5. perUserIsolation — paprwork-local: per-user Turso DBs (also via create_database({ isolation: "per-user" }))
 
-**Examples:**
-- Community, anonymous funnel: loginAccess=public, requireSignIn=false, perUserIsolation=false
-- Community, sign-in + private data: loginAccess=public, requireSignIn=true, perUserIsolation=true
-- Workspace app: loginAccess=team, perUserIsolation=true
-- Unlisted invite, no account: loginAccess=none, externalLink=read_write
+**Examples:** Community sign-in + private data: communityRole=viewer, requireSignIn=true, perUserIsolation=true. Unlisted invite: loginAccess=none, externalLink=read_write.
 
-**Publish access ≠ row isolation.** Use perUserIsolation or create_database({ isolation: "per-user" }) for separate Turso DBs per user. Use owner_session column for anonymous funnels.
+**Publish access ≠ row isolation** (use perUserIsolation; owner_session column for anonymous funnels).
 
 Set unpublish=true to remove from cloud entirely.
 
@@ -373,13 +393,14 @@ If Cloud Sync is disabled, returns an error with fallbackTool=export_app_bundle 
         if (isOnTeamData(lineage)) {
           const current = await readAudiences(args.appId);
           let audiences: AudiencesAccess | null = current;
-          if (args.loginAccess !== undefined || args.externalLink !== undefined || args.requireSignIn !== undefined) {
-            const patch = audiencesPatchFromSharing(
+          if (args.loginAccess !== undefined || args.externalLink !== undefined || args.requireSignIn !== undefined || hasRoleArgs(args)) {
+            const patch = audiencesPatchFromArgs(
               {
                 loginAccess: args.loginAccess as CloudLoginAccess | undefined,
                 externalLink: args.externalLink as CloudExternalLink | undefined,
                 requireSignIn: args.requireSignIn,
               },
+              args,
               current,
             );
             audiences = await saveAudiences(args.appId, patch, { current });
@@ -458,15 +479,17 @@ If Cloud Sync is disabled, returns an error with fallbackTool=export_app_bundle 
       const touchesAccess =
         args.loginAccess !== undefined ||
         args.externalLink !== undefined ||
-        args.requireSignIn !== undefined;
+        args.requireSignIn !== undefined ||
+        hasRoleArgs(args);
       if (config.enabled && touchesAccess) {
         const current = await readAudiences(args.appId);
-        const patch = audiencesPatchFromSharing(
+        const patch = audiencesPatchFromArgs(
           {
             loginAccess: args.loginAccess as CloudLoginAccess | undefined,
             externalLink: args.externalLink as CloudExternalLink | undefined,
             requireSignIn: publishOptions.requireSignIn,
           },
+          args,
           current,
         );
         try {
@@ -509,8 +532,19 @@ If Cloud Sync is disabled, returns an error with fallbackTool=export_app_bundle 
         externalLink: config.externalLink,
         accessMode: config.accessMode,
       });
-      const codeAccess: CodeAccess = prefs.codeAccess ?? args.codeAccess ?? "off";
+      const onRoles = audiences?.accessModel === "audiences";
+      // publishOrUpdateSharing saved any codeAccess arg to local prefs; on a
+      // roles app put prefs back in step with the roles, or the next publish
+      // would send the stale value.
+      if (onRoles && args.codeAccess !== undefined) syncAudiencePrefs(args.appId, audiences);
+      const codeAccess: CodeAccess = onRoles
+        ? codeAccessFromRoles(audiences!)
+        : prefs.codeAccess ?? args.codeAccess ?? "off";
       const lineage = await readLineageForPublishTool(args.appId);
+      const codeAccessNote =
+        onRoles && args.codeAccess !== undefined && args.codeAccess !== codeAccess
+          ? `codeAccess is ignored on this app: it follows the Share sheet roles (now ${codeAccess}). Set workspaceRole/communityRole/linkRole or people to contributor to let them install and propose changes.`
+          : undefined;
       return {
         success: true,
         data: appendLineageToPublishData(
@@ -523,6 +557,7 @@ If Cloud Sync is disabled, returns an error with fallbackTool=export_app_bundle 
           ),
           lineage,
         ),
+        ...(codeAccessNote ? { note: codeAccessNote } : {}),
         duration: performance.now() - startTime,
         timestamp: new Date().toISOString(),
       };

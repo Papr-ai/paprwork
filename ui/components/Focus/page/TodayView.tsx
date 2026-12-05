@@ -2,6 +2,7 @@
  * Today: banners + hero, Monday review, then ONE plan (the brief's priorities with the asks Pen + Jev
  * placed today; Pen-is-blocked items pinned on top), Your three, Updates, the brief's other sections, Goals.
  * Asks not in the plan and Waiting on live in All tasks; Today links there.
+ * "N need you" is the Needs you list, the same number as Pen's count (useNeedsYouCount).
  */
 import { pickWaiting, todayKey } from "./brief";
 import { focusEnv } from "./focusApi";
@@ -64,7 +65,7 @@ export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
         {b.error ? <LoadErrorBanner message={b.error} />
           : b.isSample ? <SampleBanner busy={b.generating} onGenerate={() => void b.generate()} />
           : brief?.stale && today ? <StaleBanner date={brief.date} busy={b.generating} onGenerate={() => void b.generate()} /> : null}
-        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: plan.length + blockers.length, waiting: feed.waiting.length, later: feed.later.length } : null} /> : null}
+        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.needs.length, waiting: feed.waiting.length, later: feed.later.length } : null} /> : null}
       </header>
       {today && !focusEnv.web ? <div id="week"><WeekBanner w={newWeek} onOpen={() => open("week", newWeek?.week)} /></div> : null}
       {today && reviewDue ? <div id="review"><ReviewBanner onOpen={() => open("review")} /></div> : null}

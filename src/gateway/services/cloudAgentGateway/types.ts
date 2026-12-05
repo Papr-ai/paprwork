@@ -100,6 +100,8 @@ export interface CloudAgentRunResponse {
   output: string;
   error?: string;
   chatId: string;
+  /** Provider whose sign-in was refused; the run finished on Papr credits. */
+  llmAuthExpired?: string;
 }
 
 export interface CloudProviderAuthResolution {
