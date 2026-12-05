@@ -16,9 +16,18 @@ export interface DbChangedEvent {
   tables?: string[];
 }
 
+/** The cloud asks this Mac to run one of the owner's local-only jobs (web, Claude, Pen). */
+export interface RunJobRequest {
+  requestId: string;
+  jobId: string;
+  params?: Record<string, string>;
+  source?: string;
+}
+
 export interface RuntimeDispatchSubscriberOptions {
   onPatch: (patch: JobRuntimePatch) => Promise<void>;
   onDbChanged?: (event: DbChangedEvent) => void;
+  onRunJob?: (request: RunJobRequest) => void;
   onError?: (message: string) => void;
 }
 
@@ -27,7 +36,8 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
 export type DispatchMessage =
   | { kind: "patch"; patch: JobRuntimePatch }
-  | { kind: "db_changed"; event: DbChangedEvent };
+  | { kind: "db_changed"; event: DbChangedEvent }
+  | { kind: "run_job"; request: RunJobRequest };
 
 export function parseSseDataBlock(block: string): DispatchMessage | null {
   for (const line of block.split("\n")) {
@@ -38,9 +48,13 @@ export function parseSseDataBlock(block: string): DispatchMessage | null {
       const parsed = JSON.parse(line.slice(6)) as {
         type?: string;
         patch?: JobRuntimePatch;
-      } & Partial<DbChangedEvent>;
+      } & Partial<DbChangedEvent> & Partial<RunJobRequest>;
       if (parsed.type === "job_runtime_patch" && parsed.patch?.jobId) {
         return { kind: "patch", patch: parsed.patch };
+      }
+      if (parsed.type === "run_job" && typeof parsed.jobId === "string" && typeof parsed.requestId === "string") {
+        const params = parsed.params && typeof parsed.params === "object" ? parsed.params : undefined;
+        return { kind: "run_job", request: { requestId: parsed.requestId, jobId: parsed.jobId, params, source: parsed.source } };
       }
       if (parsed.type === "db_changed" && parsed.shortName) {
         const { shortName, dbId, jobId, tables } = parsed;
@@ -85,6 +99,8 @@ async function consumeDispatchStream(
         await options.onPatch(message.patch);
       } else if (message?.kind === "db_changed") {
         options.onDbChanged?.(message.event);
+      } else if (message?.kind === "run_job") {
+        options.onRunJob?.(message.request);
       }
     }
   }
