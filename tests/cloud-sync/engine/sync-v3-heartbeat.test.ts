@@ -41,6 +41,7 @@ describe("sync V3 heartbeat body", () => {
       "SYNC_V3_LOG_ROWS",
       "SYNC_V3_SCHEMA_LOG",
       "SYNC_V3_DISPATCH_PUSH",
+      "SYNC_V3_DESKTOP_RUN",
     ]);
 
     const body = buildDesktopHeartbeatBody("2.3.6");
