@@ -11,6 +11,7 @@ const IMPLEMENTED_CAPABILITIES: readonly SyncV3FlagName[] = [
   "SYNC_V3_LOG_ROWS",
   "SYNC_V3_SCHEMA_LOG",
   "SYNC_V3_DISPATCH_PUSH",
+  "SYNC_V3_DESKTOP_RUN",
 ] as const;
 
 export function isSyncV3FlagEnabled(name: SyncV3FlagName): boolean {
