@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSseDataBlock } from "./runtimeDispatchSubscriber.js";
-import { pullDbChangesWithRetry } from "../cloudSync/cloudSyncHeartbeat.js";
+import { pullDbChangesWithRetry, runRequestedJob } from "../cloudSync/cloudSyncHeartbeat.js";
 
 describe("parseSseDataBlock", () => {
   it("reads a db_changed event from memory", () => {
@@ -48,5 +48,24 @@ describe("pullDbChangesWithRetry", () => {
     let calls = 0;
     await pullDbChangesWithRetry([{ dbId: "d" }], async () => (calls++, result(0, 1)), [250], noSleep);
     expect(calls).toBe(1);
+  });
+});
+
+describe("run_job requests from the cloud", () => {
+  it("reads a run_job event", () => {
+    const m = parseSseDataBlock('data: {"type":"run_job","requestId":"r1","jobId":"sync","params":{"A":"1"},"source":"app"}');
+    expect(m).toEqual({ kind: "run_job", request: { requestId: "r1", jobId: "sync", params: { A: "1" }, source: "app" } });
+  });
+  it("ignores run_job without a job or request id", () => {
+    expect(parseSseDataBlock('data: {"type":"run_job","jobId":"sync"}')).toBeNull();
+    expect(parseSseDataBlock('data: {"type":"run_job","requestId":"r1"}')).toBeNull();
+  });
+  it("runs the job locally with its params, and survives a failure", async () => {
+    const calls: unknown[] = [];
+    const ok = await runRequestedJob({ requestId: "r1", jobId: "sync", params: { A: "1" } }, { runJob: async (...a) => void calls.push(a) });
+    expect(ok).toBe(true);
+    expect(calls).toEqual([["sync", { A: "1" }]]);
+    const bad = await runRequestedJob({ requestId: "r2", jobId: "x" }, { runJob: async () => { throw new Error("Job is already running"); } });
+    expect(bad).toBe(false);
   });
 });
