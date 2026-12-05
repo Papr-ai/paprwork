@@ -15,6 +15,7 @@
  */
 
 import { isReplicaBusyError } from "./tursoReplicaErrors.js";
+import { clearOrphanLockHolder, lockedPathFromError } from "./replicaOrphanLockHeal.js";
 
 /** ~2.4s total, in the same range as the better-sqlite3 read path's 3s. */
 const BUSY_RETRY_DELAYS_MS = [150, 350, 700, 1200] as const;
@@ -49,7 +50,15 @@ export async function retryWhileReplicaBusy<T>(
     }
   }
 
-  // Out of budget: the holder is not transient. Report the lock rather than
+  // Out of budget. If the holder is a sync worker orphaned by an earlier gateway, it will
+  // never let go: clear it and try once more. Anything else is reported as before.
+  const lockedPath = lockedPathFromError(lastError);
+  if (lockedPath && (await clearOrphanLockHolder(lockedPath)).length > 0) {
+    await sleep(300); // kernel releases the lock as the process is reaped
+    return fn();
+  }
+
+  // The holder is not transient. Report the lock rather than
   // masking it, so the caller's own recovery and the logs still see the truth.
   console.warn(
     `[TursoReplicaBusy] ${label} still locked after ` +
