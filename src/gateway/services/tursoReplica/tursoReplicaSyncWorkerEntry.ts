@@ -17,6 +17,7 @@ import {
   type TursoSyncWorkerRequest,
 } from "./tursoReplicaSyncWorkerProtocol.js";
 import { captureServiceSecrets } from "../../../core/utils/serviceSecrets.js";
+import { startSyncWorkerWatchdog } from "./tursoReplicaSyncWorkerWatchdog.js";
 // Worker is Papr code: keep its copy, but nothing it spawns inherits it.
 captureServiceSecrets();
 
@@ -29,6 +30,8 @@ function log(message: string): void {
 }
 
 const core = new TursoSyncWorkerCore(log);
+// Exits this process if the gateway dies or a shutdown stalls in native code (orphan lock).
+const watchdog = startSyncWorkerWatchdog(log);
 
 async function serve(request: TursoSyncWorkerRequest): Promise<void> {
   emit({ id: request.id, started: true });
@@ -60,6 +63,9 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   // Armed before closeAll: if close blocks the event loop natively this timer cannot fire,
   // which is why the gateway also escalates to SIGKILL (see retireChild in the client).
+  // When the gateway itself is gone nobody sends that SIGKILL, so the watchdog thread
+  // enforces the same deadline from outside the blocked loop.
+  watchdog?.armShutdownDeadline(SHUTDOWN_DEADLINE_MS + 1_000);
   setTimeout(() => process.exit(0), SHUTDOWN_DEADLINE_MS).unref();
   try {
     await core.closeAll();
