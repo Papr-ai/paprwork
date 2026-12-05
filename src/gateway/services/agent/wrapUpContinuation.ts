@@ -160,6 +160,98 @@ function priorMessages(options: { [key: string]: unknown }): ModelMessage[] {
   return Array.isArray(options.messages) ? (options.messages as ModelMessage[]) : [];
 }
 
+/** What the model reads for a tool call that never produced a result. */
+export const TOOL_DID_NOT_RUN =
+  "[This tool did not run, so there is no result. It may not be available for this model. " +
+  "Do not assume it succeeded. Use another tool if you still need this.]";
+
+/**
+ * Make a tool result's JSON value plain JSON.
+ *
+ * Tool results in `response.messages` hold the live object a tool returned.
+ * The first request never re-validates them, but a continuation sends them back
+ * through streamText, which checks every message against ModelMessage[]. A
+ * Date, NaN, or function anywhere in the value fails that check and the whole
+ * turn dies with "The messages do not match the ModelMessage[] schema."
+ * A JSON round-trip turns those into what the provider would have received
+ * anyway (ISO strings, null, dropped keys).
+ */
+function toPlainJson(value: unknown): unknown {
+  try {
+    const text = JSON.stringify(value);
+    return text === undefined ? null : JSON.parse(text);
+  } catch {
+    return String(value);
+  }
+}
+
+function withPlainJsonResults(message: ModelMessage): ModelMessage {
+  if (message.role !== "tool") return message;
+  let changed = false;
+  const content = message.content.map((part) => {
+    if (
+      part.type === "tool-result" &&
+      (part.output.type === "json" || part.output.type === "error-json")
+    ) {
+      changed = true;
+      return {
+        ...part,
+        output: { ...part.output, value: toPlainJson(part.output.value) },
+      } as typeof part;
+    }
+    return part;
+  });
+  return changed ? { ...message, content } : message;
+}
+
+/**
+ * Give every tool call a result before the messages are sent back.
+ *
+ * A step can end with a tool call that nothing executed: for example a native
+ * provider tool (google_search) that the SDK dropped from the request as
+ * unsupported for the model, which the model called anyway because the system
+ * prompt describes it. `response.messages` then holds the call with no result,
+ * and the AI SDK refuses to send that back (MissingToolResultsError), which
+ * failed the whole turn. Fill the gap with an explicit "did not run" result.
+ */
+export function fillMissingToolResults(messages: ModelMessage[]): ModelMessage[] {
+  const out: ModelMessage[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const message = withPlainJsonResults(messages[i]);
+    out.push(message);
+    if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
+
+    const pending = new Map<string, string>();
+    for (const part of message.content) {
+      if (part.type === "tool-call" && !part.providerExecuted) {
+        pending.set(part.toolCallId, part.toolName);
+      }
+    }
+    // Keep the results that did arrive in place; the filler goes after them.
+    while (i + 1 < messages.length) {
+      const next = withPlainJsonResults(messages[i + 1]);
+      if (next.role !== "tool") break;
+      for (const part of next.content) {
+        if (part.type === "tool-result") pending.delete(part.toolCallId);
+      }
+      out.push(next);
+      i++;
+    }
+    if (pending.size === 0) continue;
+
+    out.push({
+      role: "tool",
+      content: [...pending].map(([toolCallId, toolName]) => ({
+        type: "tool-result" as const,
+        toolCallId,
+        toolName,
+        output: { type: "error-text" as const, value: TOOL_DID_NOT_RUN },
+      })),
+    });
+  }
+  return out;
+}
+
 /** Text-only continuation after AI SDK stream ends on tools without a user reply. */
 export async function* runAiSdkWrapUpContinuation(
   args: AiSdkWrapUpArgs,
@@ -175,7 +267,7 @@ export async function* runAiSdkWrapUpContinuation(
   // turn"). Keep the conversation the turn started from.
   const wrapUpMessages: ModelMessage[] = [
     ...priorMessages(args.streamTextOptions),
-    ...response.messages,
+    ...fillMissingToolResults(response.messages),
     {
       role: "user",
       content: args.wrapUpMessage ?? WRAP_UP_AFTER_TOOLS_NO_TEXT,
@@ -248,7 +340,10 @@ export async function* runAiSdkPlanContinuation(
   { state: StreamOrchestratorResult; messages: ModelMessage[] } | null,
   undefined
 > {
-  const sent: ModelMessage[] = [...args.messages, { role: "user", content: args.nudge }];
+  const sent: ModelMessage[] = [
+    ...fillMissingToolResults(args.messages),
+    { role: "user", content: args.nudge },
+  ];
   const result = streamText({
     ...args.streamTextOptions,
     messages: sent,
