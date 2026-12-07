@@ -143,6 +143,25 @@ async function flushDbChangedPulls(): Promise<void> {
   }
 }
 
+/**
+ * The cloud asked this Mac to run a local-only job (started from the web, Claude/ChatGPT or Pen).
+ * Runs it like a click in Papr Work; the result syncs back like any desktop run.
+ */
+export async function runRequestedJob(
+  request: { requestId: string; jobId: string; params?: Record<string, string>; source?: string },
+  jobsService?: { runJob: (jobId: string, params?: Record<string, string>) => Promise<unknown> },
+): Promise<boolean> {
+  try {
+    const svc = jobsService ?? (await import("../JobsService.js")).getJobsService();
+    console.log(`[CloudSync] Running ${request.jobId} on this Mac (asked from ${request.source ?? "cloud"}, ${request.requestId})`);
+    await svc.runJob(request.jobId, request.params);
+    return true;
+  } catch (err) {
+    console.warn(`[CloudSync] Requested run of ${request.jobId} failed:`, (err as Error).message.slice(0, 200));
+    return false;
+  }
+}
+
 /** SSE push for cloud job runtime patches (Phase 4b). */
 export function startRuntimeDispatchSubscriber(): void {
   void import("../syncV3/runtimeDispatchSubscriber.js").then(
@@ -157,6 +176,7 @@ export function startRuntimeDispatchSubscriber(): void {
           await applyPendingCloudRunPatches([patch], { jobsService });
         },
         onDbChanged: queueDbChangedPull,
+        onRunJob: (request) => void runRequestedJob(request),
         onError: (message) => {
           console.warn("[CloudSync] Runtime dispatch stream:", message);
         },

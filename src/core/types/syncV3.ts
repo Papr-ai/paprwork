@@ -14,7 +14,9 @@ export type SyncV3FlagName =
   | "SYNC_V3_LOG_ROWS"
   | "SYNC_V3_SCHEMA_LOG"
   | "SYNC_V3_DISPATCH_PUSH"
-  | "SYNC_V3_RELEASES";
+  | "SYNC_V3_RELEASES"
+  /** Takes "run this local-only job" requests from the cloud over the dispatch stream. */
+  | "SYNC_V3_DESKTOP_RUN";
 
 /** Implemented capabilities in this build (no env rollout). */
 export const SYNC_V3_IMPLEMENTED_CAPABILITIES: readonly SyncV3FlagName[] = [
@@ -22,6 +24,7 @@ export const SYNC_V3_IMPLEMENTED_CAPABILITIES: readonly SyncV3FlagName[] = [
   "SYNC_V3_WRITER_OPS",
   "SYNC_V3_LOG_ROWS",
   "SYNC_V3_DISPATCH_PUSH",
+  "SYNC_V3_DESKTOP_RUN",
 ] as const;
 
 /** Body fields sent with POST /v1/cloud/runtime/heartbeat from desktop gateway. */

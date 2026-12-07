@@ -234,7 +234,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       title: "Run a Papr job",
       description:
         "Start one of a Papr app's jobs in Papr Cloud. Runs in the background: check it with papr_job_status. " +
-        "May cost credits or act outside Papr: confirm with the user first. Jobs that need Papr Work desktop return a download link instead.",
+        "May cost credits or act outside Papr: confirm with the user first. Jobs that need Papr Work desktop run on the user's Mac when Papr Work is open there; otherwise this says to open it.",
       inputSchema: z.object({ ...appInput, jobId: z.string().min(1).max(64), params: z.record(z.string(), z.string()).optional().describe("Passed to the job as env vars") }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
@@ -247,6 +247,9 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       }
       if (r.out.status >= 400) return fail(errorText(r.out));
       if (r.ref) deps.changed?.(r.ref);
+      if (body.status === "queued_on_desktop") {
+        return { ...text(`${String(body.lastOutput ?? "It's running in Papr Work on the user's Mac.")} Check it with papr_job_status.`), structuredContent: body };
+      }
       return { ...text(`Started ${args.jobId}. Check it with papr_job_status.`), structuredContent: body };
     },
   );

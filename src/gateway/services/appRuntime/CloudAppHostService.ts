@@ -2586,16 +2586,10 @@ export class CloudAppHostService {
         // placement first and answer "needs Papr Work desktop" synchronously.
         const summary = await getRuntimeJobStatus(runtimeAuth, body.jobId).catch(() => null);
         if (summary?.executionCapability === "local-only") {
-          const name = summary.name || "This job";
-          const reason = summary.localOnlyReason?.trim();
-          res.status(409).json({
-            error: "desktop_required",
-            message: `${name} only runs in Papr Work desktop${reason ? ` — ${reason[0].toLowerCase()}${reason.slice(1)}` : ""}.`,
-            jobId: body.jobId,
-            jobName: name,
-            reason: reason ?? null,
-            downloadUrl: "https://papr.ai/download",
-          });
+          // Memory answers fast either way: it queues the run on the owner's Mac when
+          // Papr Work is open there, or refuses with "needs Papr Work desktop" (409, caught below).
+          const queued = await runRuntimeJob(runtimeAuth, { ...jobInput, tier: "sandbox" });
+          res.json({ jobId: queued.jobId, status: queued.status, lastOutput: queued.lastOutput, backend: queued.backend });
           return;
         }
         this.runRuntimeJobInBackground(runtimeAuth, jobInput);

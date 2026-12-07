@@ -15,6 +15,8 @@ describe("categorizeToolError", () => {
     ["The system cannot find the path specified.", "path_not_found"],
     ["ls: foo: No such file or directory", "path_not_found"],
     ["Access is denied.", "permission_denied"],
+    // PowerShell ran; the script used a missing cmdlet. Not a missing tool.
+    ["Get-Foo : The term 'Get-Foo' is not recognized as the name of a cmdlet, function, script file", "nonzero_exit"],
   ])("%s -> %s", (text, cat) => {
     expect(categorizeToolError(text, "execution_error")).toBe(cat);
   });

@@ -24,7 +24,6 @@ export type ToolErrorCategory =
 
 const NOT_FOUND = [
   /is not recognized as an internal or external command/i,
-  /is not recognized as the name of a cmdlet/i,
   /command not found/i,
 ];
 const SYNTAX = [

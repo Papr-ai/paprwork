@@ -1021,6 +1021,34 @@ export async function* orchestrateModelStream(
           sanitizedError,
         );
 
+        // A tool error is the tool's result. Record it, or the orphan check at
+        // stream end replaces the real error with "stream was interrupted" and
+        // the model never learns why the call failed.
+        const erroredCallId = toolError.toolCallId;
+        if (
+          erroredCallId &&
+          !toolResults.some((r) => r.toolCallId === erroredCallId)
+        ) {
+          const errorResult = { error: String(sanitizedError) };
+          toolResults.push({
+            toolCallId: erroredCallId,
+            toolName: toolError.toolName || "unknown-tool",
+            result: errorResult,
+          });
+          const erroredIndex = sequence.findIndex(
+            (e) =>
+              e.type === "tool" &&
+              (e.data as { toolCallId?: string }).toolCallId === erroredCallId,
+          );
+          if (erroredIndex !== -1) {
+            sequence[erroredIndex].data = {
+              ...(sequence[erroredIndex].data as object),
+              output: errorResult,
+              status: "error",
+            };
+          }
+        }
+
         yield createChatStreamChunk(
           "tool-error",
           {

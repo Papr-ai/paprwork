@@ -1,10 +1,66 @@
 import { describe, expect, test } from "vitest";
 import {
   applyForcedTextOnlyWrapUpStep,
+  fillMissingToolResults,
   mergeWrapUpTextIntoState,
   shouldRequestWrapUpSummary,
   WRAP_UP_AFTER_TOOLS_NO_TEXT,
 } from "../../src/gateway/services/agent/wrapUpContinuation.js";
+
+describe("fillMissingToolResults", () => {
+  const call = (toolCallId: string, toolName: string) => ({
+    type: "tool-call" as const,
+    toolCallId,
+    toolName,
+    input: {},
+  });
+  const result = (toolCallId: string, toolName: string) => ({
+    type: "tool-result" as const,
+    toolCallId,
+    toolName,
+    output: { type: "text" as const, value: "ok" },
+  });
+
+  test("adds a result for a tool call nothing executed, and the SDK accepts the thread", async () => {
+    const { convertToLanguageModelPrompt, standardizePrompt } = (await import("ai/internal")) as any;
+    const messages = [
+      { role: "user" as const, content: "research this" },
+      {
+        role: "assistant" as const,
+        content: [call("a", "read_file"), call("b", "google_search"), call("c", "google_search")],
+      },
+      { role: "tool" as const, content: [result("a", "read_file")] },
+    ];
+    const filled = fillMissingToolResults(messages);
+    const added = filled[3];
+    expect(added.role).toBe("tool");
+    expect((added.content as Array<{ toolCallId: string }>).map((p) => p.toolCallId)).toEqual(["b", "c"]);
+
+    if (convertToLanguageModelPrompt && standardizePrompt) {
+      const send = async (m: unknown[]) =>
+        convertToLanguageModelPrompt({
+          prompt: await standardizePrompt({ messages: [...m, { role: "user", content: "continue" }] }),
+          supportedUrls: {},
+          download: undefined,
+        });
+      await expect(send(messages)).rejects.toThrow(/Tool results are missing/);
+      await expect(send(filled)).resolves.toBeDefined();
+    }
+  });
+
+  test("leaves complete threads and provider-executed calls alone", () => {
+    const messages = [
+      { role: "user" as const, content: "hi" },
+      {
+        role: "assistant" as const,
+        content: [call("a", "bash"), { ...call("p", "web_search"), providerExecuted: true }],
+      },
+      { role: "tool" as const, content: [result("a", "bash")] },
+      { role: "assistant" as const, content: "done" },
+    ];
+    expect(fillMissingToolResults(messages)).toEqual(messages);
+  });
+});
 
 describe("wrapUpContinuation", () => {
   test("shouldRequestWrapUpSummary when stream done and sequence ends on tools only", () => {
