@@ -383,16 +383,17 @@ describe.each(ERAS)("%s-era client", (e) => {
       await client.close();
     });
 
-    it("discovers Community apps the user doesn't have, most used first", async () => {
+    it("discovers every Community app: new ones first (most used first), then ones the user has, marked", async () => {
       const client = await connect();
       const out = await client.callTool({ name: "papr_discover_apps", arguments: {} });
-      const sc = out.structuredContent as { view: string; apps: Array<{ slug: string }>; categories: string[] };
+      const sc = out.structuredContent as { view: string; apps: Array<{ slug: string; have?: boolean }>; categories: string[] };
       expect(sc.view).toBe("discover");
-      expect(sc.apps.map((a) => a.slug)).toEqual(["scout", "reddit-research"]); // already has linkedin-outreach
-      expect(sc.categories).toEqual(["Research", "Sales"]);
+      // Already has linkedin-outreach: still shown, last, marked so the card says Open.
+      expect(sc.apps.map((a) => [a.slug, a.have])).toEqual([["scout", false], ["reddit-research", false], ["linkedin-outreach", true]]);
+      expect(sc.categories).toEqual(["Sales", "Research"]); // chips count every app, owned ones too
       expect((out.content as Array<{ text: string }>)[0].text).toContain("Scout: Look-alike customers (120 teams)");
       const sales = await client.callTool({ name: "papr_discover_apps", arguments: { category: "Sales" } });
-      expect((sales.structuredContent as { apps: Array<{ slug: string }> }).apps.map((a) => a.slug)).toEqual(["scout"]);
+      expect((sales.structuredContent as { apps: Array<{ slug: string }> }).apps.map((a) => a.slug)).toEqual(["scout", "linkedin-outreach"]);
       await client.close();
     });
 
@@ -639,8 +640,8 @@ describe("search-first (default) and Community scope", () => {
     const csc = c.structuredContent as { view: string; apps: Array<{ title: string }> };
     expect(csc.view).toBe("discover");
     expect(csc).toEqual(d.structuredContent);
-    // The user's own LinkedIn Outreach is not offered back to them.
-    expect(csc.apps.map((a) => a.title)).toEqual(["Scout", "Reddit Research Agent"]);
+    // The user's own LinkedIn Outreach is still listed, after the new ones.
+    expect(csc.apps.map((a) => a.title)).toEqual(["Scout", "Reddit Research Agent", "LinkedIn Outreach"]);
     const all = await client.callTool({ name: "papr_list_apps", arguments: { scope: "all" } });
     const titles = (all.structuredContent as { apps: Array<{ title: string }> }).apps.map((a) => a.title);
     expect(titles.indexOf("LinkedIn Outreach")).toBeLessThan(titles.indexOf("SEO Audit"));

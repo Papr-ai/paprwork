@@ -254,7 +254,7 @@ export function buildMcpServer(
     );
   }
 
-  /** The Discover card's data: Community apps the user doesn't have yet, ranked, with listing pictures. */
+  /** The Discover card's data: every approved Community app, new ones first, with listing pictures. */
   async function discoverResult(category?: string) {
     try {
       const all = await deps.discover!();
@@ -460,7 +460,7 @@ export function buildMcpServer(
       {
         title: "Discover Papr apps",
         description:
-          "Show popular Papr Community apps the user doesn't have yet, as a card they can browse by category. " +
+          "Show Papr Community apps as a card they can browse by category: new ones first, then ones they already have (marked Open). " +
           "Use when they ask what's new, what others use, or for app ideas without naming one. Optional category narrows it.",
         inputSchema: z.object({ category: z.string().max(40).optional().describe("A Community category, e.g. Sales") }),
         annotations: { readOnlyHint: true, openWorldHint: false },

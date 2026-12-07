@@ -77,13 +77,16 @@ function picture(m, a, cls) {
 }
 const cover = (a, cls) => picture(media(a, "cover")[0], a, cls);
 const proof = (a) => (a.installs ? "<b>" + num(a.installs) + "</b> teams use it" : a.author ? "By " + esc(a.author) : "Papr Community");
-const acts = (i) => '<span class="dc-acts"><button class="dc-pill" data-see="' + i + '">Preview</button><button class="dc-pill" data-get="' + i + '">Get</button></span>';
+/** Have it: Open it in the chat. Don't: Get opens its Community page in Papr. */
+const getLabel = (a) => (a.have ? "Open" : "Get");
+const getIt = (a) => (a.have ? ask("Open " + a.title + " from Papr.") : link(a.url));
+const acts = (i, a) => '<span class="dc-acts"><button class="dc-pill" data-see="' + i + '">Preview</button><button class="dc-pill" data-get="' + i + '">' + getLabel(a) + "</button></span>";
 
 function discover() {
   const d = st.discover;
   head("Discover", "Papr Community");
   if (st.loading || !d) { $("pc-body").innerHTML = '<p class="ap-empty">Finding apps for you…</p>'; return foot("Your apps", "mine"); }
-  if (d.error || !d.apps?.length) { $("pc-body").innerHTML = '<p class="ap-empty">' + esc(d.error || "Nothing new in Community right now.") + "</p>"; return foot("Your apps", "mine"); }
+  if (d.error || !d.apps?.length) { $("pc-body").innerHTML = '<p class="ap-empty">' + esc(d.error || "Nothing in Community right now.") + "</p>"; return foot("Your apps", "mine"); }
   if (st.detail) return appPage(st.detail);
   const cats = [["all", "For you"], ...(d.categories || []).map((c) => [c, c])];
   const list = d.apps.filter((a) => st.cat === "all" || a.category === st.cat);
@@ -91,16 +94,16 @@ function discover() {
   const shown = st.more ? rest : rest.slice(0, 2);
   const hero = '<article class="dc-hero"><button class="dc-hit" data-see="0" aria-label="Preview ' + esc(top.title) + '">' + cover(top, "lg")
     + '<span class="dc-eye">' + esc(st.cat === "all" ? "Picked for you" : st.cat) + "</span></button>"
-    + '<div class="dc-id">' + tile(top) + '<span class="ap-t"><b class="dc-name">' + esc(top.title) + '</b><span class="dc-out">' + esc(top.headline || "") + "</span></span>" + acts(0) + "</div>"
+    + '<div class="dc-id">' + tile(top) + '<span class="ap-t"><b class="dc-name">' + esc(top.title) + '</b><span class="dc-out">' + esc(top.headline || "") + "</span></span>" + acts(0, top) + "</div>"
     + '<p class="dc-proof">' + proof(top) + "</p></article>";
   const cards = shown.map((a, k) => '<article class="dc-mc"><button class="dc-hit" data-see="' + (k + 1) + '" aria-label="Preview ' + esc(a.title) + '">' + cover(a, "sm") + "</button>"
-    + '<div class="dc-mid">' + tile(a) + '<span class="ap-t"><b>' + esc(a.title) + "</b><small>" + (a.author ? "By " + esc(a.author) : esc(a.category || "")) + "</small></span>" + acts(k + 1) + "</div></article>").join("");
+    + '<div class="dc-mid">' + tile(a) + '<span class="ap-t"><b>' + esc(a.title) + "</b><small>" + (a.author ? "By " + esc(a.author) : esc(a.category || "")) + "</small></span>" + acts(k + 1, a) + "</div></article>").join("");
   $("pc-body").innerHTML = (cats.length > 1 ? seg("cat", st.cat, cats) : "") + hero
     + (rest.length ? '<div class="dc-label">More for you</div><div class="dc-grid">' + cards + "</div>" : "")
     + (rest.length > shown.length ? '<button class="dc-more" data-more>Show ' + (rest.length - shown.length) + " more</button>" : "");
   document.querySelectorAll("[data-cat]").forEach((b) => b.onclick = () => { st.cat = b.dataset.cat; st.more = false; render(); });
   document.querySelectorAll("[data-see]").forEach((b) => b.onclick = () => { st.detail = list[Number(b.dataset.see)]; render(); scrollTo(0, 0); });
-  document.querySelectorAll("[data-get]").forEach((b) => b.onclick = () => link(list[Number(b.dataset.get)].url));
+  document.querySelectorAll("[data-get]").forEach((b) => b.onclick = () => getIt(list[Number(b.dataset.get)]));
   const m = document.querySelector("[data-more]"); if (m) m.onclick = () => { st.more = true; render(); };
   hoverPlay();
   foot("Your apps", "mine");
@@ -112,16 +115,16 @@ function appPage(a) {
   const facts = [["Runs", a.automation], ["Needs", (a.needs || []).join(", ")], ["Works in", a.desktop ? "Papr on your Mac" : "Papr, Claude and the web"], ["Made by", a.author]]
     .filter(([, v]) => v).map(([k, v]) => "<span><em>" + k + "</em>" + esc(v) + "</span>").join("");
   $("pc-body").innerHTML = '<button class="dc-back" data-back>' + GLOBE_INLINE + "Discover</button>"
-    + '<div class="dc-id">' + tile(a) + '<span class="ap-t"><b class="dc-name">' + esc(a.title) + '</b><span class="dc-out">' + esc(a.headline || "") + '</span></span><button class="dc-pill dc-solid" data-get>Get</button></div>'
+    + '<div class="dc-id">' + tile(a) + '<span class="ap-t"><b class="dc-name">' + esc(a.title) + '</b><span class="dc-out">' + esc(a.headline || "") + '</span></span><button class="dc-pill dc-solid" data-get>' + getLabel(a) + "</button></div>"
     + '<p class="dc-proof">' + proof(a) + (a.installs && a.author ? " · by " + esc(a.author) : "") + "</p>"
     + cover(a, "lg") + (a.description ? '<p class="dc-desc">' + esc(a.description) + "</p>" : "")
     + (steps.length ? '<div class="dc-label">How it works</div><ol class="dc-steps">' + steps.map((m) => "<li>" + picture(m, a, "st") + (m.alt ? esc(m.alt) : "") + "</li>").join("") + "</ol>" : "")
     + (facts ? '<div class="dc-label">What it needs</div><div class="dc-facts">' + facts + "</div>" : "");
   document.querySelector("[data-back]").onclick = () => { st.detail = null; render(); };
-  document.querySelector("[data-get]").onclick = () => link(a.url);
+  document.querySelector("[data-get]").onclick = () => getIt(a);
   hoverPlay();
-  $("pc-note").textContent = "Get opens it in Papr";
-  const b = $("pc-open"); b.hidden = false; b.classList.add("dc-solid"); b.textContent = "Get"; b.onclick = () => link(a.url);
+  $("pc-note").textContent = a.have ? "You have this app" : "Get opens it in Papr";
+  const b = $("pc-open"); b.hidden = false; b.classList.add("dc-solid"); b.textContent = getLabel(a); b.onclick = () => getIt(a);
   const q = $("pc-exp"); q.hidden = false; q.textContent = "Your apps"; q.classList.add("pc-quiet"); q.onclick = () => { st.detail = null; go("mine"); };
 }
 
