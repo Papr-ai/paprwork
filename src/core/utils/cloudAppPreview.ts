@@ -283,9 +283,9 @@ export function buildPreviewLandingHtml(
     .gate-input:focus { outline: 2px solid var(--acc); outline-offset: 1px; border-color: transparent; }
     .gate-link { color: var(--acc); font-weight: 600; white-space: nowrap; }
     .gate-via { margin: 14px 0 0; font-size: 12.5px; color: var(--tx3); line-height: 1.45; }
-    .foot { padding: 0 16px 24px; text-align: center; font-size: 12.5px; color: var(--tx3); }
-    .foot-papr { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; vertical-align: middle; font-weight: 600; color: var(--tx2); }
-    .foot-papr svg { width: 14px; height: 14px; }
+    .foot { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 16px 24px; font-size: 12.5px; color: var(--tx3); }
+    .foot-papr { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--tx2); }
+    .foot-papr svg { width: 12px; height: 14px; display: block; flex: none; }
     .foot a:hover { color: var(--tx); }
     @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.99); } }
     @media (max-width: 480px) { .gate { padding: 32px 20px 24px; border-radius: 22px; } h1 { font-size: 26px; } }
