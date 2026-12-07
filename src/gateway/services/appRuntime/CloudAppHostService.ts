@@ -3031,11 +3031,16 @@ export class CloudAppHostService {
       hasShareToken: Boolean(runtimeAuth.shareToken),
       visibility: published?.visibility,
     });
+    // Workspace brand: the gate's accent (Continue button, links) follows --brand-primary.
+    const brandTag = await getPublishedBrandStyleTag(runtimeAuth.namespaceId).catch(() => "");
     res
       .status(200)
       .setHeader("Content-Type", "text/html; charset=utf-8")
       .send(
-        buildShareGateLandingHtml(meta, loginUrl, presentation, iconSvg, signupUrl),
+        injectBrandStyleTag(
+          buildShareGateLandingHtml(meta, loginUrl, presentation, iconSvg, signupUrl),
+          brandTag,
+        ),
       );
   }
 

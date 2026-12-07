@@ -157,7 +157,7 @@ export function injectPreviewHeadTags(html: string, headTags: string): string {
 export const CLOUD_APP_SIGN_IN_HEADLINE = "Sign in is required to access this app.";
 export const CLOUD_APP_LOGIN_BUTTON_LABEL = "Sign in";
 export const CLOUD_APP_SIGNUP_BUTTON_LABEL = "Create Papr account";
-export const CLOUD_APP_SIGNUP_LINK_LABEL = "New to Papr? Create account";
+export const CLOUD_APP_SIGNUP_LINK_LABEL = "Create account";
 export const CLOUD_APP_IDENTIFIER_PLACEHOLDER = "Phone number or email";
 export const CLOUD_APP_CONTINUE_LABEL = "Continue";
 export const CLOUD_APP_OTHER_SIGN_IN_LABEL = "Sign in with Google, Microsoft, or Apple";
@@ -249,14 +249,14 @@ export function buildPreviewLandingHtml(
   ${headTags}
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <style>
-    :root { color-scheme: light dark; --bg:#f5f5f7; --card:#fff; --tx:#1d1d1f; --tx2:#6e6e73; --tx3:#8e8e93; --line:rgba(10,16,32,.08); --acc:#0060e0; --chip:rgba(0,0,0,.06); --drop:url(/discover/_/drop-light.png); --ink:rgba(55,65,88,.78); }
-    @media (prefers-color-scheme: dark) { :root { --bg:#0b0c10; --card:#16171c; --tx:#f5f5f7; --tx2:#a1a1a6; --tx3:#8e8e93; --line:rgba(255,255,255,.09); --acc:#3b8bff; --chip:rgba(255,255,255,.09); --drop:url(/discover/_/drop-dark.png); --ink:rgba(210,218,232,.9); } }
+    :root { color-scheme: light dark; --bg:#f5f5f7; --card:#fff; --tx:#1d1d1f; --tx2:#6e6e73; --tx3:#8e8e93; --line:rgba(10,16,32,.08); --acc:var(--brand-primary, #0060e0); --chip:rgba(0,0,0,.06); --drop:url(/discover/_/drop-light.png); --ink:rgba(55,65,88,.78); }
+    @media (prefers-color-scheme: dark) { :root { --bg:#0b0c10; --card:#16171c; --tx:#f5f5f7; --tx2:#a1a1a6; --tx3:#8e8e93; --line:rgba(255,255,255,.09); --acc:var(--brand-primary, #3b8bff); --chip:rgba(255,255,255,.09); --drop:url(/discover/_/drop-dark.png); --ink:rgba(210,218,232,.9); } }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--tx); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
     a { color: inherit; text-decoration: none; }
     .top { display: flex; align-items: center; padding: 12px clamp(16px,4vw,40px); }
     .logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; letter-spacing: -.02em; }
-    main { flex: 1; display: grid; place-items: center; padding: 16px 16px 48px; }
+    main { flex: 1; display: grid; place-items: center; padding: 48px 16px; }
     .gate { width: min(440px, 100%); display: grid; justify-items: center; text-align: center; padding: 40px 32px 32px; border-radius: 26px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 18px 50px rgba(10,16,32,.08); animation: pop .3s cubic-bezier(.2,.8,.2,1) both; }
     .app-brand { display: grid; justify-items: center; gap: 16px; }
     .app-icon { width: 88px; height: 88px; display: grid; place-items: center; border-radius: 50%; overflow: hidden; }
@@ -268,10 +268,10 @@ export function buildPreviewLandingHtml(
     .gate-status { margin: 24px 0 0; padding-top: 22px; width: 100%; border-top: 1px solid var(--line); font-size: 15px; font-weight: 650; color: var(--tx); line-height: 1.4; }
     .gate-detail { margin: 6px 0 0; color: var(--tx2); line-height: 1.5; font-size: 14px; }
     .gate-actions { margin-top: 20px; width: 100%; display: grid; gap: 10px; }
-    .btn { height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 24px; border-radius: 14px; font-size: 15px; font-weight: 650; transition: filter .15s, transform .15s, background .15s; }
+    .btn { height: 44px; border: 0; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; justify-content: center; padding: 0 24px; border-radius: 12px; font-size: 15px; font-weight: 600; transition: filter .15s, transform .15s, background .15s; }
     .btn:active { transform: scale(.98); }
-    .btn--primary { color: #fff; background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 85%, #fff), var(--acc)); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 1px 2px rgba(1,97,224,.3), 0 6px 16px rgba(1,97,224,.22); }
-    .btn--primary:hover { filter: brightness(1.08); }
+    .btn--primary { color: #fff; background: var(--acc); }
+    .btn--primary:hover { filter: brightness(1.1); }
     .btn--secondary { gap: 12px; color: var(--tx); background: var(--chip); }
     .sso-logos { display: inline-flex; align-items: center; gap: 10px; flex: none; }
     .sso-logos svg { display: block; }
@@ -279,11 +279,13 @@ export function buildPreviewLandingHtml(
     .btn--secondary:hover { background: color-mix(in srgb, var(--tx) 10%, transparent); }
     .btn:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
     .gate-form { display: grid; gap: 10px; }
-    .gate-input { height: 46px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--tx); font: inherit; font-size: 16px; text-align: center; }
+    .gate-input { height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--tx); font: inherit; font-size: 16px; text-align: center; }
     .gate-input:focus { outline: 2px solid var(--acc); outline-offset: 1px; border-color: transparent; }
     .gate-link { color: var(--acc); font-weight: 600; white-space: nowrap; }
     .gate-via { margin: 14px 0 0; font-size: 12.5px; color: var(--tx3); line-height: 1.45; }
     .foot { padding: 0 16px 24px; text-align: center; font-size: 12.5px; color: var(--tx3); }
+    .foot-papr { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; vertical-align: middle; font-weight: 600; color: var(--tx2); }
+    .foot-papr svg { width: 14px; height: 14px; }
     .foot a:hover { color: var(--tx); }
     @keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.99); } }
     @media (max-width: 480px) { .gate { padding: 32px 20px 24px; border-radius: 22px; } h1 { font-size: 26px; } }
@@ -291,7 +293,6 @@ export function buildPreviewLandingHtml(
   </style>
 </head>
 <body>
-  <header class="top"><a class="logo" href="/" title="Papr Work apps">${PAPR_LOGO_MARK}<span>Papr</span></a></header>
   <main>
     <section class="gate">
       <div class="app-brand">
@@ -306,7 +307,7 @@ export function buildPreviewLandingHtml(
       ${loginBlock}
     </section>
   </main>
-  <footer class="foot">Built on <a href="https://papr.ai">Papr</a></footer>
+  <footer class="foot">Built on <a class="foot-papr" href="https://papr.ai" target="_blank" rel="noopener noreferrer">${PAPR_LOGO_MARK}<span>Papr</span></a></footer>
 </body>
 </html>`;
 }
