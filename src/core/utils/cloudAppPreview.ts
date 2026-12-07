@@ -270,7 +270,7 @@ export function buildPreviewLandingHtml(
     .gate-actions { margin-top: 20px; width: 100%; display: grid; gap: 10px; }
     .btn { height: 44px; border: 0; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; justify-content: center; padding: 0 24px; border-radius: 12px; font-size: 15px; font-weight: 600; transition: filter .15s, transform .15s, background .15s; }
     .btn:active { transform: scale(.98); }
-    .btn--primary { color: #fff; background: var(--acc); }
+    .btn--primary { color: var(--brand-on-primary, #fff); background: var(--acc); }
     .btn--primary:hover { filter: brightness(1.1); }
     .btn--secondary { gap: 12px; color: var(--tx); background: var(--chip); }
     .sso-logos { display: inline-flex; align-items: center; gap: 10px; flex: none; }

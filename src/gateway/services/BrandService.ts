@@ -234,11 +234,36 @@ export const BRAND_STYLE_VARS: Record<string, Record<string, string>> = {
   },
 };
 
+/**
+ * Text color that stays readable on a brand color: dark on light fills (yellow,
+ * mint), white otherwise. Picks whichever has the higher WCAG contrast ratio.
+ * Only hex colors (#rgb / #rrggbb); anything else returns null and callers keep
+ * their default.
+ */
+export function readableTextOn(color: string): string | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+  if (!m) return null;
+  const hex = m[1].length === 3 ? m[1].replace(/./g, (c) => c + c) : m[1];
+  const lin = (i: number) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const L = 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
+  const DARK_L = 0.0137; // #1d1d1f
+  const vsWhite = 1.05 / (L + 0.05);
+  const vsDark = (L + 0.05) / (DARK_L + 0.05);
+  return vsDark > vsWhite ? "#1d1d1f" : "#ffffff";
+}
+
 function buildRawBrandCssVariables(brand: BrandTokens): Record<string, string> {
   const vars: Record<string, string> = {};
   const colors = brand.colors;
 
-  if (colors?.primary) vars["--brand-primary"] = colors.primary;
+  if (colors?.primary) {
+    vars["--brand-primary"] = colors.primary;
+    const onPrimary = readableTextOn(colors.primary);
+    if (onPrimary) vars["--brand-on-primary"] = onPrimary;
+  }
   if (colors?.accent) vars["--brand-accent"] = colors.accent;
   if (colors?.highlight) vars["--brand-highlight"] = colors.highlight;
   if (colors?.background) vars["--brand-background"] = colors.background;
