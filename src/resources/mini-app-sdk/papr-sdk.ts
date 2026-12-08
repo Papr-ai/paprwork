@@ -15,7 +15,6 @@ import { askConfirm, askText, showAlert } from "./papr-dialog.ts";
 import { papr as paprFilesModule } from "./papr-files.ts";
 import { papr as paprConnectModule } from "./papr-connect.ts";
 import { search as paprSearch } from "./papr-search.ts";
-import { entities as paprEntities } from "./papr-entities.ts";
 import { autosave, type AutosaveOptions, type Autosaver, type AutosaveStatus } from "./papr-autosave.ts";
 import { onHandoff, type PaprHandoff } from "./papr-handoff.ts";
 import { notify, onNotificationAction, people, type PaprNotificationAction, type PaprNotifyOptions, type PaprNotifyResult, type PaprPerson } from "./papr-notify.ts";
@@ -66,8 +65,6 @@ export const papr = {
   files: paprFilesModule.files,
   connect: paprConnectModule.connect,
   search: paprSearch,
-  /** One identity for people, funds and meetings across apps (bind tables in entities.json). */
-  entities: paprEntities,
   /** Local-first autosave for typed content: saves on idle/blur, one in flight, latest wins. */
   autosave,
   /** Claude's "Open in Papr" landed here while the app was open (or just opened it). */
