@@ -68,7 +68,7 @@ export const papr = {
   search: paprSearch,
   /** One identity for people, funds and meetings across apps (bind tables in entities.json). */
   entities: paprEntities,
-  /** Local-first autosave for typed content: saves on idle/blur, one in flight, latest wins. */
+  /** Local-first autosave for typed content: saves on idle/blur, one in flight, version check. */
   autosave,
   /** Claude's "Open in Papr" landed here while the app was open (or just opened it). */
   onHandoff,
