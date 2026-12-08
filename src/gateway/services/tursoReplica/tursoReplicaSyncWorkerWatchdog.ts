@@ -50,7 +50,8 @@ export function startSyncWorkerWatchdog(
       workerData: { pid: process.pid, parentPid: process.ppid, pollMs },
     });
     worker.unref(); // never the reason the process stays alive
-    worker.on("error", (error) => log(`watchdog thread failed: ${error.message}`));
+    worker.on("error", (error: unknown) =>
+      log(`watchdog thread failed: ${error instanceof Error ? error.message : String(error)}`));
     return { armShutdownDeadline: (ms) => worker.postMessage({ deadlineMs: ms }) };
   } catch (error) {
     log(`watchdog thread unavailable: ${error instanceof Error ? error.message : String(error)}`);
