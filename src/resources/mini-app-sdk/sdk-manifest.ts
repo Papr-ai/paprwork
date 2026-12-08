@@ -56,7 +56,7 @@ const AGENT_HINTS: Record<string, Pick<MiniAppSdkModule, "summary" | "exports">>
   {
     "papr-sdk.ts": {
       summary: "Unified SDK entry — prefer this single import",
-      exports: "papr.dialog.*, papr.jobs.*, papr.files.*, papr.connect.*, papr.search.*, papr.entities.*, papr.notify, papr.notify.resolve, papr.onNotificationAction, papr.people, papr.onHandoff, papr.preview.*",
+      exports: "papr.dialog.*, papr.jobs.*, papr.autosave, papr.files.*, papr.connect.*, papr.search.*, papr.entities.*, papr.notify, papr.notify.resolve, papr.onNotificationAction, papr.people, papr.onHandoff, papr.preview.*",
     },
     "papr-dialog.ts": {
       summary: "Modal text input / confirm / alert (legacy direct import)",
@@ -69,6 +69,10 @@ const AGENT_HINTS: Record<string, Pick<MiniAppSdkModule, "summary" | "exports">>
     "papr-preview-lifecycle.ts": {
       summary: "Pause pollers when preview tab is backgrounded",
       exports: "onPreviewLifecycle, registerPausablePreviewResource",
+    },
+    "papr-autosave.ts": {
+      summary: "Autosave typed content: local copy on every edit, server save on idle (>=2s)/blur/pagehide, one in flight, latest wins. Never call a backend action per keystroke.",
+      exports: "papr.autosave(key, { save, idleMs?, maxWaitMs?, onStatus? }) -> { change, flush, restore, status } (prefer papr-sdk import)",
     },
     "papr-files.ts": {
       summary: "Large file upload / list / signed URL / remove",

@@ -154,6 +154,7 @@ Run **`validate_app({ appId })` after implementing or editing app code** (esbuil
 **Contract expectations the linter enforces:**
 
 - **Initial load:** 2+ reads on mount → **`POST /api/db/batch`** (one round-trip), not many sequential `/api/db/query` calls (`mount-multi-db-query`).
+- **Typed content:** never call a backend action per keystroke or on a <2s timer (`backend-call-on-input`). Use `papr.autosave(key, { save, idleMs: 3000 })`; keep quick saves in their own action with `timeoutMs` ≤ 10000. Cloud limits (rolling out): 60 backend calls/min and 8 in flight per user per app (429 + Retry-After).
 - **Live refresh:** `onDbChanged` → `loadData()` should use **`debounceMs`** on `subscribeJobEvents` or debounce/AbortController inside `loadData` (`on-db-changed-no-debounce`).
 - **Tabs:** load once, cache in memory, refresh on `onDbChanged` only — not on every tab switch (`cloud-tab-refetch-storm`).
 - **Preview (desktop):** after lint passes, hidden webview counts DB HTTP calls; warns if startup fires many queries with no batch (`preview-load-efficiency`).
