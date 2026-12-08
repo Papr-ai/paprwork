@@ -96,7 +96,12 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
         "Ask Pen, Papr's builder, to make or change a Papr app or job, e.g. \"build a CRM for my leads\" or \"add a due-date column to Tasks\". " +
         "Pen works in Papr Cloud and publishes the app; it can take several minutes. Returns a build id right away: " +
         "check it with papr_build_status. Uses the user's Papr credits: confirm with the user first. " +
-        "Pass chatId from an earlier build to continue that conversation.",
+        "Pass chatId from an earlier build to continue that conversation. " +
+        "Pen builds without asking questions and picks sensible defaults (look, layout), so gather what only the user knows " +
+        "BEFORE calling: what it's for, what to track or show, who uses it, which data or account to use. Ask them in one short " +
+        "message if the request is missing these, then put their answers in request. Don't ask about colors or styling. " +
+        "If the result is needs_input, Pen hit something it can't decide (it asks at most twice): show the user its question " +
+        "and options, then call papr_build again with their answer and the same chatId.",
       inputSchema: z.object({
         request: z.string().min(1).max(8000).describe("What to build or change, in the user's words, with any details they gave"),
         chatId: z.string().regex(/^claude-[A-Za-z0-9_-]{1,72}$/).optional().describe("Continue an earlier build"),
