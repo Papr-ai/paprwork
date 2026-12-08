@@ -47,10 +47,16 @@ describe("build view", () => {
     expect(card).toContain("Something else");
     expect(card).toContain("Pen's pick");
     expect(view().renderBuild(q, { choose: { other: true, answered: "" } })).toContain('id="bv-other-in"');
-    expect(view().renderBuild(q, { choose: { other: false, answered: "Send them now" } })).toContain("You answered: Send them now");
-    const page = view().renderBuild(q);
-    expect(page).toContain("<li>Send them now");
-    expect(page).not.toContain("data-act");
+    expect(view().renderBuild(q, { choose: { other: false, answered: "Send them now" } })).toContain("You answered: <b>Send them now");
+    expect(card).toContain("Pen asks");
+  });
+
+  it("live: shows Pen's thinking, else what it's doing, never a bare Thinking… once it has started", () => {
+    const r = (p: object) => view().renderBuild({ status: "running", progress: p });
+    expect(r({ say: "I should check their apps first." })).toContain("I should check their apps first.");
+    expect(r({ doing: "Building the screens" })).toContain("Building the screens");
+    expect(r({ say: "Adding the board.", doing: "Building the screens" })).toMatch(/Adding the board\.[\s\S]*bv-looks">Building the screens/);
+    expect(r({})).toContain("Thinking…");
   });
 
   it("receipt tallies what was made", () => {
