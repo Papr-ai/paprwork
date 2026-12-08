@@ -62,7 +62,7 @@ describe("papr.autosave", () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const s = autosave("plan:1", { save, storage });
     s.change({ t: "hi" });
-    expect(autosave("plan:1", { save, storage }).restore()).toEqual({ t: "hi" });
+    expect(autosave("plan:1", { save, storage }).restore()).toEqual({ state: { t: "hi" }, stale: false });
     await s.flush();
     expect(storage.m.size).toBe(0);
   });
@@ -87,5 +87,88 @@ describe("papr.autosave", () => {
     expect(save).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(600);
     expect(save).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("papr.autosave version check", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("sends baseVersion and advances it from the save result", async () => {
+    let v = 3;
+    const save = vi.fn().mockImplementation(async () => ({ version: ++v }));
+    const s = autosave("k", { save, version: 3, storage: mem() });
+    s.change({ a: 1 });
+    await s.flush();
+    s.change({ a: 2 });
+    await s.flush();
+    expect(save.mock.calls.map((c) => c[1].baseVersion)).toEqual([3, 4]);
+    expect(s.version()).toBe(5);
+  });
+
+  it("stops on conflict, keeps the local copy, never retries on its own", async () => {
+    const storage = mem();
+    const onConflict = vi.fn();
+    const save = vi.fn().mockResolvedValue({ conflict: true, version: 9 });
+    const s = autosave("k", { save, version: 3, onConflict, storage });
+    s.change({ mine: true });
+    await s.flush();
+    expect(s.status()).toBe("conflict");
+    expect(onConflict).toHaveBeenCalledWith({ serverVersion: 9, local: { mine: true } });
+    s.change({ mine: "more" });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(s.restore()?.state).toEqual({ mine: "more" });
+  });
+
+  it("a thrown 409 is a conflict too", async () => {
+    const save = vi.fn().mockRejectedValue(Object.assign(new Error("409"), { status: 409 }));
+    const s = autosave("k", { save, version: 1, storage: mem() });
+    s.change({});
+    await s.flush();
+    expect(s.status()).toBe("conflict");
+  });
+
+  it("keepMine re-saves against the server version", async () => {
+    const save = vi
+      .fn()
+      .mockResolvedValueOnce({ conflict: true, version: 9 })
+      .mockResolvedValueOnce({ version: 10 });
+    const s = autosave("k", { save, version: 3, storage: mem() });
+    s.change({ x: 1 });
+    await s.flush();
+    await s.keepMine(9);
+    expect(save.mock.calls[1]).toEqual([{ x: 1 }, { baseVersion: 9 }]);
+    expect(s.status()).toBe("saved");
+    expect(s.version()).toBe(10);
+  });
+
+  it("takeTheirs drops the local copy", async () => {
+    const storage = mem();
+    const save = vi.fn().mockResolvedValue({ conflict: true, version: 9 });
+    const s = autosave("k", { save, version: 3, storage });
+    s.change({ x: 1 });
+    await s.flush();
+    s.takeTheirs(9);
+    expect(storage.m.size).toBe(0);
+    expect(s.status()).toBe("idle");
+    expect(s.version()).toBe(9);
+  });
+
+  it("restore marks a draft stale when the server moved on", () => {
+    const storage = mem();
+    autosave("k", { save: vi.fn(), version: 3, storage }).change({ old: true });
+    expect(autosave("k", { save: vi.fn(), version: 3, storage }).restore()).toEqual({ state: { old: true }, stale: false });
+    expect(autosave("k", { save: vi.fn(), version: 7, storage }).restore()).toEqual({ state: { old: true }, stale: true });
+  });
+
+  it("without version, a 409 is retried like any error (no conflict mode)", async () => {
+    const save = vi.fn().mockRejectedValueOnce(Object.assign(new Error("409"), { status: 409 })).mockResolvedValue(undefined);
+    const s = autosave("k", { save, storage: mem() });
+    s.change({});
+    await s.flush();
+    expect(s.status()).toBe("error");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(s.status()).toBe("saved");
   });
 });
