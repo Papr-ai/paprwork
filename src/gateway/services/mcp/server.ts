@@ -55,6 +55,7 @@ import { memoryAccountApi, registerAccountTools, type AccountApi } from "./accou
 import { memoryWorkspaceApi, registerWorkspaceTools, type WorkspaceApi } from "./workspaceTools.js";
 import { loopbackTunnel, registerDataTools, type Tunnel } from "./dataTools.js";
 import { memoryBuildApi, registerBuildTools, type BuildApi } from "./buildTools.js";
+import { renderBuildCardHtml } from "./buildCard.js";
 import { memoryCommons, registerCompanyTools } from "./companyTools.js";
 import type { CommonsCall } from "../../../core/scout/companies.js";
 
@@ -76,6 +77,9 @@ export function appConnectorUrl(cfg: McpEndpointConfig, namespaceId: string, slu
  */
 /** The "Your apps" card (papr_list_apps, papr_discover_apps). Content-hashed like the open-app card. */
 export const APPS_CARD_URI = `ui://papr/card/apps.${createHash("sha256").update(renderAppsCardHtml()).digest("hex").slice(0, 10)}.html`;
+
+/** The papr_build card: live build that becomes the app card when published. */
+export const BUILD_CARD_URI = `ui://papr/card/build.${createHash("sha256").update(renderBuildCardHtml()).digest("hex").slice(0, 10)}.html`;
 
 export const SPIKE_CARD_URI = `ui://papr/card/open-app.${createHash("sha256").update(renderSpikeCardHtml()).digest("hex").slice(0, 10)}.html`;
 
@@ -504,7 +508,12 @@ export function buildMcpServer(
 
   if (deps.account) registerAccountTools(server, caller, deps.account);
   if (deps.workspace) registerWorkspaceTools(server, deps.workspace);
-  if (deps.build) registerBuildTools(server, deps.build);
+  if (deps.build) {
+    registerAppResource(server, "Papr build", BUILD_CARD_URI, { description: "Pen building a Papr app, live" }, async () => ({
+      contents: [{ uri: BUILD_CARD_URI, mimeType: RESOURCE_MIME_TYPE, text: renderBuildCardHtml(), _meta: { ui: { csp: CARD_CSP } } }],
+    }));
+    registerBuildTools(server, deps.build, { cardUri: BUILD_CARD_URI });
+  }
   if (deps.companies) registerCompanyTools(server, deps.companies);
   if (deps.tunnel !== null) {
     registerDataTools(server, {
