@@ -486,7 +486,7 @@ export class CloudAppTrackSyncService {
       const incoming: NonNullable<TrackSyncResult["incoming"]> = [];
       const dryRun = options.dryRun === true;
       const write = async (rel: string, content: string): Promise<boolean> =>
-        dryRun ? true : Boolean(await appService.writeAppFile(appId, rel, content));
+        dryRun ? true : Boolean(await appService.writeAppFile(appId, rel, content, { pulledFromUpstream: true }));
 
       const appService = getAppService();
       // Every write below goes through AppService, which answers false for an
