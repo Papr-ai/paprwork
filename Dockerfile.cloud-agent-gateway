@@ -4,7 +4,7 @@
 #
 # Runtime includes Playwright Chromium for browser_* agent tools in cloud jobs.
 
-FROM node:24-bookworm-slim AS build
+FROM node:24-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN node -e "\
@@ -30,7 +30,7 @@ RUN npx shx rm -rf dist/resources && npx shx mkdir -p dist && npx shx cp -r src/
   npx shx cp src/gateway/services/appRuntime/backendDbHelper.py dist/gateway/services/appRuntime/backendDbHelper.py
 
 # Debian slim — Playwright Chromium needs glibc + install-deps (Alpine unsupported)
-FROM node:24-bookworm-slim
+FROM node:24-trixie-slim
 WORKDIR /app
 ENV NODE_ENV=production
 ENV GATEWAY_MODE=cloud_agent

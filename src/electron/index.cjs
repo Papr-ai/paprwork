@@ -17,6 +17,20 @@ if ((process.env.PAPR_PROFILE || "").trim().toLowerCase() === "dev") {
 require("dotenv").config({ path: require("path").join(__dirname, "../../.env.local") });
 require("dotenv").config({ path: require("path").join(__dirname, "../../.env") });
 
+// Prefer post-quantum TLS (hybrid ML-KEM) for main-process Node connections. Electron's
+// BoringSSL default omits it; probe first so an unsupported runtime keeps working.
+// Mirrors src/gateway/utils/postQuantumTls.ts (gateway child process).
+if (process.env.PAPR_DISABLE_PQ_TLS !== "1") {
+  const tls = require("tls");
+  const groups = "X25519MLKEM768:X25519:P-256:P-384";
+  try {
+    tls.createSecureContext({ ecdhCurve: groups });
+    tls.DEFAULT_ECDH_CURVE = groups;
+  } catch (e) {
+    console.warn("[tls] Post-quantum key exchange not enabled:", e && e.message);
+  }
+}
+
 const { app, BrowserWindow, Menu, shell, dialog, ipcMain, powerMonitor, nativeTheme, session } = require("electron");
 const { spawn, execSync } = require("child_process");
 const path = require("path");
