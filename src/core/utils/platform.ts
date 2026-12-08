@@ -4,6 +4,7 @@
  */
 
 import { getWindowsBash, withGitPath } from "./windowsBash.js";
+import { withHomebrewPath } from "./macToolPath.js";
 
 export type Platform = "win32" | "darwin" | "linux";
 
@@ -88,7 +89,8 @@ export function getAgentShellCommand(command: string): {
   }
   const [shell, args] = getShellCommand(command);
   const name = (shell.split(/[\\/]/).pop() ?? "").toLowerCase().replace(/\.exe$/, "") || "unknown";
-  return { shell, args, env: (base) => base, name };
+  // macOS: Homebrew curl/python (OpenSSL, post-quantum TLS) ahead of Apple's LibreSSL copies.
+  return { shell, args, env: (base) => withHomebrewPath(base), name };
 }
 
 /**

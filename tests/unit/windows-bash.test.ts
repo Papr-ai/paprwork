@@ -51,11 +51,18 @@ describe("withGitPath", () => {
 describe("getAgentShellCommand", () => {
   afterEach(() => resetWindowsBashCache());
 
-  it.skipIf(process.platform === "win32")("is unchanged off Windows", () => {
+  it.skipIf(process.platform === "win32")("is unchanged off Windows (macOS only adds Homebrew to PATH)", () => {
     const sh = getAgentShellCommand("echo hi");
     expect(sh.args).toEqual(["-c", "echo hi"]);
-    const env = { PATH: "/usr/bin" };
-    expect(sh.env(env)).toBe(env);
+    const env = { PATH: "/usr/bin", HOME: "/h" };
+    const out = sh.env(env);
+    if (process.platform === "darwin") {
+      // Homebrew dirs (when installed) go before /usr/bin; nothing else changes.
+      expect(out.HOME).toBe("/h");
+      expect(out.PATH?.split(":").at(-1)).toBe("/usr/bin");
+    } else {
+      expect(out).toBe(env);
+    }
   });
 
   // Runs on the Windows CI runner (Git for Windows is preinstalled there).
