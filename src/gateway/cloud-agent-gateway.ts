@@ -1,3 +1,5 @@
+// Must stay first: prefer post-quantum TLS before any connection opens.
+import "./utils/postQuantumTls.js";
 /**
  * Cloud Agent Gateway — shared Node service running full AgentService stack.
  *
