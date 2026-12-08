@@ -721,7 +721,7 @@ export async function pullAppCodeFromRepo(
       const linkedJobPath = linkedJobPaths.get(item.filePath);
       const written = linkedJobPath
         ? await writeLinkedJobFile(appDir, item.filePath, linkedJobPath, contentToWrite)
-        : await appService.writeAppFile(trimmed, item.filePath, contentToWrite);
+        : await appService.writeAppFile(trimmed, item.filePath, contentToWrite, { pulledFromUpstream: true });
       if (written && linkedJobPath) jobFilesWritten = true;
       if (written) {
         (item.action === "merge" ? mergedFiles : updatedFiles).push(item.filePath);
