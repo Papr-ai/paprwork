@@ -1530,6 +1530,20 @@
   color: var(--text-secondary);
 }
 
+.propose-progress__bar {
+  height: 4px;
+  margin: -6px 0 12px;
+  border-radius: 2px;
+  background: var(--border-subtle, rgba(127, 127, 127, 0.2));
+  overflow: hidden;
+}
+
+.propose-progress__fill {
+  height: 100%;
+  background: var(--accent, #2f7bf6);
+  transition: width 0.3s ease;
+}
+
 .share-sheet__section-desc strong {
   color: var(--text-primary);
   font-weight: 600;
