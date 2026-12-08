@@ -11,6 +11,7 @@ import type {
   IJobExecutor,
 } from "./IJobExecutor.js";
 import { getShellCommand, wrapCommandWithVenv } from "../../../../core/utils/platform.js";
+import { withHomebrewPath } from "../../../../core/utils/macToolPath.js";
 import {
   jobWriteDatabaseEnv,
   requireJobWriteTargets,
@@ -420,7 +421,9 @@ export class CommandJobExecutor implements IJobExecutor {
    * Ensures jobs use the Node version specified in .nvmrc to prevent native module mismatches.
    */
   private getNvmEnv(): NodeJS.ProcessEnv {
-    const env: NodeJS.ProcessEnv = { ...process.env };
+    // macOS: Homebrew python/curl (OpenSSL, post-quantum TLS) ahead of Apple's copies;
+    // nvm's node is prepended below, so it still wins.
+    const env: NodeJS.ProcessEnv = withHomebrewPath({ ...process.env });
     
     // Windows uses nvm-windows with different structure, Unix uses nvm
     const isWindows = process.platform === 'win32';
