@@ -20,3 +20,14 @@
 .ask-user-opt.is-picked { opacity: 1; border-color: var(--accent, #0161e0); background: var(--accent-soft, rgba(1, 97, 224, 0.08)); }
 .ask-user-opt em { font-style: normal; font-size: 11px; color: var(--accent, #0161e0); white-space: nowrap; }
 .ask-user-hint { margin: 8px 0 0; font-size: 11.5px; color: var(--text-tertiary, var(--text-secondary)); }
+.ask-user-else { color: var(--text-secondary); }
+.ask-user-other { display: flex; gap: 8px; }
+.ask-user-other input {
+  flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--accent, #0161e0); background: transparent; color: var(--text-primary);
+}
+.ask-user-other button {
+  padding: 8px 14px; border-radius: 999px; border: 0; font-size: 13px; font-weight: 600; cursor: pointer;
+  color: #fff; background: var(--accent, #0161e0);
+}
+.ask-user-other button:disabled { opacity: 0.5; cursor: default; }

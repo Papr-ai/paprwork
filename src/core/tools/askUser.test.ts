@@ -15,7 +15,7 @@ describe("ask_user", () => {
     expect(r.success).toBe(true);
     expect(r.data.options).toHaveLength(3);
     expect(r.data.text).toContain("1. Sales 2026 (my pick)");
-    expect(r.data.text).toContain("Reply 1, 2 or 3");
+    expect(r.data.text).toContain("tell me in your own words");
   });
 
   it(`allows at most ${MAX_ASKS_PER_CHAT} questions per chat, then says decide`, async () => {
@@ -31,7 +31,7 @@ describe("ask_user", () => {
     expect((await run({ ...Q, recommended: 3 })).data.recommended).toBeUndefined();
   });
 
-  it("two options read 'Reply 1 or 2'", () => {
-    expect(formatAsk({ question: "Send it now?", options: ["Yes", "No"] })).toContain("Reply 1 or 2");
+  it("never asks them to type a number only", () => {
+    expect(formatAsk({ question: "Send it now?", options: ["Yes", "No"] })).not.toMatch(/Reply 1/);
   });
 });

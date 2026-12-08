@@ -16,6 +16,8 @@ export interface BuildProgress {
   helper?: string | null;
   plan?: { text: string; status: string }[] | null;
   app?: { title?: string; appId?: string; slug?: string; url?: string; published?: boolean } | null;
+  /** Pen's ask_user question (memory services/agent_runs/progress.py). */
+  ask?: { question: string; options: string[]; recommended?: number | null } | null;
 }
 
 export interface BuildRun {
@@ -77,7 +79,14 @@ export function runText(r: BuildRun): string {
     return `Pen is still working (build ${r.runId})${said ? `: "${said}"` : "."}${made ? ` ${made} thing${made === 1 ? "" : "s"} made so far.` : ""} Check again with papr_build_status in a minute.`;
   }
   if (r.status === "done") return r.message?.trim() || "Pen finished.";
-  if (r.status === "needs_input") return `${r.message?.trim() || "Pen needs more information."}\n(Reply with papr_build, passing chatId ${r.chatId}.)`;
+  if (r.status === "needs_input") {
+    const a = r.progress?.ask;
+    const q = a?.question && a.options?.length
+      ? `Pen has a question: ${a.question}\n` + a.options.map((o, i) => `- ${o}${i === a.recommended ? " (Pen's pick)" : ""}`).join("\n") +
+        "\n- Or their own answer, in their own words"
+      : r.message?.trim() || "Pen needs more information.";
+    return `${q}\n(The card shows these as buttons. Show them to the user, then call papr_build with their answer and chatId ${r.chatId}.)`;
+  }
   return `The build didn't finish${r.error ? `: ${r.error}` : "."} You can try again with papr_build.`;
 }
 
@@ -101,7 +110,8 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
         "BEFORE calling: what it's for, what to track or show, who uses it, which data or account to use. Ask them in one short " +
         "message if the request is missing these, then put their answers in request. Don't ask about colors or styling. " +
         "If the result is needs_input, Pen hit something it can't decide (it asks at most twice): show the user its question " +
-        "and options, then call papr_build again with their answer and the same chatId.",
+        "and options (the card shows them as buttons) plus 'or tell me in your own words', then call papr_build again with " +
+        "their answer and the same chatId.",
       inputSchema: z.object({
         request: z.string().min(1).max(8000).describe("What to build or change, in the user's words, with any details they gave"),
         chatId: z.string().regex(/^claude-[A-Za-z0-9_-]{1,72}$/).optional().describe("Continue an earlier build"),
