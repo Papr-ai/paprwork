@@ -67,6 +67,19 @@ import {
   proposeFailureProps,
   type ProposeStep,
 } from "./cloudSync/proposeFailureTelemetry.js";
+import {
+  gitPushPercent,
+  parseGitProgressLine,
+  PROPOSE_TOTAL_STEPS,
+  reportProposeProgress,
+} from "./cloudSync/proposeProgress.js";
+
+/** Step reporter for one proposal: (1-based step, label, extras). */
+type ProposeStepReporter = (
+  step: number,
+  label: string,
+  extra?: { percent?: number; detail?: string },
+) => void;
 
 export interface ProposeContributeInput {
   sourceNamespaceId: string;
@@ -120,7 +133,13 @@ interface StagedRepoTree {
 async function runCommand(
   command: string,
   args: string[],
-  opts: { cwd?: string; env?: NodeJS.ProcessEnv; timeoutMs?: number },
+  opts: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    timeoutMs?: number;
+    /** Each stderr chunk split on \r / \n (git writes progress to stderr). */
+    onStderrLine?: (line: string) => void;
+  },
 ): Promise<string> {
   const timeoutMs = opts.timeoutMs ?? 180_000;
   return new Promise((resolve, reject) => {
@@ -136,7 +155,12 @@ async function runCommand(
       stdout += chunk.toString();
     });
     child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
+      const text = chunk.toString();
+      // Progress lines rewrite themselves with \r; keep the log short.
+      stderr = (stderr + text).slice(-20_000);
+      if (opts.onStderrLine) {
+        for (const line of text.split(/[\r\n]+/)) if (line) opts.onStderrLine(line);
+      }
     });
 
     const timer = setTimeout(() => {
@@ -674,7 +698,7 @@ async function foldDuplicateJobs(
 async function pushContributeBranch(
   prepare: PrepareResponse,
   forkAppId: string,
-  opts: { includeBuildOutputs?: boolean } = {},
+  opts: { includeBuildOutputs?: boolean; report?: ProposeStepReporter } = {},
 ): Promise<{
   headSha: string;
   stagedPaths: string[];
@@ -694,7 +718,9 @@ async function pushContributeBranch(
     timings[step] = now - tPrev;
     tPrev = now;
   };
+  const report: ProposeStepReporter = opts.report ?? (() => {});
   try {
+    report(1, "Preparing your copy…");
     const staged = await buildContributeStaging(
       forkAppId,
       prepare.targetAppId,
@@ -703,11 +729,13 @@ async function pushContributeBranch(
     );
     mark("stage");
 
+    report(2, "Downloading the publisher's app…", { detail: "Large apps can take a few minutes." });
     await runCommand("git", ["clone", "--filter=blob:none", "--no-checkout", cloneUrl, repoDir], {
       env,
       timeoutMs: 180_000,
     });
     mark("clone");
+    report(3, "Comparing your copy with theirs…");
 
     // Branch from the commit this copy is based on — not the publisher's
     // latest main. Files the publisher changed since then are untouched by
@@ -823,6 +851,12 @@ async function pushContributeBranch(
 
     await runCommand("git", ["checkout", "-b", prepare.branch, base.sha], { cwd: repoDir, env });
     mark("checkout");
+    {
+      const n = changes.writes.size;
+      const d = changes.deletes.length;
+      const parts = [n ? `${n} changed` : "", d ? `${d} deleted` : ""].filter(Boolean).join(", ");
+      report(4, "Packing your changes…", parts ? { detail: `${parts} file(s).` } : undefined);
+    }
 
     for (const [repoPath, content] of changes.writes) {
       const dest = path.join(repoDir, repoPath);
@@ -892,10 +926,21 @@ async function pushContributeBranch(
     }
     mark("conflict-check");
 
-    await runCommand("git", ["push", "-u", "origin", prepare.branch], {
+    report(5, "Uploading…", { percent: 0 });
+    let lastPercent = -1;
+    await runCommand("git", ["push", "--progress", "-u", "origin", prepare.branch], {
       cwd: repoDir,
       env,
       timeoutMs: 180_000,
+      onStderrLine: (line) => {
+        const p = parseGitProgressLine(line);
+        if (!p) return;
+        const percent = gitPushPercent(p.phase, p.percent);
+        // Throttle: one event per 5% is plenty for a progress line.
+        if (percent < lastPercent + 5 && percent !== 100) return;
+        lastPercent = percent;
+        report(5, "Uploading…", { percent });
+      },
     });
     mark("push");
     console.info(
@@ -968,6 +1013,16 @@ export class CloudAppContributeService {
     input: ProposeContributeInput,
     stage: { step: ProposeStep; requestId?: string },
   ): Promise<ProposeContributeResult> {
+    const report: ProposeStepReporter = (step, label, extra) => {
+      input.onProgress?.(label);
+      void reportProposeProgress({
+        installedAppId: input.installedAppId,
+        step,
+        total: PROPOSE_TOTAL_STEPS,
+        label,
+        ...extra,
+      });
+    };
     const lineageId = await readLineageId(input.installedAppId);
     stage.step = "prepare";
 
@@ -1022,6 +1077,7 @@ export class CloudAppContributeService {
     try {
       pushed = await pushContributeBranch(prepare, input.installedAppId, {
         includeBuildOutputs: input.publishNow === true,
+        report,
       });
     } catch (err) {
       // The server already holds this proposal as "preparing". Without this it
@@ -1056,6 +1112,7 @@ export class CloudAppContributeService {
     }
 
     stage.step = "submit";
+    report(6, input.publishNow ? "Publishing…" : "Opening the proposal…");
     const submitResp = await cloudApiFetch(
       `/v1/cloud/apps/changes/${encodeURIComponent(prepare.id)}/submit`,
       {

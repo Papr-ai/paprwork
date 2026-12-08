@@ -21,6 +21,11 @@ import {
   describeProposeError,
   type ProposeErrorDisplay,
 } from "../../utils/proposeErrorDisplay";
+import {
+  formatProposeProgress,
+  proposeProgressPercent,
+  useProposeProgress,
+} from "../../hooks/useProposeProgress";
 
 export interface ForkLineageInfo {
   mode: "fork" | "track";
@@ -74,6 +79,8 @@ export function CloudContributeBackPanel({
   const [drafting, setDrafting] = useState(false);
   // Maintainers and Admins may publish straight into the app (roles plan).
   const canPublish = role === "maintainer" || role === "admin";
+  // Large apps take minutes to propose; show each step so it never looks stuck.
+  const progress = useProposeProgress(lineage.installedAppId, submitting);
 
   useEffect(() => {
     void fetchSourceAppRole(lineage.installedAppId).then(setRole);
@@ -236,6 +243,22 @@ export function CloudContributeBackPanel({
         </div>
       ) : null}
       {note ? <p className="share-sheet__section-desc">{note}</p> : null}
+      {submitting ? (
+        <div className="propose-progress" role="status" aria-live="polite">
+          <p className="share-sheet__section-desc">
+            <strong>{progress ? formatProposeProgress(progress) : "Starting…"}</strong>
+            {progress?.detail ? ` ${progress.detail}` : ""}
+          </p>
+          {progress ? (
+            <div className="propose-progress__bar" aria-hidden="true">
+              <div
+                className="propose-progress__fill"
+                style={{ width: `${proposeProgressPercent(progress)}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {canPublish ? (
         <button

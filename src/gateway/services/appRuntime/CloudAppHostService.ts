@@ -130,6 +130,7 @@ import {
   invalidateDbCacheForApp,
   setCachedDbResult,
 } from "./dbRequestGuard.js";
+import { admitBackendAction, backendActionKey } from "./backendActionGuard.js";
 import { isMiniAppTypeScriptFile } from "../../utils/miniAppTranspile.js";
 import {
   buildCloudAuthLoginUrl,
@@ -2236,6 +2237,7 @@ export class CloudAppHostService {
   }
 
   private async handleBackendAction(req: Request, res: Response): Promise<void> {
+    let releaseSlot: () => void = () => {};
     try {
       const action = req.params.action;
       if (!action || typeof action !== "string" || !action.trim()) {
@@ -2287,6 +2289,36 @@ export class CloudAppHostService {
       const backend = new CloudAppBackendService();
 
       const caller = this.callerFor(req, runtimeAuth, access);
+      // Per caller+app rate limit and in-flight cap (backendActionGuard.ts).
+      const admit = admitBackendAction(
+        backendActionKey({
+          appId,
+          userId: caller.loggedIn ? caller.userId : undefined,
+          sessionToken: runtimeAuth?.sessionToken,
+          shareToken: runtimeAuth?.shareToken,
+          paprApiKey: runtimeAuth?.paprApiKey,
+          ip: req.ip,
+        }),
+      );
+      releaseSlot = admit.release;
+      if (admit.overLimit) {
+        console.warn(
+          `[CloudAppHost] backend action limit ${admit.allowed ? "would block" : "blocked"} ` +
+            `${appId}/${action.trim()} reason=${admit.reason}`,
+        );
+        if (!admit.allowed) {
+          res.setHeader("Retry-After", String(admit.retryAfterSec));
+          res.status(429).json({
+            error:
+              admit.reason === "in_flight"
+                ? "Too many backend actions running at once for this app — wait for earlier calls to finish (save on idle/blur, one save in flight)."
+                : "Too many backend actions — slow down (don't call backend actions on every keystroke or on a short timer).",
+            reason: admit.reason,
+            retryAfterSec: admit.retryAfterSec,
+          });
+          return;
+        }
+      }
       const loggedIn = caller.loggedIn;
       const callerEmail = loggedIn ? this.auth.getSessionEmail(req) : undefined;
       const callerIdentity = loggedIn
@@ -2343,6 +2375,8 @@ export class CloudAppHostService {
       }
       console.error(`[CloudAppHost] backend action ${ref} failed: ${message}`);
       res.status(500).json({ error: message });
+    } finally {
+      releaseSlot();
     }
   }
 
@@ -2586,16 +2620,10 @@ export class CloudAppHostService {
         // placement first and answer "needs Papr Work desktop" synchronously.
         const summary = await getRuntimeJobStatus(runtimeAuth, body.jobId).catch(() => null);
         if (summary?.executionCapability === "local-only") {
-          const name = summary.name || "This job";
-          const reason = summary.localOnlyReason?.trim();
-          res.status(409).json({
-            error: "desktop_required",
-            message: `${name} only runs in Papr Work desktop${reason ? ` — ${reason[0].toLowerCase()}${reason.slice(1)}` : ""}.`,
-            jobId: body.jobId,
-            jobName: name,
-            reason: reason ?? null,
-            downloadUrl: "https://papr.ai/download",
-          });
+          // Memory answers fast either way: it queues the run on the owner's Mac when
+          // Papr Work is open there, or refuses with "needs Papr Work desktop" (409, caught below).
+          const queued = await runRuntimeJob(runtimeAuth, { ...jobInput, tier: "sandbox" });
+          res.json({ jobId: queued.jobId, status: queued.status, lastOutput: queued.lastOutput, backend: queued.backend });
           return;
         }
         this.runRuntimeJobInBackground(runtimeAuth, jobInput);
@@ -3037,11 +3065,16 @@ export class CloudAppHostService {
       hasShareToken: Boolean(runtimeAuth.shareToken),
       visibility: published?.visibility,
     });
+    // Workspace brand: the gate's accent (Continue button, links) follows --brand-primary.
+    const brandTag = await getPublishedBrandStyleTag(runtimeAuth.namespaceId).catch(() => "");
     res
       .status(200)
       .setHeader("Content-Type", "text/html; charset=utf-8")
       .send(
-        buildShareGateLandingHtml(meta, loginUrl, presentation, iconSvg, signupUrl),
+        injectBrandStyleTag(
+          buildShareGateLandingHtml(meta, loginUrl, presentation, iconSvg, signupUrl),
+          brandTag,
+        ),
       );
   }
 

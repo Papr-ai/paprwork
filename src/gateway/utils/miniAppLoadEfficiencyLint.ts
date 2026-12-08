@@ -4,6 +4,7 @@
 
 import type { ValidationIssue } from "../services/AppService.js";
 import { BACKEND_FOLDER } from "./appBackendScaffold.js";
+import { checkBackendCallRatePatterns } from "./miniAppBackendCallRateLint.js";
 
 const DB_QUERY_FETCH =
   /fetch\s*\(\s*['"`]\/api\/db\/query['"`]/g;
@@ -112,6 +113,8 @@ export function checkMiniAppLoadEfficiencyPatterns(
     if (!isFrontendSource(filename)) {
       continue;
     }
+
+    issues.push(...checkBackendCallRatePatterns(filename, content));
 
     const { maxInOneFunction } = countDbQueriesInLoadFunctions(content);
 

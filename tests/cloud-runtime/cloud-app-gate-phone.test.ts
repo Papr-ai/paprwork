@@ -23,6 +23,7 @@ describe("sign-in gate one box", () => {
     expect(html).toContain(`placeholder="${CLOUD_APP_IDENTIFIER_PLACEHOLDER}"`);
     expect(html).toContain('name="returnTo" value="/ns/chores/"');
     expect(html).toContain(CLOUD_APP_OTHER_SIGN_IN_LABEL);
+    expect(html).toContain('class="sso-logos"');
   });
 
   it("no form when the gate has no sign-in", () => {

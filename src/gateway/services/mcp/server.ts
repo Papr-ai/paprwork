@@ -128,8 +128,17 @@ export const MCP_INSTRUCTIONS =
   "Use papr_find_tools to find which app can do a task, then call the tool it names (usually papr_open_app with that view). " +
   "Use papr_list_apps to see which apps the user has (scope \"community\" for public Papr Community apps), and papr_discover_apps when they want new apps to try. " +
   "When the user names one item loosely (a video, a lead), call papr_search first and pass its args to the card tool. " +
+  "Cards show the app to the user, not to you: you can't see what a card displays. To answer questions about an app's data, " +
+  "read it yourself with papr_db_schema then papr_db_query (or papr_db_read for private tables) and papr_run_read_action, and its jobs with papr_list_jobs. " +
+  "Never ask the user to read a card to you. " +
   "To make or change an app or job, use papr_build (Pen builds it in Papr Cloud) and check it with papr_build_status. " +
   "Confirm with the user before papr_build, papr_db_write, papr_run_job or anything that spends money.";
+
+/** papr_open_app's reply to Claude. The card is drawn for the user only, so say how to read the data. */
+export function openText(title: string, view: string | undefined, slug: string): string {
+  const shown = view ? `Showing ${title} · ${view} to the user.` : `Opened ${title} from Papr.`;
+  return `${shown} You can't see the card's contents. To answer about its data, read it with papr_db_schema / papr_db_query (slug "${slug}") or papr_run_read_action.`;
+}
 
 export const FIRST_RUN_NOTE =
   "Your Papr workspace is ready. Install Papr on your Mac to build apps; they show up here as cards once published.";
@@ -254,7 +263,7 @@ export function buildMcpServer(
     );
   }
 
-  /** The Discover card's data: Community apps the user doesn't have yet, ranked, with listing pictures. */
+  /** The Discover card's data: every approved Community app, new ones first, with listing pictures. */
   async function discoverResult(category?: string) {
     try {
       const all = await deps.discover!();
@@ -372,7 +381,7 @@ export function buildMcpServer(
           ? { view, result: toolResultFor({ name: "", title: "", description: "", app, view, spec: cards.views[view] } as AppToolSpec, {}, cfg.appsBaseUrl).structuredContent }
           : undefined;
       return {
-        content: [{ type: "text", text: card ? `Showing ${title} · ${cards!.views[view!].title ?? view}.` : `Opened ${title} from Papr.` }],
+        content: [{ type: "text", text: openText(title, card ? cards!.views[view!].title ?? view : undefined, ref.slug) }],
         structuredContent: {
           ...ref,
           title,
@@ -460,7 +469,7 @@ export function buildMcpServer(
       {
         title: "Discover Papr apps",
         description:
-          "Show popular Papr Community apps the user doesn't have yet, as a card they can browse by category. " +
+          "Show Papr Community apps as a card they can browse by category: new ones first, then ones they already have (marked Open). " +
           "Use when they ask what's new, what others use, or for app ideas without naming one. Optional category narrows it.",
         inputSchema: z.object({ category: z.string().max(40).optional().describe("A Community category, e.g. Sales") }),
         annotations: { readOnlyHint: true, openWorldHint: false },

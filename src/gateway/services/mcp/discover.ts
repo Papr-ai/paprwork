@@ -28,6 +28,8 @@ export interface CommunityApp {
   /** Services the visitor connects (from catalogRequirements, user-scoped). */
   needs?: string[];
   desktop?: boolean;
+  /** The user already has it (own copy or team app): the card says Open instead of Get. */
+  have?: boolean;
 }
 
 export interface DiscoverMedia {
@@ -180,15 +182,19 @@ export interface DiscoverResult {
   categories: string[];
 }
 
-/** Leave out what they already have, most-installed first, at most `limit`; categories by frequency. */
+/**
+ * Every approved Community app, like Papr Work's Discover: ones they don't have first (so the
+ * "Picked for you" hero is something new), then ones they have, marked so the card says Open.
+ * Most-installed first within each group, at most `limit`; categories by frequency.
+ */
 export function rankDiscover(
   community: CommunityApp[],
   have: Array<{ appId?: string; namespaceId: string; slug: string }>,
   opts: { limit?: number; category?: string } = {},
 ): DiscoverResult {
   const owned = new Set(have.flatMap((a) => [a.appId ? `id:${a.appId}` : "", `${a.namespaceId}/${a.slug}`]).filter(Boolean));
-  const fresh = community.filter((a) => !owned.has(`id:${a.appId}`) && !owned.has(`${a.namespaceId}/${a.slug}`));
-  const byInstalls = [...fresh].sort((x, y) => y.installs - x.installs || x.title.localeCompare(y.title));
+  const marked = community.map((a) => ({ ...a, have: owned.has(`id:${a.appId}`) || owned.has(`${a.namespaceId}/${a.slug}`) }));
+  const byInstalls = marked.sort((x, y) => Number(x.have) - Number(y.have) || y.installs - x.installs || x.title.localeCompare(y.title));
   const counts = new Map<string, number>();
   for (const a of byInstalls) if (a.category) counts.set(a.category, (counts.get(a.category) ?? 0) + 1);
   const categories = [...counts.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 5).map(([c]) => c);
@@ -199,7 +205,7 @@ export function rankDiscover(
 
 /** What Claude reads when the host can't show cards. */
 export function discoverText(r: DiscoverResult): string {
-  if (!r.apps.length) return "Nothing new in Papr Community right now. Use papr_build to make the app you need.";
-  const lines = r.apps.slice(0, 8).map((a) => `- ${a.title}${a.headline ? `: ${a.headline}` : ""}${a.installs ? ` (${a.installs} teams)` : ""} — ${a.url}`);
-  return `Popular in Papr Community that you don't have yet:\n${lines.join("\n")}`;
+  if (!r.apps.length) return "Nothing in Papr Community right now. Use papr_build to make the app you need.";
+  const lines = r.apps.slice(0, 12).map((a) => `- ${a.title}${a.headline ? `: ${a.headline}` : ""}${a.installs ? ` (${a.installs} teams)` : ""}${a.have ? " [you have it]" : ""} — ${a.url}`);
+  return `Papr Community apps (the card shows all of them; ones the user already has say Open):\n${lines.join("\n")}`;
 }
