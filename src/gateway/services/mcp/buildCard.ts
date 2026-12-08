@@ -37,6 +37,7 @@ function render() {
   const app = run.progress?.app || {};
   const done = run.status === "done";
   $("pc-title").textContent = buildTitle(run);
+  if (app.title) $("pc-tile").textContent = app.title.trim().charAt(0).toUpperCase();
   $("pc-sub").textContent = done ? (app.published ? "Published · built by Pen" : "Built by Pen")
     : run.status === "running" ? "Pen is building it in Papr" : run.status === "needs_input" ? "Reply in this chat" : "Papr build";
   const acts = [];
@@ -44,8 +45,9 @@ function render() {
     $("pc-body").innerHTML = flipped ? renderBuild(run, { receipt: true })
       : '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready.</p>" + (run.message ? '<p class="pc-mu">' + bvEsc(run.message.split("\n")[0].slice(0, 240)) + "</p>" : "");
     if ((run.progress?.items || []).length) acts.push('<button class="pc-link" data-act="flip">' + (flipped ? "Back to the app" : "How Pen built it") + "</button>");
-    if (app.title) acts.push('<button class="pc-open" data-act="here">Open here</button>');
-    if (app.url) acts.push('<button class="pc-open" data-act="open">Open</button>');
+    // Same buttons as the live papr_open_app card: Expand (the app, in this chat) + Open in {app}.
+    if (app.title) acts.push('<button class="pc-open pc-solid" data-act="here">Expand</button>');
+    if (app.url) acts.push('<button class="pc-open" data-act="open">Open in ' + bvEsc(app.title || "Papr") + "</button>");
   } else {
     $("pc-body").innerHTML = renderBuild(run, { limit: 5 });
     if (run.status === "running") $("pc-note").textContent = "Keep chatting. The app shows up here when it's published.";

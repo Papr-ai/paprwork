@@ -57,7 +57,9 @@ const bvEsc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;",
 const bvIcon = (k) => '<span class="bv-ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="' + (BV_ICON[k] || BV_ICON.screen) + '"/></svg></span>';
 const BV_WORD = { brief: ["brief", "briefs"], data: ["data change", "data changes"], screen: ["screen", "screens"], backend: ["server action", "server actions"], job: ["job", "jobs"], check: ["check", "checks"] };
 function bvElapsed(run) {
-  const t = Date.parse(run.startedAt || ""); if (!t) return "";
+  // Memory sends naive UTC ("2026-12-08T08:43:00.151"); without a zone the browser reads it as local time.
+  const raw = String(run.startedAt || "");
+  const t = Date.parse(raw && !/(Z|[+-]\d\d:?\d\d)$/.test(raw) ? raw + "Z" : raw); if (!t) return "";
   const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
