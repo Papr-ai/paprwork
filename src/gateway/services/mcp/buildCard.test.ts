@@ -40,6 +40,19 @@ describe("build view", () => {
     expect(view().buildTitle({ status: "needs_input" })).toBe("Pen has a question");
   });
 
+  it("question: tappable options + Something else on the card, a plain list on the page", () => {
+    const q = { status: "needs_input", progress: { ask: { question: "Should I send them?", options: ["Let me check first", "Send them now"], recommended: 0 } } };
+    const card = view().renderBuild(q, { choose: { other: false, answered: "" } });
+    expect(card).toContain('data-act="pick" data-i="1"');
+    expect(card).toContain("Something else");
+    expect(card).toContain("Pen's pick");
+    expect(view().renderBuild(q, { choose: { other: true, answered: "" } })).toContain('id="bv-other-in"');
+    expect(view().renderBuild(q, { choose: { other: false, answered: "Send them now" } })).toContain("You answered: Send them now");
+    const page = view().renderBuild(q);
+    expect(page).toContain("<li>Send them now");
+    expect(page).not.toContain("data-act");
+  });
+
   it("receipt tallies what was made", () => {
     expect(view().renderBuild({ ...run, status: "done" }, { receipt: true })).toContain("1 data change");
   });

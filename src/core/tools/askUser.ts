@@ -8,7 +8,7 @@
  * The turn ends right after this call (AgentService stopWhen). Where the question shows:
  *   desktop          choice card in the chat (ui/components/Chat/AskUserCard.tsx)
  *   Claude/ChatGPT   build card + papr_build_status (memory marks the run needs_input)
- *   Pen SMS          texted as "question / 1. … 2. … / Reply 1, 2 or 3"
+ *   Pen SMS          texted as "question / 1. … 2. … / reply with a number or your own words"
  */
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
@@ -32,9 +32,7 @@ export type AskUserInput = z.infer<typeof askUserSchema>;
 /** Plain-text form for SMS and chat transcripts. */
 export function formatAsk(a: AskUserInput): string {
   const opts = a.options.map((o, i) => `${i + 1}. ${o}${i === a.recommended ? " (my pick)" : ""}`);
-  const nums = a.options.map((_, i) => String(i + 1));
-  const reply = nums.length === 2 ? `${nums[0]} or ${nums[1]}` : `${nums.slice(0, -1).join(", ")} or ${nums.at(-1)}`;
-  return `${a.question}\n\n${opts.join("\n")}\n\nReply ${reply}, or tell me something else.`;
+  return `${a.question}\n\n${opts.join("\n")}\n\nJust reply with a number, or tell me in your own words.`;
 }
 
 export function resetAskUserCounts(): void {
@@ -45,7 +43,8 @@ export const askUserTool = createTool({
   id: ASK_USER_TOOL_ID,
   description:
     "Rarely: stop and ask ONE question with 2-4 options; your turn ends. Only when no sensible default " +
-    "exists (see Critical Rule 8). Max 2 per request.",
+    "exists (see Critical Rule 8). Max 2 per request. Write it for a non-technical person: everyday words, " +
+    "no tech terms. They can always type their own answer, so don't add an 'other' option.",
   inputSchema: askUserSchema,
   execute: async (input) => {
     const args = ((input as { context?: AskUserInput }).context ?? input) as AskUserInput;

@@ -73,6 +73,11 @@ describe("runText", () => {
     expect(runText({ runId: RID, chatId: "c", status: "running", progress: { say: "Making the table.", items: [{ kind: "data", label: "t" }] } }))
       .toMatch(/"Making the table\." 1 thing made so far/);
     expect(runText({ runId: RID, chatId: "claude-9", status: "needs_input", message: "Which table?" })).toMatch(/Which table\?[\s\S]*claude-9/);
+    const t = runText({ runId: RID, chatId: "claude-9", status: "needs_input", message: "x",
+      progress: { ask: { question: "Should I send them?", options: ["Let me check first", "Send them now"], recommended: 0 } } });
+    expect(t).toContain("- Let me check first (Pen's pick)");
+    expect(t).toContain("own words");
+    expect(t).not.toMatch(/Reply 1/);
     expect(runText({ runId: RID, chatId: "c", status: "failed", error: "no answer" })).toBe("The build didn't finish: no answer You can try again with papr_build.");
   });
 });

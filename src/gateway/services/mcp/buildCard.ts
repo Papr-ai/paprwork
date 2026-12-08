@@ -19,6 +19,7 @@ ${BUILD_VIEW_JS}
 const $ = (id) => document.getElementById(id);
 const host = window.parent;
 let seq = 1, ctx = {}, run = null, flipped = false, timer = 0;
+const choice = { other: false, answered: "" };
 const pending = new Map();
 const send = (m) => host.postMessage({ jsonrpc: "2.0", ...m }, "*");
 const request = (method, params) => new Promise((ok, no) => { const id = "b" + seq++; pending.set(id, { ok, no }); send({ id, method, params }); });
@@ -39,7 +40,7 @@ function render() {
   $("pc-title").textContent = buildTitle(run);
   if (app.title) $("pc-tile").textContent = app.title.trim().charAt(0).toUpperCase();
   $("pc-sub").textContent = done ? (app.published ? "Published · built by Pen" : "Built by Pen")
-    : run.status === "running" ? "Pen is building it in Papr" : run.status === "needs_input" ? "Reply in this chat" : "Papr build";
+    : run.status === "running" ? "Pen is building it in Papr" : run.status === "needs_input" ? (choice.answered ? "Sent to Pen" : "Pick one to keep going") : "Papr build";
   const acts = [];
   if (done) {
     $("pc-body").innerHTML = flipped ? renderBuild(run, { receipt: true })
@@ -49,7 +50,7 @@ function render() {
     if (app.title) acts.push('<button class="pc-open pc-solid" data-act="here">Expand</button>');
     if (app.url) acts.push('<button class="pc-open" data-act="open">Open in ' + bvEsc(app.title || "Papr") + "</button>");
   } else {
-    $("pc-body").innerHTML = renderBuild(run, { limit: 5 });
+    $("pc-body").innerHTML = renderBuild(run, { limit: 5, choose: choice });
     if (run.status === "running") $("pc-note").textContent = "Keep chatting. The app shows up here when it's published.";
     if (run.status === "failed") acts.push('<button class="pc-open" data-act="retry">Try again</button>');
   }
@@ -74,6 +75,16 @@ document.addEventListener("click", (e) => {
   else if (act === "open") link(app.url);
   else if (act === "here") ask("Open " + app.title + " from Papr.");
   else if (act === "retry") ask("Try that Papr build again.");
+  else if (act === "pick") answer(run.progress?.ask?.options?.[+b.dataset.i]);
+  else if (act === "other") { choice.other = true; render(); $("bv-other-in")?.focus(); }
+});
+function answer(text) {
+  text = String(text || "").trim(); if (!text || choice.answered) return;
+  choice.answered = text; render(); ask(text);
+}
+document.addEventListener("submit", (e) => {
+  if (!e.target.closest(".bv-other")) return;
+  e.preventDefault(); answer($("bv-other-in")?.value);
 });
 window.addEventListener("message", (e) => {
   if (e.source !== host) return;

@@ -31,12 +31,15 @@ interface Props {
 }
 
 export function AskUserCard({ data, chatId, open }: Props) {
-  const [picked, setPicked] = useState<number | null>(null);
-  const live = open && picked === null;
-  const choose = (i: number) => {
-    if (!live) return;
-    setPicked(i);
-    window.dispatchEvent(new CustomEvent("papr-onboarding-send", { detail: { message: data.options[i], chatId } }));
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [other, setOther] = useState(false);
+  const [draft, setDraft] = useState("");
+  const live = open && answer === null;
+  const send = (text: string) => {
+    const t = text.trim();
+    if (!live || !t) return;
+    setAnswer(t);
+    window.dispatchEvent(new CustomEvent("papr-onboarding-send", { detail: { message: t, chatId } }));
   };
   return (
     <div className="ask-user-card" role="group" aria-label="Pen's question">
@@ -47,16 +50,27 @@ export function AskUserCard({ data, chatId, open }: Props) {
           <button
             key={i}
             type="button"
-            className={`ask-user-opt${i === picked ? " is-picked" : ""}`}
+            className={`ask-user-opt${o === answer ? " is-picked" : ""}`}
             disabled={!live}
-            onClick={() => choose(i)}
+            onClick={() => send(o)}
           >
             <span>{o}</span>
             {i === data.recommended ? <em>Pen's pick</em> : null}
           </button>
         ))}
+        {live && other ? (
+          <form className="ask-user-other" onSubmit={(e) => { e.preventDefault(); send(draft); }}>
+            <input autoFocus value={draft} maxLength={500} placeholder="Type your answer" onChange={(e) => setDraft(e.target.value)} />
+            <button type="submit" disabled={!draft.trim()}>Send</button>
+          </form>
+        ) : live ? (
+          <button type="button" className="ask-user-opt ask-user-else" onClick={() => setOther(true)}>
+            <span>Something else…</span>
+          </button>
+        ) : answer && !data.options.includes(answer) ? (
+          <p className="ask-user-hint">You answered: {answer}</p>
+        ) : null}
       </div>
-      {live ? <p className="ask-user-hint">Or type your own answer.</p> : null}
     </div>
   );
 }
