@@ -50,6 +50,7 @@ import { jevTools } from "./jevDecide.js";
 import { architectTriageTools } from "./architectTriage.js";
 import { scoutCompanyTools } from "./scoutCompanies.js";
 import { openAppTools } from "./openApp.js";
+import { askUserTools } from "./askUser.js";
 
 export const databaseTools = [
   createDatabaseTool,
@@ -101,6 +102,7 @@ export const allTools = [
   ...brandTools,
   ...scoutCompanyTools,
   ...openAppTools,
+  ...askUserTools,
 ];
 
 /**
@@ -118,6 +120,7 @@ export const toolsByCategory = {
   browser: browserTools,
   webview: webviewTools,
   openApp: openAppTools,
+  askUser: askUserTools,
   papr: [
     ...paprMemoryTools,
     ...paprDocumentMemoryTools,

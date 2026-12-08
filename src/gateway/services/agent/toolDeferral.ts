@@ -59,6 +59,7 @@ export const MEASURED_CORE_TOOL_IDS: readonly string[] = [
   "write_file",
   "browser_test_script",
   "create_plan",
+  "ask_user",
   "webview_snapshot",
   "webview_close",
   "read_skill",
