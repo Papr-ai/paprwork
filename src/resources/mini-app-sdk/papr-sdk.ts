@@ -65,7 +65,7 @@ export const papr = {
   files: paprFilesModule.files,
   connect: paprConnectModule.connect,
   search: paprSearch,
-  /** Local-first autosave for typed content: saves on idle/blur, one in flight, latest wins. */
+  /** Local-first autosave for typed content: saves on idle/blur, one in flight, version check. */
   autosave,
   /** Claude's "Open in Papr" landed here while the app was open (or just opened it). */
   onHandoff,
