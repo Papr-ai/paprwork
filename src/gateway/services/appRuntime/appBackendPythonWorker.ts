@@ -18,6 +18,8 @@ interface WorkerRequest {
   extraFiles?: Record<string, string>;
   env: Record<string, string>;
   timeoutMs: number;
+  /** Epoch ms after which Node has already given up; the worker skips/caps work past it. */
+  deadlineMs: number;
 }
 
 interface WorkerSuccessResponse {
@@ -41,8 +43,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 def run_request(req):
+    deadline = req.get("deadlineMs")
+    remaining = (float(deadline) / 1000.0 - time.time()) if deadline else None
+    if remaining is not None and remaining <= 0.5:
+        # Caller already timed out while this waited in the queue: skip the work.
+        return {"id": req["id"], "error": "Backend action expired in queue"}
     tmpdir = tempfile.mkdtemp(prefix="papr-backend-")
     try:
         handler_path = os.path.join(tmpdir, "handler.py")
@@ -60,6 +70,8 @@ def run_request(req):
                 f.write(content)
         env = {**os.environ, **{str(k): str(v) for k, v in req.get("env", {}).items()}}
         timeout_sec = max(1.0, float(req.get("timeoutMs", 30000)) / 1000.0)
+        if remaining is not None:
+            timeout_sec = max(0.5, min(timeout_sec, remaining))
         proc = subprocess.run(
             [sys.executable, handler_path],
             capture_output=True,
@@ -80,7 +92,28 @@ def run_request(req):
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
-print(json.dumps({"ready": True}), flush=True)
+_out_lock = threading.Lock()
+
+def emit(obj):
+    with _out_lock:
+        print(json.dumps(obj), flush=True)
+
+def handle(req):
+    try:
+        emit(run_request(req))
+    except Exception as exc:
+        emit({"id": req.get("id"), "error": str(exc)})
+
+try:
+    _workers = max(1, int(os.environ.get("CLOUD_APP_HOST_PYTHON_CONCURRENCY", "4")))
+except ValueError:
+    _workers = 4
+# Each action runs in its own subprocess, so threads only wait on I/O; actions
+# share no state (own tmpdir + process). Responses are keyed by id, so order
+# does not matter to the Node side.
+_pool = ThreadPoolExecutor(max_workers=_workers)
+
+emit({"ready": True})
 for line in sys.stdin:
     line = line.strip()
     if not line:
@@ -88,9 +121,9 @@ for line in sys.stdin:
     try:
         req = json.loads(line)
     except json.JSONDecodeError as exc:
-        print(json.dumps({"id": None, "error": f"Invalid JSON request: {exc}"}), flush=True)
+        emit({"id": None, "error": f"Invalid JSON request: {exc}"})
         continue
-    print(json.dumps(run_request(req)), flush=True)
+    _pool.submit(handle, req)
 `;
 
 let workerProcess: ChildProcess | null = null;
@@ -270,6 +303,7 @@ export async function runPythonHandlerViaWorker(input: {
     extraFiles: input.extraFiles ?? {},
     env: stringEnv,
     timeoutMs: input.timeoutMs,
+    deadlineMs: Date.now() + input.timeoutMs + 2_000,
   };
 
   return new Promise<AppBackendRunResult>((resolve, reject) => {
