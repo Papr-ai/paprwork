@@ -33,18 +33,19 @@ const runId = location.pathname.split("/").pop();
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const theme = () => { document.documentElement.dataset.theme = dark.matches ? "dark" : "light"; };
 theme(); dark.addEventListener?.("change", theme);
-let run = null, flipped = false, timer = 0;
+let run = null, flipped = false, timer = 0, sawRunning = false;
 function render() {
   const app = run.progress?.app || {};
   document.title = buildTitle(run) + " · Papr";
   $("pc-title").textContent = buildTitle(run);
+  if (app.title) $("pc-tile").textContent = app.title.trim().charAt(0).toUpperCase();
   $("pc-sub").textContent = run.status === "running" ? "Pen is building it in Papr" : run.status === "done" ? "Built by Pen" : "Papr build";
   const acts = [];
   if (run.status === "done") {
     $("pc-body").innerHTML = flipped ? renderBuild(run, { receipt: true })
-      : '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready." + (app.url ? " Opening it…" : "") + "</p>";
+      : '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready." + (app.url && sawRunning ? " Opening it…" : "") + "</p>";
     if ((run.progress?.items || []).length) acts.push('<button class="pc-link" id="flip">' + (flipped ? "Back" : "How Pen built it") + "</button>");
-    if (app.url) acts.push('<a class="pc-open" href="' + bvEsc(app.url) + '">Open ' + bvEsc(app.title || "the app") + "</a>");
+    if (app.url) acts.push('<a class="pc-open pc-solid" href="' + bvEsc(app.url) + '">Open in ' + bvEsc(app.title || "Papr") + "</a>");
   } else {
     $("pc-body").innerHTML = renderBuild(run, { limit: 0 });
     $("pc-note").textContent = run.status === "running" ? "You can close this page. Pen keeps going and texts you when it's done." : run.status === "needs_input" ? "Reply to Pen where you asked for this." : "";
@@ -58,11 +59,11 @@ async function poll() {
     const r = await fetch("/build-api/" + runId, { credentials: "same-origin", headers: { accept: "application/json" } });
     if (r.status === 401) { location.href = "/auth/login?returnTo=" + encodeURIComponent(location.pathname); return; }
     if (!r.ok) { $("pc-body").innerHTML = '<p class="pc-mu">This build isn\'t here, or you don\'t have access to it. Ask the app\'s owner to make you a Contributor.</p>'; $("pc-title").textContent = "Papr build"; return; }
-    const first = !run;
     run = await r.json();
     render();
+    if (run.status === "running") sawRunning = true;
     // Published while you watched: go to the app (not on a page someone opened after the fact).
-    if (!first && run.status === "done" && run.progress?.app?.url) setTimeout(() => { if (!flipped) location.href = run.progress.app.url; }, 2500);
+    if (sawRunning && run.status === "done" && run.progress?.app?.url) setTimeout(() => { if (!flipped) location.href = run.progress.app.url; }, 2500);
   } catch {}
   if (!run || run.status === "running") timer = setTimeout(poll, document.hidden ? 12000 : 2500);
 }
