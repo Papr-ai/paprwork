@@ -21,20 +21,10 @@ export const ASK_WINDOW_MS = 2 * 60 * 60 * 1000;
 const asked = new Map<string, number[]>();
 
 const askUserSchema = z.object({
-  question: z.string().min(3).max(300).describe("One short question in plain words"),
-  options: z
-    .array(z.string().min(1).max(80))
-    .min(2)
-    .max(4)
-    .describe("2-4 short answers the person can pick. They can also type their own."),
-  recommended: z
-    .number()
-    .int()
-    .min(0)
-    .max(3)
-    .optional()
-    .describe("Index of the option you'd pick if it were up to you"),
-  why: z.string().max(200).optional().describe("One line on why you can't decide this yourself"),
+  question: z.string().min(3).max(300),
+  options: z.array(z.string().min(1).max(80)).min(2).max(4),
+  recommended: z.number().int().min(0).max(3).optional().describe("Index of your pick"),
+  why: z.string().max(200).optional(),
 });
 
 export type AskUserInput = z.infer<typeof askUserSchema>;
@@ -54,12 +44,8 @@ export function resetAskUserCounts(): void {
 export const askUserTool = createTool({
   id: ASK_USER_TOOL_ID,
   description:
-    "Stop and ask the person ONE question with 2-4 options, then wait for their answer (your turn ends). " +
-    "Use it rarely: decide by yourself whenever a sensible default exists (looks, layout, fields, names) and " +
-    "say what you picked. Only ask when you truly can't go on: you need something only they have (which file, " +
-    "account or person), the step can't be undone or affects other people (sending messages for them, deleting " +
-    "data, spending money, sharing with others), or the request could mean very different things. Ask before " +
-    "you start building. Never more than twice in a chat. Don't also write the question in your reply.",
+    "Rarely: stop and ask ONE question with 2-4 options; your turn ends. Only when no sensible default " +
+    "exists (see Critical Rule 8). Max 2 per request.",
   inputSchema: askUserSchema,
   execute: async (input) => {
     const args = ((input as { context?: AskUserInput }).context ?? input) as AskUserInput;
