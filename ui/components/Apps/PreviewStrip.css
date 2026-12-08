@@ -1,0 +1,21 @@
+/* Sits between the share bar and the app. Blue = Preview (same blue as the pill's dots). */
+.pvs {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 6px 14px; font-size: 12.5px; flex-shrink: 0; min-width: 0;
+  border-bottom: 1px solid var(--border-color, rgba(127, 127, 127, 0.18));
+}
+.pvs--preview {
+  color: var(--text-primary, inherit);
+  background: color-mix(in srgb, #0161e0 9%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, #0161e0 45%, transparent);
+}
+.pvs--preview b { color: #0161e0; font-weight: 600; }
+.pvs--quiet { color: var(--text-secondary, #6b7280); background: var(--bg-secondary, rgba(127, 127, 127, 0.06)); }
+.pvs__t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pvs__act {
+  flex-shrink: 0; height: 24px; padding: 0 10px; border-radius: 7px; font: inherit; font-size: 12px;
+  font-weight: 600; cursor: pointer; color: inherit; background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+}
+.pvs__act:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+@media (max-width: 720px) { .pvs__t { white-space: normal; } }

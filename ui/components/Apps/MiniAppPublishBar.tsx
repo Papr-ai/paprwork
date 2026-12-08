@@ -126,6 +126,8 @@ import { galleryProgress, useDemoStatus } from "../../utils/appDemo";
 import { APP_COVER_CHANGED_EVENT } from "../../utils/appCover";
 import { SyncStatusPanel, type ConflictChoice } from "./SyncStatusPanel";
 import { ViewPill } from "./ViewPill";
+import { PreviewStrip } from "./PreviewStrip";
+import { ChatBesideAppButton } from "./ChatBesideAppButton";
 import { APP_SETTINGS_ACTION_EVENT, type SettingsAction } from "./AppSettingsPage";
 import {
   defaultView,
@@ -2262,6 +2264,11 @@ export function MiniAppPublishBar({
           {/* Files/Preview moved into the overflow: it is a mode switch, not an
               action, and it was spending a full-width button in a row that runs
               out of space before the primary action does. */}
+          {/* v2: Settings holds everything the ⋯ menu did; this spot shows/hides
+              the chat beside the app instead, so asking Pen is one click. */}
+          {barV2 ? (
+            <ChatBesideAppButton appId={appId} appTitle={appTitle} />
+          ) : (
           <PublishBarOverflowMenu
             mode={dataPanelOpen ? "files" : workspaceMode}
             onModeChange={onWorkspaceModeChange}
@@ -2302,6 +2309,7 @@ export function MiniAppPublishBar({
               papr.isLoggedIn ? () => setCopyToWorkspaceOpen(true) : undefined
             }
           />
+          )}
 
           {showContributionsInbox ? (
             <button
@@ -2562,6 +2570,15 @@ export function MiniAppPublishBar({
           ) : null}
         </div>
       </div>
+      {barV2 ? (
+        <PreviewStrip
+          view={activePillView}
+          previewEmpty={previewEmpty}
+          previewAction={pill.preview.action}
+          tryingTitle={trying?.title ?? null}
+          onGo={setPillView}
+        />
+      ) : null}
 
       {appInfoOpen ? (
         <ShareSheet title="App info" onClose={() => setAppInfoOpen(false)}>
