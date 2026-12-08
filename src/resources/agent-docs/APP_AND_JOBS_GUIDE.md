@@ -582,20 +582,31 @@ Not a webhook: if the outside system can be **polled** on a schedule, or the "ev
 
 ```ts
 import { papr } from '/__papr__/papr-sdk.ts';
+const plan = await loadPlan(id);                // { body, version } from your load action
 const saver = papr.autosave(`plan:${id}`, {
   idleMs: 3000,
-  save: (s) => fetch('/api/app/backend/plan-save', { method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ params: { id, body: JSON.stringify(s) } }) })
-    .then((r) => { if (!r.ok) throw Object.assign(new Error(String(r.status)),
-      { retryAfterSec: Number(r.headers.get('Retry-After')) || undefined }); }),
-  onStatus: (st) => (statusEl.textContent = st === 'saved' ? 'Saved' : st === 'error' ? 'Retrying…' : 'Saving…'),
+  version: plan.version,                        // version check: never silently overwrite
+  save: async (s, { baseVersion }) => {
+    const r = await fetch('/api/app/backend/plan-save', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ params: { id, body: JSON.stringify(s), baseVersion: String(baseVersion) } }) });
+    if (!r.ok) throw Object.assign(new Error(String(r.status)),
+      { status: r.status, retryAfterSec: Number(r.headers.get('Retry-After')) || undefined });
+    return (await r.json()).stdout;             // { version } or { conflict: true, version }
+  },
+  onStatus: (st) => (statusEl.textContent = { saved: 'Saved', error: 'Retrying…', conflict: 'Changed elsewhere' }[st] ?? 'Saving…'),
+  onConflict: ({ serverVersion }) => askReloadOrKeep({
+    reload: () => { saver.takeTheirs(serverVersion); location.reload(); },
+    keep: () => saver.keepMine(serverVersion),
+  }),
 });
 editor.oninput = () => saver.change(readForm());
-const unsaved = saver.restore(); // offer to restore after a crash/reload
+const draft = saver.restore();                  // { state, stale } — if stale, ask before using it
 ```
 
-**Live collaboration (several people editing the same thing):** autosave is last-writer-wins per document — right for one author per doc. For real-time co-editing don't build it on backend actions: it needs a persistent connection per document and merge-able edits (CRDT, e.g. Yjs). Ask the platform team before building one; see docs/LIVE_COLLAB_ARCHITECTURE.md.
+Save action (one statement makes it safe): `UPDATE plans SET body=?, version=version+1 WHERE id=? AND version=?` — 0 rows changed → print `{"conflict": true, "version": <current>}`; else `{"version": <new>}`. Add an `INTEGER NOT NULL DEFAULT 0` `version` column to editable tables.
+
+**Live collaboration (several people editing the same thing):** autosave with `version` turns overwrites into a visible conflict — right when one person edits a doc at a time. For real-time co-editing don't build it on backend actions: it needs a persistent connection per document and merge-able edits (CRDT, e.g. Yjs). Ask the platform team before building one; see docs/LIVE_COLLAB_ARCHITECTURE.md.
 
 ### Papr Memory from mini-apps (no `/api/memory/*`)
 

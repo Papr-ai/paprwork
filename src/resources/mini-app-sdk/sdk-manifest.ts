@@ -71,8 +71,8 @@ const AGENT_HINTS: Record<string, Pick<MiniAppSdkModule, "summary" | "exports">>
       exports: "onPreviewLifecycle, registerPausablePreviewResource",
     },
     "papr-autosave.ts": {
-      summary: "Autosave typed content: local copy on every edit, server save on idle (>=2s)/blur/pagehide, one in flight, latest wins. Never call a backend action per keystroke.",
-      exports: "papr.autosave(key, { save, idleMs?, maxWaitMs?, onStatus? }) -> { change, flush, restore, status } (prefer papr-sdk import)",
+      summary: "Autosave typed content: local copy on every edit, server save on idle (>=2s)/blur/pagehide, one in flight, latest wins; optional version check turns overwrites into conflicts. Never call a backend action per keystroke.",
+      exports: "papr.autosave(key, { save, version?, idleMs?, maxWaitMs?, onStatus?, onConflict? }) -> { change, flush, restore, keepMine, takeTheirs, status, version } (prefer papr-sdk import)",
     },
     "papr-files.ts": {
       summary: "Large file upload / list / signed URL / remove",
