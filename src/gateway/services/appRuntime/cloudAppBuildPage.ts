@@ -10,7 +10,7 @@
  * higher on the app it builds. Everyone else gets the same 404 as a run that doesn't exist.
  * Once the app is published the page sends the visitor to it.
  */
-import type { Express, Request, Response } from "express";
+import express, { type Express, type Request, type Response } from "express";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { runtimeFetch } from "./memoryRuntimeClient.js";
 import type { DiscoverSessionReader } from "./cloudAppDiscoverPage.js";
@@ -49,13 +49,19 @@ const runId = location.pathname.split("/").pop();
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const theme = () => { document.documentElement.dataset.theme = dark.matches ? "dark" : "light"; };
 theme(); dark.addEventListener?.("change", theme);
-let run = null, flipped = false, timer = 0, sawRunning = false;
+let run = null, flipped = false, timer = 0, sawRunning = false, drawn = "";
+const choice = { other: false, answered: "", busy: false, error: "", next: "Pen carries on as soon as you answer." };
 function render() {
+  // Redraw only when the build moved on, so lines don't re-animate on every check.
+  const key = JSON.stringify([run.status, run.progress?.rev, run.progress?.say, run.progress?.doing, choice, flipped]);
+  if (key === drawn) { const tab = document.querySelector(".bv-top .tab"); if (tab) tab.textContent = bvElapsed(run); return; }
+  drawn = key;
   const app = run.progress?.app || {};
   document.title = buildTitle(run) + " · Papr";
   $("pc-title").textContent = buildTitle(run);
   if (app.title) $("pc-tile").textContent = app.title.trim().charAt(0).toUpperCase();
-  $("pc-sub").textContent = run.status === "running" ? "Pen is building it in Papr" : run.status === "done" ? "Built by Pen" : "Papr build";
+  $("pc-sub").textContent = run.status === "running" ? "Pen is building it in Papr" : run.status === "done" ? "Built by Pen"
+    : run.status === "needs_input" ? (choice.answered ? "Sent to Pen" : "Pick one to keep going") : "Papr build";
   const acts = [];
   if (run.status === "done") {
     $("pc-body").innerHTML = flipped ? renderBuild(run, { receipt: true })
@@ -63,8 +69,8 @@ function render() {
     if ((run.progress?.items || []).length) acts.push('<button class="pc-link" id="flip">' + (flipped ? "Back" : "How Pen built it") + "</button>");
     if (app.url) acts.push('<a class="pc-open pc-solid" href="' + bvEsc(app.url) + '">Open in ' + bvEsc(app.title || "Papr") + "</a>");
   } else {
-    $("pc-body").innerHTML = renderBuild(run, { limit: 0 });
-    $("pc-note").textContent = run.status === "running" ? "You can close this page. Pen keeps going and texts you when it's done." : run.status === "needs_input" ? "Answer Pen where you asked for this, in your own words if none of these fit." : "";
+    $("pc-body").innerHTML = renderBuild(run, { limit: 0, choose: choice });
+    $("pc-note").textContent = run.status === "running" ? "You can close this page. Pen keeps going and lets you know when it's done." : "";
   }
   $("pc-act").innerHTML = acts.join("");
   $("flip")?.addEventListener("click", () => { flipped = !flipped; render(); });
@@ -83,6 +89,33 @@ async function poll() {
   } catch {}
   if (!run || run.status === "running") timer = setTimeout(poll, document.hidden ? 12000 : 2500);
 }
+async function answer(text) {
+  text = String(text || "").trim();
+  if (!text || choice.busy || choice.answered) return;
+  choice.busy = true; choice.error = ""; render();
+  try {
+    const r = await fetch("/build-api/" + runId + "/answer" + location.search, { method: "POST", credentials: "same-origin",
+      headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ answer: text }) });
+    const next = await r.json().catch(() => ({}));
+    if (!r.ok || !next.runId) throw new Error(next.error || "Couldn't send that. Try again.");
+    choice.answered = text; render();
+    // Pen carries on as a new run in the same chat: watch that one here.
+    const t = new URL(next.watchUrl || location.href, location.href).searchParams.get("t");
+    setTimeout(() => { location.href = "/build/" + next.runId + (t ? "?t=" + encodeURIComponent(t) : ""); }, 900);
+  } catch (e) {
+    choice.busy = false; choice.error = e.message || "Couldn't send that. Try again."; render();
+  }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"); if (!b || !run || run.status !== "needs_input") return;
+  if (b.dataset.act === "pick") answer(run.progress?.ask?.options?.[+b.dataset.i]);
+  else if (b.dataset.act === "other") { choice.other = true; render(); $("bv-other-in")?.focus(); }
+});
+document.addEventListener("submit", (e) => {
+  if (!e.target.closest(".bv-other")) return;
+  e.preventDefault(); answer($("bv-other-in")?.value);
+});
+setInterval(() => { if (run && run.status === "running") render(); }, 1000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && (!run || run.status === "running")) poll(); });
 poll();
 `;
@@ -118,6 +151,29 @@ export function registerBuildRoutes(app: Express, session: DiscoverSessionReader
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Referrer-Policy", "no-referrer"); // keep the link token out of the app's logs
     res.type("html").send(html);
+  });
+  app.post("/build-api/:runId/answer", express.json({ limit: "8kb" }), async (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "private, no-store");
+    const runId = String(req.params.runId ?? "");
+    const token = session.getSessionToken(req);
+    const t = linkToken(req);
+    const answer = typeof req.body?.answer === "string" ? req.body.answer.trim().slice(0, 500) : "";
+    if (!token && !t) { res.status(401).json({ error: "Sign in to answer Pen" }); return; }
+    if (!RUN_ID.test(runId) || !answer) { res.status(400).json({ error: "Pick an answer first" }); return; }
+    try {
+      const r = await runtimeFetch(`${getMemoryServerBaseUrl()}/v1/cloud/agent-runs/${runId}/answer`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json", ...(token ? { "X-Session-Token": token } : {}) },
+        body: JSON.stringify({ answer, ...(t ? { t } : {}) }),
+      }, 15_000);
+      const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+      if (r.status === 409) { res.status(409).json({ error: "Pen already has an answer for this." }); return; }
+      if (!r.ok) { res.status(r.status === 404 ? 404 : 502).json({ error: "Couldn't send that. Try again." }); return; }
+      res.json({ runId: body.runId, chatId: body.chatId, status: body.status, watchUrl: body.watchUrl });
+    } catch (err) {
+      console.warn("[CloudAppHost] build answer:", (err as Error).message.slice(0, 200));
+      res.status(502).json({ error: "Couldn't reach Papr. Try again." });
+    }
   });
   app.get("/build-api/:runId", async (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "private, no-store");

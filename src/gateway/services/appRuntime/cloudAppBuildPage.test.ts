@@ -75,4 +75,28 @@ describe("/build page", () => {
   it("page has no inline data, only the shared view", () => {
     expect(buildPageHtml()).toContain("function renderBuild");
   });
+
+  it("answers Pen from the page with the link token, and hands back the next run to watch", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { runId: "c".repeat(32), chatId: "claude-1", status: "running", watchUrl: "https://x/build/c?t=tok2", message: "secret" }));
+    const a = express();
+    registerBuildRoutes(a, { getSessionToken: () => undefined, getExternalUserId: () => undefined, getSessionEmail: () => undefined });
+    const srv = a.listen(0);
+    try {
+      const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+      const post = (q: string, body: unknown) => globalThis.fetch(`${base}/build-api/${RID}/answer${q}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      expect((await post("", { answer: "Yes" })).status).toBe(401);
+      const tok = "A".repeat(24);
+      const r = await post(`?t=${tok}`, { answer: "Let me check first" });
+      expect(r.status).toBe(200);
+      const body = (await r.json()) as Record<string, unknown>;
+      expect(body.runId).toBe("c".repeat(32));
+      expect(body.message).toBeUndefined();
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(`https://mem.test/v1/cloud/agent-runs/${RID}/answer`);
+      expect(JSON.parse(init.body)).toEqual({ answer: "Let me check first", t: tok });
+      fetchMock.mockResolvedValueOnce(reply(409, {}));
+      expect((await post(`?t=${tok}`, { answer: "again" })).status).toBe(409);
+    } finally { srv.close(); }
+  });
 });

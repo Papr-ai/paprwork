@@ -33,8 +33,13 @@ function size() {
   const el = document.documentElement;
   send({ method: "ui/notifications/size-changed", params: { width: Math.ceil(el.scrollWidth), height: Math.ceil(el.scrollHeight) } });
 }
+let drawn = "";
 function render() {
   if (!run) return;
+  // Redraw only when the build moved on, so Pen's line doesn't re-animate on every check.
+  const key = JSON.stringify([run.status, run.progress?.rev, run.progress?.say, run.progress?.doing, choice, flipped]);
+  if (key === drawn) { const tab = document.querySelector(".bv-top .tab"); if (tab) tab.textContent = bvElapsed(run); return; }
+  drawn = key;
   const app = run.progress?.app || {};
   const done = run.status === "done";
   $("pc-title").textContent = buildTitle(run);
@@ -68,6 +73,7 @@ async function poll() {
   if (run.status === "running") timer = setTimeout(poll, document.hidden ? ${POLL_MS} * 4 : ${POLL_MS});
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+setInterval(() => { if (run && run.status === "running") render(); }, 1000);
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-act]"); if (!b || !run) return;
   const act = b.dataset.act, app = run.progress?.app || {};
