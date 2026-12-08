@@ -2060,6 +2060,12 @@ export class AgentService {
             return true;
           }
 
+          // Pen asked the person something (ask_user): end the turn and wait for the answer.
+          const last = stopOptions.steps[stepCount - 1];
+          if (last?.toolCalls?.some((c: any) => c?.toolName === "ask_user")) {
+            return true;
+          }
+
           if (stepCount >= FORCE_STOP) {
             console.warn(
               `[AgentService] 🛑 Force stopping at step ${stepCount} (threshold: ${FORCE_STOP}/${maxSteps})`,

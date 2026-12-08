@@ -45,6 +45,7 @@ export const BUILD_CSS = `
 .bv-plan{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:13px}
 .bv-plan li{display:flex;gap:8px;color:var(--pc-mu)}.bv-plan li.on{color:var(--pc-fg);font-weight:600}.bv-plan li.ok{text-decoration:line-through}
 .bv-q{padding:10px 12px;border-radius:10px;border:1px solid var(--pc-bd);background:var(--pc-soft);font-size:14px;white-space:pre-wrap}
+.bv-q b{display:block;font-weight:600}.bv-opts{margin:8px 0 0;padding-left:20px;white-space:normal}.bv-opts li{margin:3px 0}.bv-opts em{font-style:normal;font-size:11px;color:var(--pc-ac)}
 .bv-bad{color:var(--pc-err);font-size:14px;margin:0}
 .bv-tally{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--pc-mu)}
 .bv-more{font-size:12px;color:var(--pc-mu)}
@@ -80,6 +81,12 @@ function bvTally(items) {
   const n = {}; items.forEach((i) => { n[i.kind] = (n[i.kind] || 0) + 1; });
   return '<div class="bv-tally">' + Object.keys(n).map((k) => "<span>" + n[k] + " " + (BV_WORD[k] || [k, k])[n[k] === 1 ? 0 : 1] + "</span>").join("") + "</div>";
 }
+/** Pen's ask_user: the question and its options only (answers go back where the person asked). */
+function bvAsk(ask, fallback) {
+  if (!ask || !ask.question || !(ask.options || []).length) return '<div class="bv-q">' + bvEsc(fallback || "Pen needs more information.") + "</div>";
+  return '<div class="bv-q"><b>' + bvEsc(ask.question) + '</b><ol class="bv-opts">' + ask.options.map((o, i) =>
+    "<li>" + bvEsc(o) + (i === ask.recommended ? " <em>Pen's pick</em>" : "") + "</li>").join("") + "</ol></div>";
+}
 /** opts.receipt: the done view's "How Pen built it" side. opts.limit: rows shown while live. */
 function renderBuild(run, opts) {
   opts = opts || {};
@@ -92,7 +99,7 @@ function renderBuild(run, opts) {
   }
   out.push('<div class="bv-top"><span class="tab">' + bvElapsed(run) + "</span>" + (live ? '<span class="bv-live"><i></i>Live</span>' : "") + "</div>");
   if (run.status === "failed") out.push('<p class="bv-bad">' + bvEsc(run.error || "Pen stopped before finishing.") + "</p>");
-  else if (run.status === "needs_input") out.push('<div class="bv-q">' + bvEsc(run.message || p.say || "Pen needs more information.") + "</div>");
+  else if (run.status === "needs_input") out.push(bvAsk(p.ask, run.message || p.say));
   else if (live) out.push('<p class="bv-say' + (p.say ? "" : " wait") + '">' + bvEsc(p.say || "Thinking…") + "</p>");
   const l = [looks.files ? "read " + looks.files + (looks.files === 1 ? " file" : " files") : "", looks.searches ? looks.searches + (looks.searches === 1 ? " search" : " searches") : ""].filter(Boolean);
   if (l.length && live) out.push('<div class="bv-looks">' + l.join(" · ") + "</div>");

@@ -3533,13 +3533,7 @@ Use this to share complete mini-apps (with all jobs and schemas) via GitHub, Dro
 
 **Prefer cloud share for Community:** When Cloud Sync + Papr login are on, use \`publish_cloud_app({ loginAccess: "public", codeAccess: "install" })\` instead — listed in Community Apps without a GitHub PR. Use export only for desktop-native apps when cloud is unavailable, or for offline/OSS distribution.
 
-**Publishing to the Papr Work Community (fallback — requires export):**
-After export, publish the bundle to the official community repo so other Paprwork users can discover and install it:
-
-1. Fork & clone: gh repo fork Papr-ai/paprwork-community-apps --clone --remote (NEVER clone the main repo directly)
-2. Copy the exported bundle folder into bundles/{bundleId}/ in the forked clone
-3. Add YOUR entry to registry.json — do NOT modify or remove existing entries. IMPORTANT: Use the pre-built "registryEntry" JSON from the export result (just fill in author and tags). All fields are Zod-validated; entries that fail validation are SILENTLY DROPPED and won't appear in Community Apps. Required: bundleId, name, description, version, author (run "gh api user -q .login" to get the actual GitHub username — NEVER hardcode "paprwork-team"), tags (string[]), minPaprworkVersion, path. Optional: icon (string), requirements (array of strings or RequiredKeySpec objects — pass the "requirements" from the manifest as-is), platform (string[] — MUST be a flat string array like ["macos"], NOT a bare string).
-4. Commit, push to the fork, then open a PR to Papr-ai/paprwork-community-apps
+**Community fallback:** the result's \`tip\` + \`registryEntry\` give the exact steps for a Papr-ai/paprwork-community-apps PR (fork, copy bundle, append registryEntry with your gh login as author, open PR).
 
 This makes the app available in Papr Work's "Community Apps" tab for all users.`,
   inputSchema: exportAppBundleSchema,
