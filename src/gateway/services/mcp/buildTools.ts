@@ -9,12 +9,28 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "./auth.js";
 
+export interface BuildProgress {
+  say?: string;
+  items?: { kind: string; label: string; detail?: string }[];
+  looks?: { files?: number; searches?: number };
+  helper?: string | null;
+  plan?: { text: string; status: string }[] | null;
+  app?: { title?: string; appId?: string; slug?: string; url?: string; published?: boolean } | null;
+}
+
 export interface BuildRun {
   runId: string;
   chatId: string;
   status: "running" | "needs_input" | "done" | "failed" | string;
   message?: string;
   error?: string | null;
+  progress?: BuildProgress | null;
+  startedAt?: string | null;
+}
+
+/** The live build page on apps.papr.ai (signed in; the starter, or Contributor+ on the app). */
+export function buildPageUrl(runId: string, base = process.env.PAPR_BUILD_PAGE_BASE || "https://apps.papr.ai/build"): string {
+  return `${base.replace(/\/$/, "")}/${runId}`;
 }
 
 export interface BuildApi {
@@ -55,13 +71,23 @@ const fail = (e: unknown) => ({ isError: true, ...text(e instanceof Error ? e.me
 
 /** What Claude reads back about a run, in plain words. */
 export function runText(r: BuildRun): string {
-  if (r.status === "running") return `Pen is still working (build ${r.runId}). Check again with papr_build_status in a minute.`;
+  if (r.status === "running") {
+    const said = r.progress?.say?.trim();
+    const made = r.progress?.items?.length ?? 0;
+    return `Pen is still working (build ${r.runId})${said ? `: "${said}"` : "."}${made ? ` ${made} thing${made === 1 ? "" : "s"} made so far.` : ""} Check again with papr_build_status in a minute.`;
+  }
   if (r.status === "done") return r.message?.trim() || "Pen finished.";
   if (r.status === "needs_input") return `${r.message?.trim() || "Pen needs more information."}\n(Reply with papr_build, passing chatId ${r.chatId}.)`;
   return `The build didn't finish${r.error ? `: ${r.error}` : "."} You can try again with papr_build.`;
 }
 
-export function registerBuildTools(server: McpServer, api: BuildApi): void {
+export interface BuildToolsOptions {
+  /** ui:// resource of the build card; hosts without MCP Apps ignore it and read the text. */
+  cardUri?: string;
+}
+
+export function registerBuildTools(server: McpServer, api: BuildApi, opts: BuildToolsOptions = {}): void {
+  const card = opts.cardUri ? { _meta: { ui: { resourceUri: opts.cardUri } } } : {};
   server.registerTool(
     "papr_build",
     {
@@ -76,13 +102,18 @@ export function registerBuildTools(server: McpServer, api: BuildApi): void {
         chatId: z.string().regex(/^claude-[A-Za-z0-9_-]{1,72}$/).optional().describe("Continue an earlier build"),
       }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+      ...card,
     },
     async (args) => {
       try {
         const run = await api.start(args.request, args.chatId);
+        const watch = buildPageUrl(run.runId);
         return {
-          ...text(`Pen started (build ${run.runId}). It usually takes a few minutes. Check with papr_build_status.`),
-          structuredContent: { runId: run.runId, chatId: run.chatId, status: run.status },
+          ...text(
+            `Pen started (build ${run.runId}). It usually takes a few minutes; the card shows it live. ` +
+              `Check with papr_build_status. Watch it on the web: ${watch}`,
+          ),
+          structuredContent: { runId: run.runId, chatId: run.chatId, status: run.status, startedAt: run.startedAt ?? new Date().toISOString(), buildUrl: watch },
         };
       } catch (e) {
         return fail(e);
@@ -97,6 +128,8 @@ export function registerBuildTools(server: McpServer, api: BuildApi): void {
       description: "Check a build started with papr_build. When it's done this returns Pen's answer, with the app's link.",
       inputSchema: z.object({ runId: z.string().regex(/^[a-f0-9]{32}$/) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
+      // The build card polls this while Pen works; the model can call it too.
+      ...(opts.cardUri ? { _meta: { ui: { resourceUri: opts.cardUri, visibility: ["model", "app"] } } } : {}),
     },
     async (args) => {
       try {

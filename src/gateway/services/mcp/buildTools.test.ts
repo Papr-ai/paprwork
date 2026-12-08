@@ -29,7 +29,8 @@ describe("build tools", () => {
     const c = await connect({ start: async (p, chat) => { seen = [p, chat]; return { runId: RID, chatId: "claude-1", status: "running" }; }, get: async () => { throw new Error(); } });
     const r = await c.callTool({ name: "papr_build", arguments: { request: "build a CRM", chatId: "claude-1" } });
     expect(seen).toEqual(["build a CRM", "claude-1"]);
-    expect(r.structuredContent).toEqual({ runId: RID, chatId: "claude-1", status: "running" });
+    expect(r.structuredContent).toMatchObject({ runId: RID, chatId: "claude-1", status: "running", buildUrl: `https://apps.papr.ai/build/${RID}` });
+    expect(txt(r)).toContain(`https://apps.papr.ai/build/${RID}`);
   });
 
   it("rejects a chat id from another channel", async () => {
@@ -52,9 +53,25 @@ describe("build tools", () => {
   });
 });
 
+describe("build card", () => {
+  it("papr_build opens the build card; the card may poll papr_build_status", async () => {
+    const server = new McpServer({ name: "t", version: "0" });
+    registerBuildTools(server, { start: async () => ({ runId: RID, chatId: "claude-1", status: "running" }), get: async () => ({ runId: RID, chatId: "claude-1", status: "running" }) }, { cardUri: "ui://papr/card/build.x.html" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "c", version: "0" });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const tools = (await client.listTools()).tools;
+    const meta = (n: string) => (tools.find((t) => t.name === n)!._meta as { ui: { resourceUri: string; visibility?: string[] } }).ui;
+    expect(meta("papr_build").resourceUri).toBe("ui://papr/card/build.x.html");
+    expect(meta("papr_build_status").visibility).toEqual(["model", "app"]);
+  });
+});
+
 describe("runText", () => {
   it("covers every status", () => {
     expect(runText({ runId: RID, chatId: "c", status: "running" })).toMatch(/still working/);
+    expect(runText({ runId: RID, chatId: "c", status: "running", progress: { say: "Making the table.", items: [{ kind: "data", label: "t" }] } }))
+      .toMatch(/"Making the table\." 1 thing made so far/);
     expect(runText({ runId: RID, chatId: "claude-9", status: "needs_input", message: "Which table?" })).toMatch(/Which table\?[\s\S]*claude-9/);
     expect(runText({ runId: RID, chatId: "c", status: "failed", error: "no answer" })).toBe("The build didn't finish: no answer You can try again with papr_build.");
   });
