@@ -60,6 +60,18 @@ describe("/build page", () => {
     expect((await get(`/build-api/${RID}`)).status).toBe(401);
   });
 
+  it("the texted link opens without sign-in and reads progress via the watch token", async () => {
+    const T = "tok_" + "x".repeat(28);
+    const page = await get(`/build/${RID}?t=${T}`);
+    expect(page.status).toBe(200);
+    expect(page.headers["referrer-policy"]).toBe("no-referrer");
+    fetchMock.mockResolvedValue(reply(200, { runId: RID, status: "running", mine: false }));
+    const r = await get(`/build-api/${RID}?t=${T}`);
+    expect(r.status).toBe(200);
+    expect(fetchMock.mock.calls[0][0]).toBe(`https://mem.test/v1/cloud/agent-runs/${RID}/watch?t=${T}`);
+    expect((await get(`/build/${RID}?t=bad`)).status).toBe(302);
+  });
+
   it("page has no inline data, only the shared view", () => {
     expect(buildPageHtml()).toContain("function renderBuild");
   });

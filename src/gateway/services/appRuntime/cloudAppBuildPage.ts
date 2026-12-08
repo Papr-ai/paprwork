@@ -3,6 +3,7 @@
  * "watch on the web" link from the papr_build card). Same view as the card (papr-build-view.ts).
  *
  *   GET /build/:runId       the page (sign-in required; redirects to /auth/login)
+ *   GET /build/:runId?t=…   the texted link: a 24h watch token from memory, no sign-in (progress only)
  *   GET /build-api/:runId   the run, read from memory with the visitor's session (never a key in the browser)
  *
  * Who can see a run is decided by memory: the person who started it, or anyone with Contributor or
@@ -25,6 +26,21 @@ export async function fetchRun(token: string, runId: string): Promise<{ status: 
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   return { status: res.status, body };
 }
+
+/** The texted link's token: memory checks it and returns progress only (never Pen's reply). */
+export async function fetchRunWithLink(runId: string, t: string): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await runtimeFetch(`${getMemoryServerBaseUrl()}/v1/cloud/agent-runs/${runId}/watch?t=${encodeURIComponent(t)}`, {
+    headers: { accept: "application/json" },
+  }, 15_000);
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  return { status: res.status, body };
+}
+
+const LINK_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+const linkToken = (req: Request): string => {
+  const t = typeof req.query.t === "string" ? req.query.t : "";
+  return LINK_TOKEN.test(t) ? t : "";
+};
 
 const PAGE_JS = String.raw`
 ${BUILD_VIEW_JS}
@@ -56,7 +72,7 @@ function render() {
 async function poll() {
   clearTimeout(timer);
   try {
-    const r = await fetch("/build-api/" + runId, { credentials: "same-origin", headers: { accept: "application/json" } });
+    const r = await fetch("/build-api/" + runId + location.search, { credentials: "same-origin", headers: { accept: "application/json" } });
     if (r.status === 401) { location.href = "/auth/login?returnTo=" + encodeURIComponent(location.pathname); return; }
     if (!r.ok) { $("pc-body").innerHTML = '<p class="pc-mu">This build isn\'t here, or you don\'t have access to it. Ask the app\'s owner to make you a Contributor.</p>'; $("pc-title").textContent = "Papr build"; return; }
     run = await r.json();
@@ -95,21 +111,25 @@ export function registerBuildRoutes(app: Express, session: DiscoverSessionReader
   app.get("/build/:runId", (req: Request, res: Response) => {
     const runId = String(req.params.runId ?? "");
     if (!RUN_ID.test(runId)) { res.status(404).send("Not found"); return; }
-    if (!session.getSessionToken(req)) {
+    if (!session.getSessionToken(req) && !linkToken(req)) {
       res.redirect(302, `/auth/login?returnTo=${encodeURIComponent(`/build/${runId}`)}`);
       return;
     }
     res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Referrer-Policy", "no-referrer"); // keep the link token out of the app's logs
     res.type("html").send(html);
   });
   app.get("/build-api/:runId", async (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "private, no-store");
     const runId = String(req.params.runId ?? "");
     const token = session.getSessionToken(req);
-    if (!token) { res.status(401).json({ error: "Sign in to watch this build" }); return; }
+    const t = linkToken(req);
+    if (!token && !t) { res.status(401).json({ error: "Sign in to watch this build" }); return; }
     if (!RUN_ID.test(runId)) { res.status(404).json({ error: "No such build" }); return; }
     try {
-      const { status, body } = await fetchRun(token, runId);
+      let { status, body } = token ? await fetchRun(token, runId) : { status: 404, body: {} };
+      // Signed in as someone else (or not at all): the texted link still works for its 24h.
+      if (status !== 200 && t) ({ status, body } = await fetchRunWithLink(runId, t));
       if (status === 401) { res.status(401).json({ error: "Sign in to watch this build" }); return; }
       if (status !== 200) { res.status(404).json({ error: "No such build" }); return; }
       res.json(body);
