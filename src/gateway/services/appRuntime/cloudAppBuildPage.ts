@@ -64,7 +64,7 @@ function render() {
     if (app.url) acts.push('<a class="pc-open pc-solid" href="' + bvEsc(app.url) + '">Open in ' + bvEsc(app.title || "Papr") + "</a>");
   } else {
     $("pc-body").innerHTML = renderBuild(run, { limit: 0 });
-    $("pc-note").textContent = run.status === "running" ? "You can close this page. Pen keeps going and texts you when it's done." : run.status === "needs_input" ? "Reply to Pen where you asked for this." : "";
+    $("pc-note").textContent = run.status === "running" ? "You can close this page. Pen keeps going and texts you when it's done." : run.status === "needs_input" ? "Answer Pen where you asked for this, in your own words if none of these fit." : "";
   }
   $("pc-act").innerHTML = acts.join("");
   $("flip")?.addEventListener("click", () => { flipped = !flipped; render(); });
