@@ -14,6 +14,7 @@ import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { getCloudAppHostKey, runtimeFetch } from "./memoryRuntimeClient.js";
 import { getCloudAppPublicBaseUrl } from "./CloudAppPreviewService.js";
 import { registerFocusRoutes } from "./cloudAppFocusRoutes.js";
+import { registerBuildRoutes } from "./cloudAppBuildPage.js";
 import { FAVICON_SVG, buildDiscoverHtml, buildRobotsTxt, buildSitemapXml, type DiscoverView } from "./cloudAppDiscoverHtml.js";
 
 export interface DiscoverMedia {
@@ -229,6 +230,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
     res.send(buf);
   });
   registerFocusRoutes(app, session);
+  registerBuildRoutes(app, session); // /build/:runId, before /:ns/:slug
   app.get("/discover", (req, res) => void render(req, res, "discover"));
   app.get("/my-apps", (req, res) => void render(req, res, "mine"));
   app.get("/discover/_/:file", (req, res) => {
