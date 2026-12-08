@@ -42,7 +42,8 @@ export function resetAskUserCounts(): void {
 export const askUserTool = createTool({
   id: ASK_USER_TOOL_ID,
   description:
-    "Rarely: stop and ask ONE question with 2-4 options; your turn ends. Only when no sensible default " +
+    "Ask the person ONE question with 2-4 options shown as buttons; your turn ends. Use it instead of listing " +
+    "choices in your reply. Rarely: only when no sensible default " +
     "exists (see Critical Rule 8). Max 2 per request. Write it for a non-technical person: everyday words, " +
     "no tech terms. They can always type their own answer, so don't add an 'other' option.",
   inputSchema: askUserSchema,
