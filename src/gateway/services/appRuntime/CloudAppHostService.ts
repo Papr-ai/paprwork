@@ -70,6 +70,7 @@ import {
   invalidateAccessCacheForPublishedApp,
   invalidateRepoCacheForPublishedApp,
   pinPublishedAppCommit,
+  lookupCachedSlugForApp,
   invalidateRepoCacheForNamespace,
   validateCachedAccess,
 } from "./cloudAppHostCache.js";
@@ -2699,7 +2700,11 @@ export class CloudAppHostService {
       );
       await receiveAppRepoCommittedEvent(event);
 
-      const slug = await this.resolvePublishSlugForApp(event.appId);
+      // Learned from this instance's own access checks; the memory lookup is
+      // only needed for an app this instance hasn't served yet.
+      const slug =
+        lookupCachedSlugForApp(event.namespaceId, event.appId) ??
+        (await this.resolvePublishSlugForApp(event.appId));
       if (slug) {
         invalidateRepoCacheForPublishedApp(event.namespaceId, slug);
         // The event carries the new commit: serve it by SHA right away instead of
@@ -3310,7 +3315,7 @@ export class CloudAppHostService {
       // Everything else the page links (plain .css/.js/.svg) gets the publish
       // revision too, so a new publish is a new URL — no stale hour-long cache.
       const { appendStaticAssetCacheBusters } = await import("../../utils/miniAppBuild.js");
-      content = appendStaticAssetCacheBusters(content, revision);
+      content = appendStaticAssetCacheBusters(content, revision, bundle.fileVersion ?? undefined);
     }
 
     if (access) {

@@ -326,11 +326,23 @@ export function appendLegacyTypeScriptCacheBusters(
  * serving the old CSS for up to an hour after a publish. Absolute URLs, data:
  * URIs and links that already carry a query string are left alone.
  */
-export function appendStaticAssetCacheBusters(html: string, revision: string): string {
-  const v = encodeURIComponent(revision);
+export function appendStaticAssetCacheBusters(
+  html: string,
+  revision: string,
+  /**
+   * Per-file version (the file's git blob id) when the host knows the commit's
+   * file list. A CSS-only publish then changes only that CSS link, and the link
+   * changes whenever the file does — even if the app revision didn't move.
+   */
+  fileVersion?: (relativePath: string) => string | undefined,
+): string {
+  const fallback = encodeURIComponent(revision);
   return html.replace(
     /((?:src|href)=["'])((?!https?:|\/\/|data:|blob:|#|\/)[^"'?#]+\.(?:css|m?js|tsx?|svg|png|jpe?g|webp|gif|ico|woff2?|json))(["'])/gi,
-    `$1$2?v=${v}$3`,
+    (_m, open: string, url: string, close: string) => {
+      const own = fileVersion?.(url.replace(/^\.\//, ""));
+      return `${open}${url}?v=${own ? encodeURIComponent(own) : fallback}${close}`;
+    },
   );
 }
 
