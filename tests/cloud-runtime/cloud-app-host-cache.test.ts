@@ -137,7 +137,8 @@ describe("cloudAppHostCache", () => {
     expect(cacheControlForAppAsset("dist/app.js")?.cacheControl).toContain("immutable");
     expect(cacheControlForAppAsset("dist/app.js")?.cdnCacheControl).toContain("immutable");
     expect(cacheControlForAppAsset("index.html")?.cacheControl).toContain("no-cache");
-    expect(cacheControlForAppAsset("styles.css")?.cacheControl).toContain("max-age=3600");
+    expect(cacheControlForAppAsset("styles.css")?.cacheControl).toContain("no-cache");
+    expect(cacheControlForAppAsset("styles.css", { versioned: true })?.cacheControl).toContain("immutable");
   });
 
   it("shares repo file cache across different sessions for the same app", async () => {

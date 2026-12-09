@@ -51,6 +51,12 @@ export interface ProposalTree {
   noDeletes?: boolean;
   /** Direct publish: ship rebuilt dist/ and backend bundle too (app tree only). */
   includeBuildOutputs?: boolean;
+  /**
+   * Migrations trees: true when a migration's every statement already holds
+   * in the publisher's schema (their snapshot.json). Such a file is a leftover
+   * from before the publisher consolidated the folder; it is left out.
+   */
+  alreadyInSchema?: (sql: string) => boolean;
 }
 
 export interface ProposalChangeSet {
@@ -68,6 +74,8 @@ export interface ProposalChangeSet {
   unapplied: string[];
   /** New migration files that couldn't be checked (ledger unreadable; proposal is blocked). */
   unverified: string[];
+  /** "New" migration files whose changes the publisher's schema already has — left out. */
+  redundant: string[];
 }
 
 function joinRepo(dir: string, rel: string): string {
@@ -93,7 +101,7 @@ function same(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-function sameExceptGeneratedAt(a: string, b: string): boolean {
+export function sameExceptGeneratedAt(a: string, b: string): boolean {
   try {
     const strip = (s: string) => {
       const o = JSON.parse(s) as Record<string, unknown>;
@@ -114,6 +122,7 @@ export function buildProposalChangeSet(trees: ProposalTree[]): ProposalChangeSet
   const immutableSkipped: string[] = [];
   const unapplied: string[] = [];
   const unverified: string[] = [];
+  const redundant: string[] = [];
 
   for (const tree of trees) {
     for (const [rel, content] of tree.local) {
@@ -160,6 +169,10 @@ export function buildProposalChangeSet(trees: ProposalTree[]): ProposalChangeSet
           immutableSkipped.push(repoPath);
           continue;
         }
+        if (tree.alreadyInSchema?.(content)) {
+          redundant.push(repoPath);
+          continue;
+        }
         const id = rel.split("/").pop()!.replace(/\.sql$/, "");
         if (tree.restoredIds?.has(id)) restored.push(repoPath);
         else if (tree.appliedIds === null) unverified.push(repoPath);
@@ -191,5 +204,6 @@ export function buildProposalChangeSet(trees: ProposalTree[]): ProposalChangeSet
     immutableSkipped: immutableSkipped.sort(),
     unapplied: unapplied.sort(),
     unverified: unverified.sort(),
+    redundant: redundant.sort(),
   };
 }

@@ -146,6 +146,21 @@ describe("appDirtyState", () => {
     expect(await dirty()).toBe(true);
   });
 
+  it("a linked job.json differing only in runtime fields isn't unpublished (compared as publish sends it)", async () => {
+    const jobId = "11111111-2222-3333-4444-555555555555";
+    fs.writeFileSync(path.join(appDir, "data-sources.json"), JSON.stringify({ sources: [{ jobId }] }));
+    const jobDir = path.join(paprDir, "Jobs", jobId);
+    fs.mkdirSync(jobDir, { recursive: true });
+    const def = { id: jobId, name: "Sync", type: "python", appIds: [APP], command: "python3 run.py" };
+    const rel = `jobs/${jobId}/job.json`;
+    oids[APP][rel] = await computeBlobOidForContent(`${JSON.stringify(def, null, 2)}\n`);
+    // Same definition, different bytes: compact JSON + a runtime field.
+    fs.writeFileSync(path.join(jobDir, "job.json"), JSON.stringify({ ...def, status: "completed", lastRunAt: "x" }));
+    noteAppPathEdited(paprDir, APP, rel);
+    await flushAppDirtyForTests(paprDir, APP);
+    expect(await dirty()).toBe(false);
+  });
+
   it("ignores files publish never uploads", async () => {
     await edit("assets/clip.mp4", "bytes");
     expect(await dirty()).toBe(false);

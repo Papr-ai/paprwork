@@ -55,6 +55,8 @@ export interface AppCloudJobStatus {
   detail: string;
   lastError?: string | null;
   manualUploadHold?: boolean;
+  /** Only "changed" because the app is unpublished — no evidence this job's files changed. */
+  inheritedFromApp?: boolean;
 }
 
 export interface AppCloudDatabaseStatus {
@@ -699,8 +701,13 @@ export function deriveAppCloudSyncStatus(
         queuedPaths,
         job.lastSyncAt,
       );
+      // Sync V3 uploads job files with the app, so an unpublished app may carry
+      // job edits. Mark it as inherited: the panel names a job only when the
+      // file list actually has jobs/{id}/ paths (see syncPanelModel).
+      let inheritedFromApp = false;
       if (appSync && appSync.phase !== "synced" && phase === "synced") {
         phase = appSync.phase === "not_uploaded" ? "not_uploaded" : "changed";
+        inheritedFromApp = true;
       }
       if (isUploading && phase !== "synced") {
         phase = "uploading";
@@ -719,6 +726,7 @@ export function deriveAppCloudSyncStatus(
         detail,
         lastError: job.lastError,
         manualUploadHold: job.manualUploadHold,
+        ...(inheritedFromApp ? { inheritedFromApp: true } : {}),
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
