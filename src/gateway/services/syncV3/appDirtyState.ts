@@ -85,7 +85,13 @@ async function pathDiffersFromUpload(
   if (isTooLargeForGitSync(stat.size)) return false; // publish never sends it
   const uploaded = uploadedOids[repoPath];
   if (!uploaded) return true;
-  const content = await fs.readFile(fullPath, "utf8").catch(() => null);
+  // Read it the way publish does: a job.json is sent as its definition only
+  // (runtime fields stripped, re-serialized). Hashing the raw file flagged a
+  // job as unpublished whenever its bytes differed but its definition didn't.
+  const isJobJson = repoPath.startsWith("jobs/") && path.basename(repoPath) === "job.json";
+  const content = isJobJson
+    ? await (await import("./syncDeletes.js")).readJobConfigJson(fullPath).catch(() => null)
+    : await fs.readFile(fullPath, "utf8").catch(() => null);
   if (content === null) return true;
   return (await computeBlobOidForContent(content)) !== uploaded;
 }

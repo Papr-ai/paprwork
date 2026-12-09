@@ -3231,7 +3231,8 @@ export class CloudAppHostService {
       transpiled = true;
     }
 
-    const cachePolicy = cacheControlForAppAsset(requestedPath, { transpiled });
+    const versioned = typeof req.query?.v === "string" && req.query.v.length > 0;
+    const cachePolicy = cacheControlForAppAsset(requestedPath, { transpiled, versioned });
     if (cachePolicy) {
       res.setHeader("Cache-Control", cachePolicy.cacheControl);
       if (cachePolicy.cdnCacheControl) {
@@ -3303,6 +3304,13 @@ export class CloudAppHostService {
         await import("../../utils/miniAppBuild.js");
       content = appendLegacyTypeScriptCacheBusters(content, revision);
       content = injectPaprAppRevisionMeta(content, revision);
+    }
+
+    if (revision) {
+      // Everything else the page links (plain .css/.js/.svg) gets the publish
+      // revision too, so a new publish is a new URL — no stale hour-long cache.
+      const { appendStaticAssetCacheBusters } = await import("../../utils/miniAppBuild.js");
+      content = appendStaticAssetCacheBusters(content, revision);
     }
 
     if (access) {

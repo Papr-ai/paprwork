@@ -28,6 +28,11 @@ export function localPathForRepoPath(paprDir: string, appId: string, repoPath: s
   return path.join(paprDir, "apps", appId, ...parts);
 }
 
+/** databases/{slug}/migrations/*.sql — applied history, never deleted by sync. */
+export function isMigrationSqlRepoPath(repoPath: string): boolean {
+  return /^databases\/[^/]+\/migrations\/[^/]+\.sql$/i.test(repoPath);
+}
+
 export async function readJobConfigJson(fullPath: string): Promise<string> {
   const raw = await fs.readFile(fullPath, "utf8");
   const parsed = JSON.parse(raw) as Record<string, unknown>;
@@ -108,6 +113,12 @@ export async function planLocalDeletes(input: {
   // single stale sidecar delete would block every publish.
   for (const [p, baseOid] of manifest.files) {
     if (!wouldWalk(p)) continue;
+    // Migration files are the database's history, append-only (the pull side
+    // and the proposal server already refuse to delete them). A local
+    // migrations folder that was reset/consolidated must not erase applied
+    // history from the web: copies made before that still hold the files and
+    // re-propose them as "new" (0001–0010 prep migrations, PR #23).
+    if (isMigrationSqlRepoPath(p)) continue;
     if (present.has(p) || !isUnderScannedRoot(p, roots)) continue;
     if (!(await isGone(paprDir, appId, p))) continue; // exists but no longer tracked: leave the web copy
     if (!(p in cachedOids)) {
@@ -120,6 +131,7 @@ export async function planLocalDeletes(input: {
   const webOnly: string[] = [];
   for (const p of Object.keys(cachedOids)) {
     if (manifest.files.has(p) || present.has(p) || WRITER_SCAFFOLD.has(p)) continue;
+    if (isMigrationSqlRepoPath(p)) continue;
     if (isNeverTrackRepoPath(p)) continue;
     if (!isUnderScannedRoot(p, roots)) continue;
     if (await isGone(paprDir, appId, p)) webOnly.push(p);

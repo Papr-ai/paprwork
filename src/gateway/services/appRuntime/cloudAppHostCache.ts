@@ -635,12 +635,14 @@ export async function getCachedTranspiledTypeScript(
 /** Browser + CDN cache policy for published app static assets. */
 export function cacheControlForAppAsset(
   requestedPath: string,
-  options: { transpiled?: boolean } = {},
+  options: { transpiled?: boolean; versioned?: boolean } = {},
 ): { cacheControl: string; cdnCacheControl?: string } | null {
   if (requestedPath === "index.html") {
     return { cacheControl: "no-cache, must-revalidate" };
   }
-  if (requestedPath.startsWith("dist/")) {
+  // ?v={revision} from index.html: a new publish is a new URL, so this exact
+  // URL never changes and can be cached for good.
+  if (requestedPath.startsWith("dist/") || options.versioned) {
     return {
       cacheControl: "public, max-age=31536000, immutable",
       cdnCacheControl: "public, max-age=31536000, immutable",
@@ -652,12 +654,12 @@ export function cacheControlForAppAsset(
     ".woff", ".woff2", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".json",
   ];
   if (staticExts.includes(ext)) {
-    const cacheControl = options.transpiled
-      ? "public, max-age=600, stale-while-revalidate=3600"
-      : "public, max-age=3600, stale-while-revalidate=86400";
+    // Unversioned (linked from JS/CSS, or an older index.html): revalidate on
+    // every load. The host's repo-file cache keeps this cheap, and a publish
+    // shows up on the next reload instead of up to an hour later.
     return {
-      cacheControl,
-      cdnCacheControl: cacheControl,
+      cacheControl: "public, no-cache",
+      cdnCacheControl: "public, max-age=60",
     };
   }
   return null;

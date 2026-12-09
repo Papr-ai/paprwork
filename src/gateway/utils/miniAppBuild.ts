@@ -319,6 +319,21 @@ export function appendLegacyTypeScriptCacheBusters(
   );
 }
 
+/**
+ * Append ?v={revision} to every same-origin static asset the page links
+ * (style.css, components.css, pages/x.js, assets/logo.svg …). Only dist/app.*
+ * and app.ts were versioned before, so an app loading plain stylesheets kept
+ * serving the old CSS for up to an hour after a publish. Absolute URLs, data:
+ * URIs and links that already carry a query string are left alone.
+ */
+export function appendStaticAssetCacheBusters(html: string, revision: string): string {
+  const v = encodeURIComponent(revision);
+  return html.replace(
+    /((?:src|href)=["'])((?!https?:|\/\/|data:|blob:|#|\/)[^"'?#]+\.(?:css|m?js|tsx?|svg|png|jpe?g|webp|gif|ico|woff2?|json))(["'])/gi,
+    `$1$2?v=${v}$3`,
+  );
+}
+
 /** Append ?v= content hashes so browsers fetch new bundles after sync. */
 export function appendDistAssetCacheBusters(
   html: string,
