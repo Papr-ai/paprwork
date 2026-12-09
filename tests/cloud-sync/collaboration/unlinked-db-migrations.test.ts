@@ -43,3 +43,24 @@ describe("isUnlinkedDatabaseMigrationPath", () => {
     expect(await f(APP, "databases/s5newdb/migrations/0001_a.sql", root)).toBe(false);
   });
 });
+
+describe("registryMigrationMatches", () => {
+  const mig = (slug: string, f: string) => path.join(root, "data", "databases", slug, "migrations", f);
+  it("a migration already in the database folder, same bytes, is not an update (exact + suffixed slug)", async () => {
+    const { registryMigrationMatches: m } = await import("../../../src/gateway/services/syncV3/syncPulledSchemaOwnerMigrations.js");
+    await fs.mkdir(path.dirname(mig("team-data-680", "x")), { recursive: true });
+    await fs.writeFile(mig("team-data-680", "0035_a.sql"), "ALTER TABLE notes ADD a TEXT;\n");
+    await fs.mkdir(path.dirname(mig("workpapers891-9c092d2b", "x")), { recursive: true });
+    await fs.writeFile(mig("workpapers891-9c092d2b", "0002_b.sql"), "CREATE TABLE b(x);\n");
+    expect(await m(APP, "databases/team-data-680/migrations/0035_a.sql", "ALTER TABLE notes ADD a TEXT;\n", root)).toBe(true);
+    expect(await m(APP, "databases/workpapers891/migrations/0002_b.sql", "CREATE TABLE b(x);\n", root)).toBe(true);
+  });
+  it("different bytes or missing file: still an update", async () => {
+    const { registryMigrationMatches: m } = await import("../../../src/gateway/services/syncV3/syncPulledSchemaOwnerMigrations.js");
+    await fs.mkdir(path.dirname(mig("team-data-680", "x")), { recursive: true });
+    await fs.writeFile(mig("team-data-680", "0035_a.sql"), "old\n");
+    expect(await m(APP, "databases/team-data-680/migrations/0035_a.sql", "new\n", root)).toBe(false);
+    expect(await m(APP, "databases/team-data-680/migrations/0036_c.sql", "x\n", root)).toBe(false);
+    expect(await m(APP, "index.html", "x", root)).toBe(false);
+  });
+});
