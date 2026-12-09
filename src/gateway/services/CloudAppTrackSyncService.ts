@@ -38,6 +38,7 @@ import {
 import { getAppService } from "./AppService.js";
 import {
   isUnlinkedDatabaseMigrationPath,
+  mirrorLinkedMigrationForPull,
   registryMigrationMatches,
 } from "./syncV3/syncPulledSchemaOwnerMigrations.js";
 import { isLocallyRebuiltAppPath } from "./syncV3/platformGeneratedAppPaths.js";
