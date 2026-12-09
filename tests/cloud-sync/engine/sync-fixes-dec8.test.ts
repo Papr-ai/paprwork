@@ -61,8 +61,35 @@ describe("publish keeps applied migration history on the web", () => {
       cachedOids: { [ran]: "o1", [foreign]: "o2" },
       manifest: { files: new Map([[ran, "o1"], [foreign, "o2"]]), approvedDeletes: new Set() } as never,
       appliedBySlug: new Map([["prep", appliedSet(["0001_baseline", "0011_20261116001605_prep_tables"])]]),
+      cloudConfirmsNeverRan: async () => true,
     });
     expect(plan.deletes.map((d) => d.path)).toEqual([foreign]);
+  });
+
+  it("cloud ledger is a second opinion: delete only when it confirms never-ran", async () => {
+    const paprDir = fs.mkdtempSync(path.join(os.tmpdir(), "deletes-"));
+    tmp.push(paprDir);
+    fs.mkdirSync(path.join(paprDir, "apps", "a1"), { recursive: true });
+    const a = "databases/prep/migrations/0007_gate_outstanding.sql";
+    const b = "databases/prep/migrations/0008_onsite.sql";
+    const run = (confirm?: (s: string, f: string) => Promise<boolean>) =>
+      planLocalDeletes({
+        paprDir,
+        appId: "a1",
+        wouldWalk: () => true,
+        present: new Set(),
+        roots: new Set(["databases/prep/migrations/"]),
+        cachedOids: { [a]: "o1", [b]: "o2" },
+        manifest: { files: new Map([[a, "o1"], [b, "o2"]]), approvedDeletes: new Set() } as never,
+        appliedBySlug: new Map([["prep", appliedSet(["0011_20261116001605_prep_tables"])]]),
+        ...(confirm ? { cloudConfirmsNeverRan: confirm } : {}),
+      });
+    // cloud ran 0008 (local ledger behind): only 0007 goes
+    const p1 = await run(async (_s, f) => f !== "0008_onsite.sql");
+    expect(p1.deletes.map((d) => d.path)).toEqual([a]);
+    // cloud unreachable: keep both
+    const p2 = await run(async () => { throw new Error("offline"); });
+    expect(p2.deletes).toEqual([]);
   });
 
   it("keepMigrationOnWeb: applied or unknown → keep", () => {

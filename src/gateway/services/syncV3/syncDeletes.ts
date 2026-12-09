@@ -123,8 +123,21 @@ export async function planLocalDeletes(input: {
   manifest: AppSyncManifest;
   /** Applied migration ids per schema-owned database folder (slug); null = ledger unreadable. */
   appliedBySlug?: ReadonlyMap<string, AppliedMigrations>;
+  /**
+   * Second opinion before a migration file leaves the web: true only when the
+   * team's cloud database confirms it never ran (this desktop's ledger can be
+   * behind). Unreachable / unknown → false → keep. Omitted → keep.
+   */
+  cloudConfirmsNeverRan?: (slug: string, file: string) => Promise<boolean>;
 }): Promise<LocalDeletePlan> {
   const { paprDir, appId, wouldWalk, present, roots, cachedOids, manifest, appliedBySlug } = input;
+  const keep = async (p: string): Promise<boolean> => {
+    if (keepMigrationOnWeb(p, appliedBySlug)) return true;
+    if (!isMigrationSqlRepoPath(p)) return false;
+    const [, slug, , file] = p.split("/");
+    const confirm = input.cloudConfirmsNeverRan;
+    return !(confirm && (await confirm(slug!, file!).catch(() => false)));
+  };
   const removed: Array<{ path: string; parentHash: string }> = [];
   const alreadyGone: string[] = [];
   // Never-track paths (db sidecars, media) are invisible to sync in both
@@ -135,7 +148,7 @@ export async function planLocalDeletes(input: {
     // Migrations the database ran are its history: never deleted from the
     // web. Ones it never ran (e.g. another database's files misfiled into this
     // folder) may go — keeping them is how copies re-propose them (PR #23).
-    if (keepMigrationOnWeb(p, appliedBySlug)) continue;
+    if (await keep(p)) continue;
     if (present.has(p) || !isUnderScannedRoot(p, roots)) continue;
     if (!(await isGone(paprDir, appId, p))) continue; // exists but no longer tracked: leave the web copy
     if (!(p in cachedOids)) {
@@ -148,7 +161,7 @@ export async function planLocalDeletes(input: {
   const webOnly: string[] = [];
   for (const p of Object.keys(cachedOids)) {
     if (manifest.files.has(p) || present.has(p) || WRITER_SCAFFOLD.has(p)) continue;
-    if (keepMigrationOnWeb(p, appliedBySlug)) continue;
+    if (await keep(p)) continue;
     if (isNeverTrackRepoPath(p)) continue;
     if (!isUnderScannedRoot(p, roots)) continue;
     if (await isGone(paprDir, appId, p)) webOnly.push(p);

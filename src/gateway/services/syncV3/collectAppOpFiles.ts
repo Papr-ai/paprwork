@@ -28,7 +28,7 @@ import {
 } from "../DatabaseRegistryService.js";
 import { computeBlobOidForContent } from "./computeParentHash.js";
 import { readOidCache } from "./OidCache.js";
-import { appliedSet, ledgerForFolder, type AppliedMigrations } from "../jobs/migrationOwnership.js";
+import { appliedSet, isAppliedMigration, ledgerForFolder, type AppliedMigrations } from "../jobs/migrationOwnership.js";
 import { readSyncManifest, updateSyncManifest } from "./SyncManifest.js";
 import {
   isUnderScannedRoot,
@@ -423,6 +423,37 @@ async function appliedMigrationsBySlug(
   return out;
 }
 
+/**
+ * Cloud ledger lookup for migration deletes, read lazily (once per database,
+ * only when a delete is actually planned). Any doubt — no cloud name, bridge
+ * off, unreadable or empty ledger — answers "not confirmed", so the file stays.
+ */
+async function cloudLedgerCheck(
+  paprDir: string,
+  appId: string,
+): Promise<(slug: string, file: string) => Promise<boolean>> {
+  const records = await readSchemaOwnerRecords(paprDir, appId);
+  const cache = new Map<string, Promise<AppliedMigrations>>();
+  const ledgerFor = (slug: string): Promise<AppliedMigrations> => {
+    let hit = cache.get(slug);
+    if (!hit) {
+      const record = records.find((r) => registrySlugFromLocalPath(r.localPath) === slug);
+      hit = record?.tursoShortName
+        ? import("../tursoReplica/tursoReplicaMigrationConflict.js")
+            .then((m) => m.readRemoteTursoMigrationIds(record.tursoShortName))
+            .then((ids) => appliedSet(ids))
+            .catch(() => null)
+        : Promise.resolve(null);
+      cache.set(slug, hit);
+    }
+    return hit;
+  };
+  return async (slug, file) => {
+    const cloud = await ledgerFor(slug);
+    return cloud !== null && !isAppliedMigration(file, cloud);
+  };
+}
+
 async function planDeletesFor(
   paprDir: string,
   appId: string,
@@ -431,6 +462,7 @@ async function planDeletesFor(
 ): Promise<LocalDeletePlan> {
   const manifest = await readSyncManifest(appId);
   const appliedBySlug = await appliedMigrationsBySlug(paprDir, appId);
+  const cloudConfirmsNeverRan = await cloudLedgerCheck(paprDir, appId);
   const plan = await planLocalDeletes({
     paprDir,
     appId,
@@ -440,6 +472,7 @@ async function planDeletesFor(
     cachedOids,
     manifest,
     appliedBySlug,
+    cloudConfirmsNeverRan,
   });
   if (plan.alreadyGone.length > 0) {
     await updateSyncManifest(appId, { remove: plan.alreadyGone });
