@@ -455,12 +455,26 @@ export async function trackAppFolderMirror(
   return removed;
 }
 
-/** The real database's ledger (not test copies or held proposals). */
-async function readRealLedgerIds(dbPath: string): Promise<Set<string> | null> {
-  const { queryRegistryDatabase } = await import("../jobs/registryDbSchemaReader.js");
-  const ledger = await queryRegistryDatabase({ dbPath }, "SELECT id FROM schema_migrations");
+/**
+ * The real database's ledger (not test copies or held proposals): this copy's
+ * own ledger plus the team's, which rides down with shared data. A teammate's
+ * own ledger only lists what ran on this machine, so reading it alone made
+ * Propose move team-applied migrations to _quarantine (dev, Dec 9: 21 files on
+ * Team Data 680, all already on the team database).
+ */
+export async function readRealLedgerIds(
+  dbPath: string,
+  query: (sql: string) => Promise<{ rows: Record<string, unknown>[] } | null> = async (sql) => {
+    const { queryRegistryDatabase } = await import("../jobs/registryDbSchemaReader.js");
+    return queryRegistryDatabase({ dbPath }, sql);
+  },
+): Promise<Set<string> | null> {
+  const ledger = await query("SELECT id FROM schema_migrations");
   if (!ledger) return null;
-  return new Set(ledger.rows.map((r) => String(r.id ?? "").replace(/\.sql$/, "")));
+  const ids = new Set(ledger.rows.map((r) => String(r.id ?? "").replace(/\.sql$/, "")));
+  const team = await query("SELECT id FROM _papr_schema_migrations").catch(() => null);
+  for (const r of team?.rows ?? []) ids.add(String(r.id ?? "").replace(/\.sql$/, ""));
+  return ids;
 }
 
 function isQuarantined(paprRoot: string, dbPath: string | undefined, fileName: string): boolean {
@@ -519,6 +533,26 @@ export async function registryMigrationMatches(
     }
   }
   return false;
+}
+
+/**
+ * Get updates on a copy that links a database it doesn't schema-own (a
+ * teammate on the team's data): write a missing migration into the database's
+ * folder. The AppService write path only writes for the owner, so the owner's
+ * new migrations failed here and held the copy's base commit back (dev, Dec 9:
+ * A's 0041 on B). Missing files only; the team database already ran it, the
+ * file just records it. Unlinked databases are never written.
+ */
+export async function mirrorLinkedMigrationForPull(
+  appId: string,
+  repoPath: string,
+  content: string,
+  opts: { dryRun?: boolean; paprRoot?: string } = {},
+): Promise<MirrorSchemaMigrationToRegistryOutcome> {
+  const paprRoot = opts.paprRoot ?? getPaprRoot();
+  const map = await linkedSlugMapForApp(paprRoot, path.join(getPaprAppsRoot(), appId));
+  for (const [k, v] of await resolveSchemaOwnerSlugMap(appId)) if (!map.has(k)) map.set(k, v);
+  return mirrorSchemaMigrationToRegistry({ appId, repoPath, content, paprRoot, slugMap: map, dryRun: opts.dryRun });
 }
 
 /** Slugs of every registry database an app links (data-sources.json), slug → db path. */
