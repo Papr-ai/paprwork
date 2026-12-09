@@ -59,3 +59,13 @@ describe("proposal.merged", () => {
     expect(pulled).toEqual([["src-app"]]);
   });
 });
+
+describe("merge while this copy has unsent edits (E2E #755)", () => {
+  it("still asks for a database pull of the app's linked databases", async () => {
+    const src = await import("node:fs").then((f) => f.readFileSync(
+      new URL("../../../src/gateway/services/cloudSync/proposalEvents.ts", import.meta.url), "utf8"));
+    const branch = src.slice(src.indexOf("if (await hasUnpublishedLocalEdits(id))"), src.indexOf("const { followUpContributeApprove }"));
+    expect(branch).toContain("await pullLinkedDatabases(id)");
+    expect(branch.indexOf("pullLinkedDatabases")).toBeLessThan(branch.indexOf("return;"));
+  });
+});

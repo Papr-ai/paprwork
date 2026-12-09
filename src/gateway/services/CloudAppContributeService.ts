@@ -1195,9 +1195,13 @@ export class CloudAppContributeService {
       status: submitted.status,
       stagedPaths,
       ...(submitted.publishedDirectly ? { publishedDirectly: true } : {}),
-      ...(submitted.publishNote || databaseNote
-        ? { publishNote: databaseNote ?? submitted.publishNote }
-        : {}),
+      // Published directly: the server ran any migration this desktop didn't, so
+      // a desktop "goes through review" note would contradict what happened.
+      ...(submitted.publishedDirectly
+        ? submitted.publishNote ? { publishNote: submitted.publishNote } : {}
+        : submitted.publishNote || databaseNote
+          ? { publishNote: databaseNote ?? submitted.publishNote }
+          : {}),
       ...(databasePublished ? { databasePublished: true } : {}),
     };
   }

@@ -11,6 +11,11 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let home = "";
+let me: string | undefined = "pub";
+vi.mock("../../../src/gateway/utils/paprUserId.js", async (orig) => ({
+  ...(await orig<object>()),
+  getPaprUserId: () => me,
+}));
 vi.mock("../../../src/core/utils/paprRoot.js", async (orig) => ({
   ...(await orig<object>()),
   getPaprAppsRoot: () => path.join(home, "apps"),
@@ -109,5 +114,43 @@ describe("shared-data install keeps the publisher as schema owner", () => {
     await write(path.join(home, "apps", PUBLISHER, "__papr__", "app-meta.json"), {});
     await write(path.join(home, "data", "databases.json"), { version: 1, databases: { [DB]: record(PUBLISHER) } });
     expect(isCollaboratorOnSharedDatabase(DB)).toBe(true);
+  });
+});
+
+describe("standalone copy recorded as owner of a team database (E2E #755)", () => {
+  const STANDALONE = "cea013fd-e1b6-4455-925c-3bed55fe2a18";
+  beforeEach(async () => {
+    home = mkdtempSync(path.join(os.tmpdir(), "collab-standalone-"));
+    // The team copy: shared-data install of someone else's app, linking DB.
+    const copy = path.join(home, "apps", COPY);
+    await write(path.join(copy, "data-sources.json"), {
+      sources: [{ id: `${DB}:contacts`, type: "sqlite", dbId: DB, alias: "contacts", tables: [] }],
+    });
+    await write(path.join(copy, "papr-cloud-lineage.json"), {
+      schemaVersion: "1.2.0", lineageId: "lin", mode: "track", databasePolicy: "shared",
+      source: { namespaceId: "ns", slug: "customer-contacts", userId: "pub", appId: PUBLISHER },
+    });
+    // A standalone copy on this desktop (no lineage) that the registry names as owner.
+    await write(path.join(home, "apps", STANDALONE, "metadata.json"), { id: STANDALONE });
+    await write(path.join(home, "data", "databases.json"), { version: 1, databases: { [DB]: record(STANDALONE) } });
+  });
+  afterEach(() => {
+    me = "pub";
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  });
+
+  it("teammate: another publisher's team copy links it, so this desktop is a collaborator", () => {
+    me = "teammate";
+    expect(isCollaboratorOnSharedDatabase(DB)).toBe(true);
+  });
+
+  it("publisher's own desktop: the team copy is its own app, the local owner stands", () => {
+    me = "pub";
+    expect(isCollaboratorOnSharedDatabase(DB)).toBe(false);
+  });
+
+  it("signed-out / unknown user: keep the local owner (no guessing)", () => {
+    me = undefined;
+    expect(isCollaboratorOnSharedDatabase(DB)).toBe(false);
   });
 });

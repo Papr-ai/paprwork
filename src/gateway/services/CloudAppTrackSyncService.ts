@@ -38,6 +38,7 @@ import {
 import { getAppService } from "./AppService.js";
 import { isUnlinkedDatabaseMigrationPath } from "./syncV3/syncPulledSchemaOwnerMigrations.js";
 import { isLocallyRebuiltAppPath } from "./syncV3/platformGeneratedAppPaths.js";
+import { sameExceptGeneratedAt } from "./cloudSync/contributeChangeSet.js";
 import { decideTrackPullAction } from "./cloudSync/trackPullOnPublishLogic.js";
 import type { InstallDeniedReason } from "./CloudAppInstallService.js";
 import { fetchPublisherRevisionSignedIn } from "./syncV3/checkPublisherUpstreamRevision.js";
@@ -550,6 +551,21 @@ export class CloudAppTrackSyncService {
           localHash === null ||
           localHash === snapshotHash ||
           snapshotHash === undefined;
+
+        // migrations/snapshot.json is generated from the schema, never hand-edited.
+        // One that differs from the web's only in generatedAt (stamped by
+        // whichever desktop regenerated it) is the same snapshot: take the web's
+        // bytes so it stops counting as a local edit (#1426 did this for the
+        // publisher's pull; teammate copies come through here).
+        if (
+          localContent !== undefined &&
+          /^databases\/[^/]+\/migrations\/snapshot\.json$/.test(filename) &&
+          sameExceptGeneratedAt(localContent, upstreamContent)
+        ) {
+          const written = await write(filename, upstreamContent);
+          (written ? updatedFiles : failedFiles).push(filename);
+          continue;
+        }
 
         // Platform-written files are never a collaborator's edit, so they can't
         // conflict. Generated output (dist/, __papr__/, backend bundle) follows
