@@ -14,10 +14,12 @@ import { fetchRuntimeRepoFile, fetchRuntimeRepoCredentials } from "./memoryRunti
 import { isDirectGithubRepoFetchEnabled } from "./cloudAppHostDirectGithub.js";
 import {
   fetchGithubBranchHead,
+  fetchGithubCommitTree,
   fetchGithubRepoTextFile,
   GithubRateLimitError,
   repoCredentialsCacheTtlMs,
 } from "./githubAppRepoClient.js";
+import { fileVersionFromBlobSha, revisionFromTree } from "../cloudSync/treeRevision.js";
 import {
   gcsCacheDeleteByApp,
   gcsCacheDeleteByNamespace,
@@ -99,7 +101,38 @@ const repoRefCache = new Map<string, TimedEntry<string>>();
  * credentials and would otherwise resolve "0" and overwrite the pin).
  */
 const pinnedCommitCache = new Map<string, TimedEntry<string>>();
-const PINNED_COMMIT_TTL_MS = 600_000;
+/**
+ * Short on purpose: after it expires the head lookup runs again, and if that
+ * fails the pinned commit is still the last known one (headLastKnown), so a
+ * short pin never rolls back. 10 min used to hide later commits from other paths.
+ */
+const PINNED_COMMIT_TTL_MS = 60_000;
+/**
+ * The publish notify reaches one Cloud Run instance. The pin is also written to
+ * the shared bucket so the other instances pick up the new commit when their
+ * own head lookup fails (it 403s from Cloud Run) instead of serving the old one.
+ */
+const SHARED_PIN_TTL_MS = 24 * 60 * 60 * 1000;
+const SHARED_PIN_READ_TTL_MS = 15_000;
+const sharedPinReadCache = new Map<string, TimedEntry<{ sha: string; at: number } | null>>();
+
+/**
+ * One file list per commit. A commit's tree never changes, so entries live
+ * until evicted; the revision and every file's ?v= come from it, and files are
+ * cached by blob sha (content), so a publish only refetches files that changed.
+ */
+interface CommitTree {
+  commit: string;
+  revision: string;
+  byPath: Map<string, string>;
+}
+const COMMIT_TREE_MAX_ENTRIES = 500;
+const commitTreeCache = new Map<string, CommitTree>();
+const commitTreeInflight = new Map<string, Promise<CommitTree | null>>();
+const commitTreeFailedUntil = new Map<string, number>();
+const COMMIT_TREE_BACKOFF_MS = 60_000;
+/** appId -> slug, learned from access checks; the commit notify only carries appId. */
+const appSlugByAppId = new Map<string, { slug: string; at: number }>();
 /** Failed head lookups (e.g. GitHub installation rate limit) — don't retry per request. */
 const headLookupFailedUntil = new Map<string, number>();
 const HEAD_LOOKUP_BACKOFF_MS = 60_000;
@@ -290,18 +323,7 @@ async function fetchRuntimeRepoFileOrigin(
   relativePath: string,
 ): Promise<{ content: string; contentType: string } | null> {
   if (isDirectGithubRepoFetchEnabled()) {
-    let credentials = readCachedRepoCredentials(auth);
-    if (!credentials) {
-      try {
-        credentials = await fetchRuntimeRepoCredentials(auth);
-        cacheRuntimeRepoCredentials(auth, credentials);
-      } catch (err) {
-        console.warn(
-          `[CloudAppHost] Runtime repo-credentials failed, falling back to memory repo-file: ` +
-            `${(err as Error).message}`,
-        );
-      }
-    }
+    const credentials = await getRepoCredentials(auth);
     if (credentials) {
       try {
         const ref = await resolveRepoRef(auth, credentials);
@@ -315,6 +337,209 @@ async function fetchRuntimeRepoFileOrigin(
     }
   }
   return fetchRuntimeRepoFile(auth, relativePath);
+}
+
+async function getRepoCredentials(
+  auth: AppRuntimeRouteAuth,
+): Promise<AppRuntimeRepoCredentials | undefined> {
+  let credentials = readCachedRepoCredentials(auth);
+  if (!credentials) {
+    try {
+      credentials = await fetchRuntimeRepoCredentials(auth);
+      cacheRuntimeRepoCredentials(auth, credentials);
+    } catch (err) {
+      console.warn(
+        `[CloudAppHost] Runtime repo-credentials failed, falling back to memory repo-file: ` +
+          `${(err as Error).message}`,
+      );
+    }
+  }
+  return credentials;
+}
+
+const FULL_SHA = /^[0-9a-f]{40}$/i;
+
+function toCommitTree(commit: string, files: { path: string; sha: string }[]): CommitTree | null {
+  // A listing with no index.html means the app prefix didn't match (or an odd
+  // repo layout): never let it turn every request into a 404.
+  if (!files.some((f) => f.path === "index.html")) return null;
+  return {
+    commit,
+    revision: revisionFromTree(files),
+    byPath: new Map(files.map((f) => [f.path, f.sha])),
+  };
+}
+
+async function loadCommitTree(
+  credentials: AppRuntimeRepoCredentials,
+  commit: string,
+): Promise<CommitTree | null> {
+  const key = `${credentials.githubOrg}/${credentials.repoName}/${credentials.repoPath}@${commit}`;
+  const hit = commitTreeCache.get(key);
+  if (hit) return hit;
+  if ((commitTreeFailedUntil.get(key) ?? 0) > Date.now()) return null;
+  const inflight = commitTreeInflight.get(key);
+  if (inflight) return inflight;
+  const sharedKey = `tree|${key}`;
+  const pending = (async (): Promise<CommitTree | null> => {
+    let files: { path: string; sha: string }[] | null = null;
+    if (isGcsSharedCacheEnabled()) {
+      const shared = await gcsCacheGet(sharedKey);
+      if (shared) {
+        try {
+          files = JSON.parse(shared.content) as { path: string; sha: string }[];
+        } catch {
+          files = null;
+        }
+      }
+    }
+    if (!files) {
+      files = await fetchGithubCommitTree(credentials, commit);
+      if (files && isGcsSharedCacheEnabled()) {
+        gcsCachePut(
+          sharedKey,
+          { content: JSON.stringify(files), contentType: "application/json" },
+          Date.now() + REPO_FILE_STALE_MS,
+        );
+      }
+    }
+    const tree = files ? toCommitTree(commit, files) : null;
+    if (!tree) {
+      commitTreeFailedUntil.set(key, Date.now() + COMMIT_TREE_BACKOFF_MS);
+      return null;
+    }
+    if (commitTreeCache.size >= COMMIT_TREE_MAX_ENTRIES) {
+      const oldest = commitTreeCache.keys().next().value;
+      if (oldest !== undefined) commitTreeCache.delete(oldest);
+    }
+    commitTreeCache.set(key, tree);
+    return tree;
+  })()
+    .catch((err: Error) => {
+      commitTreeFailedUntil.set(key, Date.now() + COMMIT_TREE_BACKOFF_MS);
+      console.warn(`[CloudAppHost] Commit tree lookup failed, reading by path: ${err.message.slice(0, 300)}`);
+      return null;
+    })
+    .finally(() => commitTreeInflight.delete(key));
+  commitTreeInflight.set(key, pending);
+  return pending;
+}
+
+/**
+ * The app's file list at the commit being served, or null (direct GitHub off,
+ * commit unknown, lookup failed) — callers then use today's by-path reads.
+ */
+async function getAppCommitTree(
+  auth: AppRuntimeRouteAuth,
+): Promise<{ tree: CommitTree; credentials: AppRuntimeRepoCredentials } | null> {
+  if (!isDirectGithubRepoFetchEnabled()) return null;
+  const credentials = await getRepoCredentials(auth);
+  if (!credentials) return null;
+  const ref = await resolveRepoRef(auth, credentials);
+  if (!ref || !FULL_SHA.test(ref)) return null;
+  const tree = await loadCommitTree(credentials, ref.toLowerCase());
+  return tree ? { tree, credentials } : null;
+}
+
+function normalizeAppPath(relativePath: string): string {
+  return relativePath.replace(/\\/g, "/").replace(/^\.?\/+/, "");
+}
+
+/**
+ * Content revision of the served commit: hash of every served file's blob sha
+ * (jobs/, databases/, data/, __papr__/ excluded). Moves on a CSS-only publish,
+ * stays put on a jobs-only one. Null when the file list is unavailable.
+ */
+export async function resolveAppContentRevision(auth: AppRuntimeRouteAuth): Promise<string | null> {
+  try {
+    return (await getAppCommitTree(auth))?.tree.revision ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Per-file ?v= values for the served commit (changes only when that file changes). */
+export async function resolveAppFileVersions(
+  auth: AppRuntimeRouteAuth,
+): Promise<((relativePath: string) => string | undefined) | null> {
+  try {
+    const found = await getAppCommitTree(auth);
+    if (!found) return null;
+    const { byPath } = found.tree;
+    return (relativePath) => {
+      const sha = byPath.get(normalizeAppPath(relativePath));
+      return sha ? fileVersionFromBlobSha(sha) : undefined;
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Read one file by blob sha: identical content is fetched once, whatever the commit. */
+async function fetchBlobFile(
+  credentials: AppRuntimeRepoCredentials,
+  commit: string,
+  relativePath: string,
+  blobSha: string,
+): Promise<{ content: string; contentType: string } | null> {
+  const ext = relativePath.slice(relativePath.lastIndexOf(".") + 1).toLowerCase();
+  const key = `blob:${blobSha}:${ext}`;
+  const entry = repoFileCache.get(key);
+  if (entry?.value) return entry.value;
+  if (isGcsSharedCacheEnabled()) {
+    const shared = await gcsCacheGet(key);
+    if (shared) {
+      const file = { content: shared.content, contentType: shared.contentType };
+      writeRepoFileEntry(key, file);
+      return file;
+    }
+  }
+  const file = await fetchGithubRepoTextFile(credentials, relativePath, undefined, commit);
+  if (file) {
+    writeRepoFileEntry(key, file);
+    if (isGcsSharedCacheEnabled()) {
+      gcsCachePut(key, file, Date.now() + REPO_FILE_STALE_MS);
+    }
+  }
+  return file;
+}
+
+/** Slug for a published app, if this instance has served it (no memory call). */
+export function lookupCachedSlugForApp(namespaceId: string, appId: string): string | null {
+  return appSlugByAppId.get(`${namespaceId}:${appId}`)?.slug ?? null;
+}
+
+async function readSharedPin(key: string): Promise<{ sha: string; at: number } | null> {
+  if (!isGcsSharedCacheEnabled()) return null;
+  const cached = readTimed(sharedPinReadCache, key);
+  if (cached !== undefined) return cached;
+  let pin: { sha: string; at: number } | null = null;
+  try {
+    const shared = await gcsCacheGet(`pin|${key}`);
+    if (shared) {
+      const parsed = JSON.parse(shared.content) as { sha?: string; at?: number };
+      if (parsed.sha && FULL_SHA.test(parsed.sha) && typeof parsed.at === "number") {
+        pin = { sha: parsed.sha.toLowerCase(), at: parsed.at };
+      }
+    }
+  } catch {
+    pin = null;
+  }
+  writeTimed(sharedPinReadCache, key, pin, SHARED_PIN_READ_TTL_MS);
+  return pin;
+}
+
+/** Head lookup failed: newest of this instance's last known commit and the shared publish pin. */
+async function fallbackRef(
+  key: string,
+  lastKnown: { sha: string; at: number } | undefined,
+): Promise<string | undefined> {
+  const pin = await readSharedPin(key);
+  if (pin && (!lastKnown || pin.at > lastKnown.at)) {
+    headLastKnown.set(key, { sha: pin.sha, at: pin.at });
+    return pin.sha;
+  }
+  return lastKnown?.sha;
 }
 
 async function resolveRepoRef(
@@ -336,10 +561,10 @@ async function resolveRepoRef(
     lastKnown && now - lastKnown.at < HEAD_LAST_KNOWN_MAX_AGE_MS ? lastKnown : undefined;
   if (headRateLimitedUntil > now) {
     // Budget is gone: last known commit beats a doomed call (and beats branch reads).
-    return usableLastKnown?.sha;
+    return fallbackRef(key, usableLastKnown);
   }
   if ((headLookupFailedUntil.get(key) ?? 0) > now) {
-    return usableLastKnown?.sha;
+    return fallbackRef(key, usableLastKnown);
   }
   const inflight = repoRefInflight.get(key);
   if (inflight) {
@@ -363,12 +588,12 @@ async function resolveRepoRef(
               `${Math.round((until - Date.now()) / 1000)}s`,
           );
         }
-        return usableLastKnown?.sha;
+        return fallbackRef(key, usableLastKnown);
       }
       // Fall back to the last known commit, else branch-name reads (old behaviour).
       headLookupFailedUntil.set(key, Date.now() + HEAD_LOOKUP_BACKOFF_MS);
       console.warn(`[CloudAppHost] Head SHA lookup failed, reading by branch: ${err.message.slice(0, 420)}`);
-      return usableLastKnown?.sha;
+      return fallbackRef(key, usableLastKnown);
     })
     .finally(() => repoRefInflight.delete(key));
   repoRefInflight.set(key, pending);
@@ -391,7 +616,18 @@ export function pinPublishedAppCommit(namespaceId: string, slug: string, commitS
   // A published commit is newer than any earlier head answer: make it the
   // fallback too, so an expired pin during a GitHub pause never rolls back.
   // No ETag: the next lookup is a full one.
-  headLastKnown.set(`${namespaceId}:${slug}`, { sha, at: Date.now() });
+  const at = Date.now();
+  headLastKnown.set(`${namespaceId}:${slug}`, { sha, at });
+  sharedPinReadCache.delete(`${namespaceId}:${slug}`);
+  if (isGcsSharedCacheEnabled()) {
+    // Outside the namespace:slug: prefix, so the invalidation that runs just
+    // before this (an async prefix delete) can't remove it.
+    gcsCachePut(
+      `pin|${namespaceId}:${slug}`,
+      { content: JSON.stringify({ sha: sha.toLowerCase(), at }), contentType: "application/json" },
+      at + SHARED_PIN_TTL_MS,
+    );
+  }
 }
 
 function writeRepoFileEntry(
@@ -431,6 +667,21 @@ export async function fetchCachedRuntimeRepoFile(
     strict?: boolean;
   },
 ): Promise<{ content: string; contentType: string } | null> {
+  // Preferred path: the commit's file list says which blob this path is, and
+  // blobs are cached by content — exact for every commit, never stale.
+  try {
+    const found = await getAppCommitTree(auth);
+    if (found) {
+      const blobSha = found.tree.byPath.get(normalizeAppPath(relativePath));
+      if (!blobSha) return null; // not in this commit
+      const file = await fetchBlobFile(found.credentials, found.tree.commit, relativePath, blobSha);
+      if (file) return file;
+    }
+  } catch (err) {
+    // Fall through to the by-path read; with strict it rethrows if origin is really down.
+    console.warn(`[CloudAppHost] Blob read failed for ${relativePath}, reading by path: ${(err as Error).message.slice(0, 200)}`);
+  }
+
   const revision = await getAppCacheRevision(auth, opts?.bypassFresh === true);
   const key = repoFileCacheKey(auth, revision, relativePath);
   const now = Date.now();
@@ -608,6 +859,12 @@ export async function validateCachedAccess(
   // Do not negative-cache denials — shared cookies can briefly point at the wrong app.
   if (access !== null) {
     writeTimed(accessCache, key, access, ACCESS_TTL_MS);
+    if (access.appId) {
+      appSlugByAppId.set(`${runtimeAuth.namespaceId}:${access.appId}`, {
+        slug: runtimeAuth.slug,
+        at: Date.now(),
+      });
+    }
   }
   return access;
 }
@@ -688,6 +945,11 @@ export function resetCloudAppHostCachesForTests(): void {
   headLookupFailedUntil.clear();
   headLastKnown.clear();
   headRateLimitedUntil = 0;
+  sharedPinReadCache.clear();
+  commitTreeCache.clear();
+  commitTreeInflight.clear();
+  commitTreeFailedUntil.clear();
+  appSlugByAppId.clear();
 }
 
 function invalidateAccessCacheByPrefix(prefix: string): void {
