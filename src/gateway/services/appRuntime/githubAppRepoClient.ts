@@ -5,6 +5,7 @@
 
 import { getMiniAppContentType } from "../../utils/miniAppStaticAssets.js";
 import type { AppRuntimeRepoCredentials } from "./types.js";
+import { toAppRelativePath } from "../cloudSync/treeRevision.js";
 
 function normalizeRelativePath(relativePath: string): string {
   const normalized = relativePath.replace(/\\/g, "/").trim().replace(/^\/+/, "");
@@ -176,4 +177,62 @@ export async function fetchGithubBranchHeadSha(
     throw new Error("unreachable: 304 without an ETag");
   }
   return result.sha;
+}
+
+export interface GithubTreeFile {
+  /** Path relative to the app folder (credentials.repoPath stripped). */
+  path: string;
+  /** Git blob sha: changes exactly when the file's bytes change. */
+  sha: string;
+}
+
+/**
+ * Every file of the app at one commit, with its blob sha. One API call per
+ * commit; a commit's tree never changes, so callers can cache it for good.
+ * Null when the commit is unknown or GitHub truncated the listing (huge repos):
+ * callers fall back to reading files by name.
+ */
+export async function fetchGithubCommitTree(
+  credentials: AppRuntimeRepoCredentials,
+  commitSha: string,
+  timeoutMs = 15_000,
+): Promise<GithubTreeFile[] | null> {
+  const url =
+    `https://api.github.com/repos/${credentials.githubOrg}/` +
+    `${credentials.repoName}/git/trees/${encodeURIComponent(commitSha)}?recursive=1`;
+  const res = await fetch(url, {
+    method: "GET",
+    headers: {
+      Authorization: `token ${credentials.token}`,
+      Accept: "application/vnd.github+json",
+      "User-Agent": "papr-cloud-app-host",
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (res.status === 404 || res.status === 422) {
+    return null;
+  }
+  if (!res.ok) {
+    const body = (await res.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200);
+    const message = `GitHub tree lookup failed (${res.status}) for ${credentials.repoName}: ${body}`;
+    const resetAt = rateLimitResetAt(res, Date.now());
+    if (resetAt !== null) {
+      throw new GithubRateLimitError(message, resetAt);
+    }
+    throw new Error(message);
+  }
+  const payload = (await res.json()) as {
+    truncated?: boolean;
+    tree?: Array<{ path?: string; type?: string; sha?: string }>;
+  };
+  if (payload.truncated || !Array.isArray(payload.tree)) {
+    return null;
+  }
+  const files: GithubTreeFile[] = [];
+  for (const entry of payload.tree) {
+    if (entry.type !== "blob" || !entry.path || !entry.sha) continue;
+    const rel = toAppRelativePath(entry.path, credentials.repoPath);
+    if (rel) files.push({ path: rel, sha: entry.sha.toLowerCase() });
+  }
+  return files;
 }
