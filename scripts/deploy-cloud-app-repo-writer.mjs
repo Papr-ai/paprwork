@@ -78,16 +78,28 @@ const project = getArg(
 );
 const region = getArg("region", process.env.GCP_APPS_REGION ?? "us-west1");
 const service = getArg("service", "app-repo-writer");
+// app-repo-writer-dev talks to the dev memory server, host and gateway. Without
+// these defaults a dev deploy silently pointed the dev writer at production.
+const isDevService = service.endsWith("-dev");
+const DEV_DEFAULTS = {
+  memoryUrl: "https://memoryserver-development-7dckb3v3oa-uw.a.run.app",
+  appHostUrl: "https://papr-cloud-app-host-dev-7dckb3v3oa-uw.a.run.app",
+  gatewayUrl: "https://papr-cloud-agent-gateway-dev-7dckb3v3oa-uw.a.run.app",
+};
 const memoryUrl =
   getArg("memory-url", process.env.PAPR_MEMORY_SERVER_URL) ??
-  "https://memory.papr.ai";
+  (isDevService ? DEV_DEFAULTS.memoryUrl : "https://memory.papr.ai");
 const appHostUrl = (
   getArg("app-host-url", process.env.PAPR_CLOUD_APPS_HOST) ??
-  "https://papr-cloud-app-host-223473570766.us-west1.run.app"
+  (isDevService
+    ? DEV_DEFAULTS.appHostUrl
+    : "https://papr-cloud-app-host-223473570766.us-west1.run.app")
 ).replace(/\/$/, "");
 const gatewayUrl = (
   getArg("gateway-url", process.env.CLOUD_AGENT_GATEWAY_URL) ??
-  "https://papr-cloud-agent-gateway-223473570766.us-west1.run.app"
+  (isDevService
+    ? DEV_DEFAULTS.gatewayUrl
+    : "https://papr-cloud-agent-gateway-223473570766.us-west1.run.app")
 ).replace(/\/$/, "");
 const skipWebhook = args.includes("--skip-webhook");
 const committedWebhookUrl = skipWebhook
@@ -106,7 +118,14 @@ const committedGatewayWebhookUrl = skipWebhook
         process.env.PAPR_APP_REPO_COMMITTED_GATEWAY_WEBHOOK_URL,
       ) ?? `${gatewayUrl}/internal/app-repo-committed`
     ).replace(/\/$/, "");
-const appHostSecretName = "papr-cloud-app-host-key";
+// The host checks this key on /internal/app-repo-committed. Dev and prod hosts
+// use different keys, so a dev writer holding the prod key gets 401 on every
+// commit notification and published edits only show up after the host's own
+// refresh. Follow the service name unless told otherwise.
+const appHostSecretName = getArg(
+  "app-host-secret",
+  isDevService ? "papr-cloud-app-host-key-dev" : "papr-cloud-app-host-key",
+);
 const gatewaySecretName = "papr-cloud-agent-gateway-key";
 
 function fail(msg) {
