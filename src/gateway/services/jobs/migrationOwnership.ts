@@ -23,9 +23,12 @@ export function appliedSet(ids: readonly string[] | null | undefined): AppliedMi
   return new Set(ids.map(normalizeMigrationId).filter(Boolean));
 }
 
-function headOf(applied: ReadonlySet<string>): string {
-  let head = "";
-  for (const id of applied) if (id > head) head = id;
+/** NNNN_… ids only: a non-numbered ledger id ("init") would sort after every number. */
+const NUMBERED_ID = /^\d{4}_/;
+
+function headOf(applied: ReadonlySet<string>): string | null {
+  let head: string | null = null;
+  for (const id of applied) if (NUMBERED_ID.test(id) && (head === null || id > head)) head = id;
   return head;
 }
 
@@ -39,9 +42,11 @@ const STAMPED_ID = /^\d{4}_\d{14}_/;
 export function migrationBelongs(file: string, applied: AppliedMigrations): boolean {
   if (!applied || applied.size === 0) return true;
   const id = normalizeMigrationId(file);
+  const head = headOf(applied);
+  if (head === null) return true; // no numbered history to compare against
   // Stamped files may sort before the head (a teammate's parallel migration):
   // they are never another database's history, so they always belong.
-  return applied.has(id) || id > headOf(applied) || STAMPED_ID.test(id);
+  return applied.has(id) || id > head || STAMPED_ID.test(id) || !NUMBERED_ID.test(id);
 }
 
 /** .sql files in the folder that never ran on its database and predate its latest migration. */

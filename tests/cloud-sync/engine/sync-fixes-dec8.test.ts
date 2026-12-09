@@ -107,6 +107,13 @@ describe("a migrations folder holds only its own database's migrations", () => {
   it("a teammate's stamped migration older than the head still belongs", () => {
     expect(migrationBelongs("0010_20261120000000_parallel.sql", applied)).toBe(true);
   });
+  it("non-numbered ledger ids don't become the head", () => {
+    const odd = appliedSet(["init", "0003_x"]);
+    expect(migrationBelongs("0002_y.sql", odd)).toBe(false);
+    expect(migrationBelongs("0004_y.sql", odd)).toBe(true);
+    expect(migrationBelongs("0001_a.sql", appliedSet(["init", "seed"]))).toBe(true);
+    expect(migrationBelongs("cleanup.sql", applied)).toBe(true);
+  });
   it("unknown or empty ledger: no judgement", () => {
     expect(migrationBelongs("0001_init.sql", null)).toBe(true);
     expect(migrationBelongs("0001_init.sql", appliedSet([]))).toBe(true);
