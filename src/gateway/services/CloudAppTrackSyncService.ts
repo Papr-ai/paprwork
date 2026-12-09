@@ -644,6 +644,20 @@ export class CloudAppTrackSyncService {
           continue;
         }
 
+        // A linked database this copy doesn't schema-own (team data): the
+        // owner's new migrations go into the database folder, missing only.
+        if (localContent === undefined && /^databases\/[^/]+\/migrations\/[^/]+\.sql$/.test(filename)) {
+          const outcome = await mirrorLinkedMigrationForPull(appId, filename, upstreamContent, { dryRun });
+          if (outcome.kind === "unchanged") {
+            skippedFiles.push(filename);
+            continue;
+          }
+          if (outcome.kind === "written") {
+            updatedFiles.push(filename);
+            continue;
+          }
+        }
+
         const written = await write(filename, upstreamContent);
         (written ? updatedFiles : failedFiles).push(filename);
       }

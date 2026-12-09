@@ -535,6 +535,26 @@ export async function registryMigrationMatches(
   return false;
 }
 
+/**
+ * Get updates on a copy that links a database it doesn't schema-own (a
+ * teammate on the team's data): write a missing migration into the database's
+ * folder. The AppService write path only writes for the owner, so the owner's
+ * new migrations failed here and held the copy's base commit back (dev, Dec 9:
+ * A's 0041 on B). Missing files only; the team database already ran it, the
+ * file just records it. Unlinked databases are never written.
+ */
+export async function mirrorLinkedMigrationForPull(
+  appId: string,
+  repoPath: string,
+  content: string,
+  opts: { dryRun?: boolean; paprRoot?: string } = {},
+): Promise<MirrorSchemaMigrationToRegistryOutcome> {
+  const paprRoot = opts.paprRoot ?? getPaprRoot();
+  const map = await linkedSlugMapForApp(paprRoot, path.join(getPaprAppsRoot(), appId));
+  for (const [k, v] of await resolveSchemaOwnerSlugMap(appId)) if (!map.has(k)) map.set(k, v);
+  return mirrorSchemaMigrationToRegistry({ appId, repoPath, content, paprRoot, slugMap: map, dryRun: opts.dryRun });
+}
+
 /** Slugs of every registry database an app links (data-sources.json), slug → db path. */
 async function linkedSlugMapForApp(paprRoot: string, appDir: string): Promise<Map<string, string>> {
   const map = new Map<string, string>();
