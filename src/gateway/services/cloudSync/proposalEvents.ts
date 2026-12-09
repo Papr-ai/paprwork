@@ -431,6 +431,10 @@ function defaultMerged(sourceAppIds: string[]): void {
       // edits nothing is applied; the chip shows Get updates instead.
       if (await hasUnpublishedLocalEdits(id)) {
         notifyCloudSyncItemsStale(id);
+        // Code waits for consent, but the team's data doesn't: a merged schema
+        // change is already live on the shared database. Pull it now instead of
+        // on the next periodic pull (E2E #755: ~12 min behind).
+        await pullLinkedDatabases(id);
         return;
       }
       const { followUpContributeApprove } = await import("../contributeApproveFollowUp.js");
@@ -439,6 +443,16 @@ function defaultMerged(sourceAppIds: string[]): void {
       console.warn(`[CloudSync] Pull after Maintainer merge failed for ${id}:`, err.message.slice(0, 120));
     });
   }
+}
+
+async function pullLinkedDatabases(appId: string): Promise<void> {
+  const { getPaprAppsRoot } = await import("../../../core/utils/paprRoot.js");
+  const { dbIdsInDataSources } = await import("../sharedPrimaryTursoResolve.js");
+  const raw = await fs.readFile(path.join(getPaprAppsRoot(), appId, "data-sources.json"), "utf8").catch(() => undefined);
+  const dbIds = dbIdsInDataSources(raw);
+  if (dbIds.length === 0) return;
+  const { scheduleTursoPullForDbIds } = await import("../tursoPullScheduler.js");
+  scheduleTursoPullForDbIds(dbIds);
 }
 
 async function hasUnpublishedLocalEdits(appId: string): Promise<boolean> {

@@ -16,6 +16,7 @@ import {
   tursoNameForRecord,
 } from "./DatabaseRegistryService.js";
 import type { SharedPrimaryTursoEntry } from "./sharedPrimaryTursoStore.js";
+import { getPaprUserId } from "../utils/paprUserId.js";
 
 export function lineageUsesSharedPrimaryDatabase(
   lineage: CloudAppLineageFile,
@@ -278,7 +279,12 @@ export function isCollaboratorOnSharedDatabase(dbId: string): boolean {
         // install recorded itself as owner (publisher id remapped to copy id).
         const ownerLineage = readLineageSync(ownerDir);
         if (!ownerLineage || !lineageUsesSharedPrimaryDatabase(ownerLineage)) {
-          return false;
+          // A local app that isn't a shared-data install is recorded as owner.
+          // That is this desktop's own database, unless a team copy here links
+          // the same database from SOMEONE ELSE's app: then the owner record is
+          // a stale claim by a standalone copy (E2E #755: "Team Data 680_2"
+          // made a Maintainer's desktop skip the team database step).
+          return linkedByAnotherPublishersTeamCopy(dbId, appsRoot);
         }
       }
     } catch {
@@ -298,6 +304,28 @@ export function isCollaboratorOnSharedDatabase(dbId: string): boolean {
       continue;
     }
     if (teamDbIdsForCopy(appId, appDir, lineage).includes(dbId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A shared-data copy here links `dbId`, published by a known user who isn't us. */
+function linkedByAnotherPublishersTeamCopy(dbId: string, appsRoot: string): boolean {
+  const me = getPaprUserId()?.trim();
+  if (!me) return false; // can't tell who we are: keep the local owner
+  let appIds: string[];
+  try {
+    appIds = readdirSync(appsRoot);
+  } catch {
+    return false;
+  }
+  for (const appId of appIds) {
+    const appDir = path.join(appsRoot, appId);
+    const lineage = readLineageSync(appDir);
+    if (!lineage || !lineageUsesSharedPrimaryDatabase(lineage)) continue;
+    const publisher = lineage.source?.userId?.trim();
+    if (publisher && publisher !== me && teamDbIdsForCopy(appId, appDir, lineage).includes(dbId)) {
       return true;
     }
   }
