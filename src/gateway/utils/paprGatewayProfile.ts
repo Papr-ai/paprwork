@@ -57,10 +57,12 @@ export function getGatewayPaprProfile(): GatewayPaprProfile {
 
 export function getPaprWorkspaceId(): string | undefined {
   const envId = process.env.PAPR_WORKSPACE_ID?.trim();
-  if (envId) {
+  // Desktop: the spawn env is whoever was signed in at gateway start, so the
+  // profile (rewritten on every sign-in) wins. Cloud agent runs: env is the run's.
+  if (envId && process.env.GATEWAY_MODE === "cloud_agent") {
     return envId;
   }
-  return getGatewayPaprProfile().paprWorkspaceId;
+  return getGatewayPaprProfile().paprWorkspaceId || envId || undefined;
 }
 
 export function invalidateGatewayPaprProfileCache(): void {
