@@ -699,10 +699,18 @@ async function copyRegistryDatabaseFiles(input: {
         if (input.schemaOnly) {
           const migrationsDir = path.join(sourceSlugDir, "migrations");
           if (await pathExists(migrationsDir)) {
+            // Match by database, not folder name: copy only migrations the
+            // source database ran (or newer), never another database's files.
+            const { listAppliedMigrationIds } = await import("./cloudSync/cloudAppMeta.js");
+            const { migrationCopyFilterFor } = await import("./jobs/migrationOwnership.js");
+            const filter = await migrationCopyFilterFor(
+              migrationsDir,
+              sourcePath ? await listAppliedMigrationIds(sourcePath, sourceDbId).catch(() => null) : null,
+            );
             await fs.cp(
               migrationsDir,
               path.join(targetSlugDir, "migrations"),
-              { recursive: true },
+              { recursive: true, filter },
             );
           }
         } else {

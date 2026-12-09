@@ -12,6 +12,7 @@ import { isNeverTrackRepoPath } from "../appRepoWriter/abuseFilter.js";
 import { parseMonolithicJobJson } from "../jobs/jobRuntimeFields.js";
 import { computeBlobOidForContent } from "./computeParentHash.js";
 import { MASS_DELETE_THRESHOLD, type AppSyncManifest } from "./SyncManifest.js";
+import { isAppliedMigration, type AppliedMigrations } from "../jobs/migrationOwnership.js";
 
 /** Files the writer puts in a new repo. Never the user's; never offered for removal. */
 const WRITER_SCAFFOLD = new Set(["README.md", ".gitignore"]);
@@ -28,9 +29,25 @@ export function localPathForRepoPath(paprDir: string, appId: string, repoPath: s
   return path.join(paprDir, "apps", appId, ...parts);
 }
 
-/** databases/{slug}/migrations/*.sql — applied history, never deleted by sync. */
+/** databases/{slug}/migrations/*.sql */
 export function isMigrationSqlRepoPath(repoPath: string): boolean {
   return /^databases\/[^/]+\/migrations\/[^/]+\.sql$/i.test(repoPath);
+}
+
+/**
+ * A migration file publish must keep on the web even though it's gone here:
+ * its database ran it (applied history is append-only), or we can't read the
+ * database's ledger to tell. A file its database never ran — misfiled from
+ * another database, or written and dropped before applying — can go.
+ */
+export function keepMigrationOnWeb(
+  repoPath: string,
+  appliedBySlug: ReadonlyMap<string, AppliedMigrations> | undefined,
+): boolean {
+  if (!isMigrationSqlRepoPath(repoPath)) return false;
+  const [, slug, , file] = repoPath.split("/");
+  const applied = appliedBySlug?.get(slug!) ?? null;
+  return applied === null || isAppliedMigration(file!, applied);
 }
 
 export async function readJobConfigJson(fullPath: string): Promise<string> {
@@ -104,8 +121,10 @@ export async function planLocalDeletes(input: {
   roots: ReadonlySet<string>;
   cachedOids: Readonly<Record<string, string>>;
   manifest: AppSyncManifest;
+  /** Applied migration ids per schema-owned database folder (slug); null = ledger unreadable. */
+  appliedBySlug?: ReadonlyMap<string, AppliedMigrations>;
 }): Promise<LocalDeletePlan> {
-  const { paprDir, appId, wouldWalk, present, roots, cachedOids, manifest } = input;
+  const { paprDir, appId, wouldWalk, present, roots, cachedOids, manifest, appliedBySlug } = input;
   const removed: Array<{ path: string; parentHash: string }> = [];
   const alreadyGone: string[] = [];
   // Never-track paths (db sidecars, media) are invisible to sync in both
@@ -113,12 +132,10 @@ export async function planLocalDeletes(input: {
   // single stale sidecar delete would block every publish.
   for (const [p, baseOid] of manifest.files) {
     if (!wouldWalk(p)) continue;
-    // Migration files are the database's history, append-only (the pull side
-    // and the proposal server already refuse to delete them). A local
-    // migrations folder that was reset/consolidated must not erase applied
-    // history from the web: copies made before that still hold the files and
-    // re-propose them as "new" (0001–0010 prep migrations, PR #23).
-    if (isMigrationSqlRepoPath(p)) continue;
+    // Migrations the database ran are its history: never deleted from the
+    // web. Ones it never ran (e.g. another database's files misfiled into this
+    // folder) may go — keeping them is how copies re-propose them (PR #23).
+    if (keepMigrationOnWeb(p, appliedBySlug)) continue;
     if (present.has(p) || !isUnderScannedRoot(p, roots)) continue;
     if (!(await isGone(paprDir, appId, p))) continue; // exists but no longer tracked: leave the web copy
     if (!(p in cachedOids)) {
@@ -131,7 +148,7 @@ export async function planLocalDeletes(input: {
   const webOnly: string[] = [];
   for (const p of Object.keys(cachedOids)) {
     if (manifest.files.has(p) || present.has(p) || WRITER_SCAFFOLD.has(p)) continue;
-    if (isMigrationSqlRepoPath(p)) continue;
+    if (keepMigrationOnWeb(p, appliedBySlug)) continue;
     if (isNeverTrackRepoPath(p)) continue;
     if (!isUnderScannedRoot(p, roots)) continue;
     if (await isGone(paprDir, appId, p)) webOnly.push(p);

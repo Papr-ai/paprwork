@@ -911,8 +911,17 @@ export class BundleService {
         const migrationsSrc = path.join(path.dirname(localPath), "migrations");
         let migrationsPath: string | undefined;
         if (existsSync(migrationsSrc)) {
+          // Only this database's migrations: files it never ran that predate
+          // its latest are another database's history (misfiled copies).
+          const { listAppliedMigrationIds } = await import("./cloudSync/cloudAppMeta.js");
+          const { migrationCopyFilterFor } = await import("./jobs/migrationOwnership.js");
+          const filter = await migrationCopyFilterFor(
+            migrationsSrc,
+            await listAppliedMigrationIds(localPath, source.dbId).catch(() => null),
+          );
           await fs.cp(migrationsSrc, path.join(bundleDir, "migrations"), {
             recursive: true,
+            filter,
           });
           migrationsPath = path.posix.join("databases", source.dbId, "migrations");
         }

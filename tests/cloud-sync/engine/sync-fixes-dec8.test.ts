@@ -9,7 +9,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { isMigrationSqlRepoPath, planLocalDeletes } from "../../../src/gateway/services/syncV3/syncDeletes.js";
+import { isMigrationSqlRepoPath, keepMigrationOnWeb, planLocalDeletes } from "../../../src/gateway/services/syncV3/syncDeletes.js";
+import {
+  appliedSet,
+  foreignMigrations,
+  ledgerForFolder,
+  migrationBelongs,
+  migrationCopyFilter,
+} from "../../../src/gateway/services/jobs/migrationOwnership.js";
 import { isSchemaSnapshotRepoPath } from "../../../src/gateway/services/syncV3/pullAppCodeFromRepo.js";
 import { sameExceptGeneratedAt } from "../../../src/gateway/services/cloudSync/contributeChangeSet.js";
 import { appendStaticAssetCacheBusters } from "../../../src/gateway/utils/miniAppBuild.js";
@@ -20,7 +27,7 @@ afterEach(() => {
 });
 
 describe("publish keeps applied migration history on the web", () => {
-  it("a migration file gone locally is not deleted from the web", async () => {
+  it("a migration file gone locally is not deleted when the ledger is unknown", async () => {
     const paprDir = fs.mkdtempSync(path.join(os.tmpdir(), "deletes-"));
     tmp.push(paprDir);
     fs.mkdirSync(path.join(paprDir, "apps", "a1"), { recursive: true });
@@ -37,6 +44,33 @@ describe("publish keeps applied migration history on the web", () => {
     });
     expect(plan.deletes.map((d) => d.path)).toEqual([code]);
     expect(plan.webOnly).not.toContain(mig);
+  });
+
+  it("deletes a migration the database never ran, keeps ones it ran", async () => {
+    const paprDir = fs.mkdtempSync(path.join(os.tmpdir(), "deletes-"));
+    tmp.push(paprDir);
+    fs.mkdirSync(path.join(paprDir, "apps", "a1"), { recursive: true });
+    const ran = "databases/prep/migrations/0011_20261116001605_prep_tables.sql";
+    const foreign = "databases/prep/migrations/0007_gate_outstanding.sql";
+    const plan = await planLocalDeletes({
+      paprDir,
+      appId: "a1",
+      wouldWalk: () => true,
+      present: new Set(),
+      roots: new Set(["databases/prep/migrations/"]),
+      cachedOids: { [ran]: "o1", [foreign]: "o2" },
+      manifest: { files: new Map([[ran, "o1"], [foreign, "o2"]]), approvedDeletes: new Set() } as never,
+      appliedBySlug: new Map([["prep", appliedSet(["0001_baseline", "0011_20261116001605_prep_tables"])]]),
+    });
+    expect(plan.deletes.map((d) => d.path)).toEqual([foreign]);
+  });
+
+  it("keepMigrationOnWeb: applied or unknown → keep", () => {
+    const m = new Map([["prep", appliedSet(["0011_x"])]]);
+    expect(keepMigrationOnWeb("databases/prep/migrations/0011_x.sql", m)).toBe(true);
+    expect(keepMigrationOnWeb("databases/prep/migrations/0002_y.sql", m)).toBe(false);
+    expect(keepMigrationOnWeb("databases/other/migrations/0002_y.sql", m)).toBe(true);
+    expect(keepMigrationOnWeb("pages/a.ts", m)).toBe(false);
   });
 
   it("recognises migration sql paths only", () => {
@@ -58,6 +92,35 @@ describe("pull: snapshot.json is generated", () => {
     const c = JSON.stringify({ schema: ["CREATE TABLE t (a, b)"], generatedAt: "2026-12-08T09:00:00Z" });
     expect(sameExceptGeneratedAt(a, b)).toBe(true);
     expect(sameExceptGeneratedAt(a, c)).toBe(false);
+  });
+});
+
+describe("a migrations folder holds only its own database's migrations", () => {
+  const applied = appliedSet(["0001_baseline", "0011_20261116001605_prep_tables"]);
+  it("never-run files older than the database's latest are foreign", () => {
+    const files = ["0001_baseline.sql", "0001_init.sql", "0007_gate_outstanding.sql", "0011_20261116001605_prep_tables.sql", "snapshot.json"];
+    expect(foreignMigrations(files, applied)).toEqual(["0001_init.sql", "0007_gate_outstanding.sql"]);
+  });
+  it("files newer than everything applied belong (written, not run yet)", () => {
+    expect(migrationBelongs("0012_20261209000000_new.sql", applied)).toBe(true);
+  });
+  it("a teammate's stamped migration older than the head still belongs", () => {
+    expect(migrationBelongs("0010_20261120000000_parallel.sql", applied)).toBe(true);
+  });
+  it("unknown or empty ledger: no judgement", () => {
+    expect(migrationBelongs("0001_init.sql", null)).toBe(true);
+    expect(migrationBelongs("0001_init.sql", appliedSet([]))).toBe(true);
+  });
+  it("a ledger naming none of the folder's files is not trusted", () => {
+    expect(ledgerForFolder(appliedSet(["1", "2"]), ["0001_init.sql", "0002_x.sql"])).toBeNull();
+    expect(ledgerForFolder(applied, ["0001_baseline.sql", "0007_gate_outstanding.sql"])).toBe(applied);
+  });
+  it("copy filter skips only foreign .sql", () => {
+    const f = migrationCopyFilter(applied);
+    expect(f("/x/migrations")).toBe(true);
+    expect(f("/x/migrations/snapshot.json")).toBe(true);
+    expect(f("/x/migrations/0007_gate_outstanding.sql")).toBe(false);
+    expect(f("/x/migrations/0011_20261116001605_prep_tables.sql")).toBe(true);
   });
 });
 

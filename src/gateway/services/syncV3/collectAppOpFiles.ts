@@ -28,6 +28,7 @@ import {
 } from "../DatabaseRegistryService.js";
 import { computeBlobOidForContent } from "./computeParentHash.js";
 import { readOidCache } from "./OidCache.js";
+import { appliedSet, ledgerForFolder, type AppliedMigrations } from "../jobs/migrationOwnership.js";
 import { readSyncManifest, updateSyncManifest } from "./SyncManifest.js";
 import {
   isUnderScannedRoot,
@@ -402,6 +403,26 @@ async function walkAppForSync(paprDir: string, appId: string): Promise<AppWalk> 
   return { candidates, present: new Set(candidates.map((c) => c.repoPath)), roots };
 }
 
+/** Applied migrations per schema-owned database folder; null when the ledger can't be read. */
+async function appliedMigrationsBySlug(
+  paprDir: string,
+  appId: string,
+): Promise<Map<string, AppliedMigrations>> {
+  const out = new Map<string, AppliedMigrations>();
+  const { listAppliedMigrationIds } = await import("../cloudSync/cloudAppMeta.js");
+  for (const record of await readSchemaOwnerRecords(paprDir, appId)) {
+    const slug = registrySlugFromLocalPath(record.localPath);
+    if (!slug) continue;
+    try {
+      const files = await fs.readdir(path.join(paprDir, "data", "databases", slug, "migrations")).catch(() => []);
+      out.set(slug, ledgerForFolder(appliedSet(await listAppliedMigrationIds(record.localPath, record.dbId)), files));
+    } catch {
+      out.set(slug, null);
+    }
+  }
+  return out;
+}
+
 async function planDeletesFor(
   paprDir: string,
   appId: string,
@@ -409,6 +430,7 @@ async function planDeletesFor(
   cachedOids: Readonly<Record<string, string>>,
 ): Promise<LocalDeletePlan> {
   const manifest = await readSyncManifest(appId);
+  const appliedBySlug = await appliedMigrationsBySlug(paprDir, appId);
   const plan = await planLocalDeletes({
     paprDir,
     appId,
@@ -417,6 +439,7 @@ async function planDeletesFor(
     roots: walk.roots,
     cachedOids,
     manifest,
+    appliedBySlug,
   });
   if (plan.alreadyGone.length > 0) {
     await updateSyncManifest(appId, { remove: plan.alreadyGone });
