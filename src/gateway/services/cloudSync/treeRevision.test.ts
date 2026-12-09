@@ -70,3 +70,19 @@ describe("helpers", () => {
     expect(fileVersionFromBlobSha("ABCDEF0123456789")).toBe("abcdef012345");
   });
 });
+
+describe("cross-repo vector", () => {
+  it("matches memory's cloud_app_merge_rebuild.revision_from_tree", async () => {
+    const { revisionFromTree } = await import("./treeRevision.js");
+    expect(
+      revisionFromTree([
+        { path: "index.html", sha: "1".repeat(40) },
+        { path: "style.css", sha: "2".repeat(40) },
+        { path: "backend/bundle.json", sha: "6".repeat(40) },
+        { path: "jobs/a.py", sha: "3".repeat(40) },
+        { path: ".gitignore", sha: "4".repeat(40) },
+        { path: "README.md", sha: "7".repeat(40) },
+      ]),
+    ).toBe("c985fe3bd8988134");
+  });
+});

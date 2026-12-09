@@ -13,7 +13,7 @@
  *
  * Excluded — they never reach the browser and have their own sync paths:
  *   jobs/, databases/, data/, __papr__/ (publish bookkeeping) and the legacy
- *   .papr-cloud-revision marker (it is derived, not content).
+ *   .papr-cloud-revision marker (it is derived, not content), and any dotfile.
  */
 
 import { createHash } from "node:crypto";
@@ -26,14 +26,20 @@ export interface TreeFileEntry {
 }
 
 const EXCLUDED_TOP_DIRS = new Set(["jobs", "databases", "data", "__papr__"]);
-const EXCLUDED_FILES = new Set([".papr-cloud-revision"]);
+// README.md: the writer seeds one in every new app repo; most apps have none
+// locally, and it is never part of what the app serves.
+const EXCLUDED_FILES = new Set([".papr-cloud-revision", "README.md"]);
 
 /** True when a change to this app-relative path can change what the app serves or runs. */
 export function isRevisionPath(appRelativePath: string): boolean {
   const p = appRelativePath.replace(/\\/g, "/").replace(/^\.?\/+/, "");
   if (!p || EXCLUDED_FILES.has(p)) return false;
-  const top = p.split("/")[0]!;
-  return !EXCLUDED_TOP_DIRS.has(top);
+  const parts = p.split("/");
+  // Dotfiles/dot-folders are never published by the desktop walk; the writer
+  // seeds .gitignore server-side. Counting them would make the host's value
+  // differ from the desktop's for the same app.
+  if (parts.some((seg) => seg.startsWith("."))) return false;
+  return !EXCLUDED_TOP_DIRS.has(parts[0]!);
 }
 
 /** Strip the app's folder prefix (monorepo layouts); null when the path is outside it. */
