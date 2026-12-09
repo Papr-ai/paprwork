@@ -52,6 +52,8 @@ export interface CloudChangeRequest {
   publishState?: "running" | "live" | "failed" | string | null;
   /** Why a background Accept stopped (nothing was published). */
   publishError?: string | null;
+  /** A Maintainer/Admin pressed Publish, but it was sent for review instead — and why. */
+  publishNote?: string | null;
   [key: string]: unknown;
 }
 

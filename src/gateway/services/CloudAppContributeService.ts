@@ -790,13 +790,20 @@ async function pushContributeBranch(
     const jobIdentity = await foldDuplicateJobs(staged, repoDir, base.sha, prepare.repoPath, env);
 
     const hasJobTrees = staged.some((t) => t.kind === "job");
+    const { schemaCheckerFromSnapshot } = await import("./cloudSync/proposalSchemaRedundancy.js");
     const trees: ProposalTree[] = [];
     for (const tree of staged) {
+      const baseFiles = await readFilesAtCommit(repoDir, base.sha, tree.repoRelativeDir, env, tree.files);
+      // The publisher's exact schema for this database: a "new" migration it
+      // already satisfies is a pre-consolidation leftover, not a change.
+      const alreadyInSchema =
+        tree.kind === "migrations" ? schemaCheckerFromSnapshot(baseFiles.get("snapshot.json")) : null;
       trees.push({
         repoDir: tree.repoRelativeDir,
         local: tree.files,
-        base: await readFilesAtCommit(repoDir, base.sha, tree.repoRelativeDir, env, tree.files),
+        base: baseFiles,
         kind: tree.kind,
+        ...(alreadyInSchema ? { alreadyInSchema } : {}),
         ...(tree.restoredIds ? { restoredIds: tree.restoredIds } : {}),
         ...(tree.appliedIds !== undefined ? { appliedIds: tree.appliedIds } : {}),
         ...(tree.folded ? { noDeletes: true } : {}),
@@ -843,6 +850,11 @@ async function pushContributeBranch(
     }
     if (changes.restored.length > 0) {
       console.info(`[CloudContribute] restored (already-applied) migrations: ${changes.restored.join(", ")}`);
+    }
+    if (changes.redundant.length > 0) {
+      console.info(
+        `[CloudContribute] left out migrations the publisher's schema already has: ${changes.redundant.join(", ")}`,
+      );
     }
     if (changes.immutableSkipped.length > 0) {
       console.info(`[CloudContribute] kept publisher's applied migrations: ${changes.immutableSkipped.join(", ")}`);

@@ -228,6 +228,11 @@ export function CloudChangeRequestsPanel({
                         changed for the team. Accept again to retry, or decline.
                       </p>
                     ) : null}
+                    {req.status === "pending" && req.publishNote ? (
+                      <p className="share-sheet__footnote" role="status">
+                        They tried to publish this directly. Sent for review because: {req.publishNote}
+                      </p>
+                    ) : null}
                     {changeRequestNeedsUpdate(req) ? (
                       <p className="share-sheet__error" role="status">
                         Needs update — it was based on an older version and

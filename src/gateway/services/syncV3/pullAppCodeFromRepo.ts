@@ -7,6 +7,7 @@
 
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
+import { sameExceptGeneratedAt } from "../cloudSync/contributeChangeSet.js";
 
 import { getPaprAppsRoot, getPaprRoot } from "../../../core/utils/paprRoot.js";
 import {
@@ -200,6 +201,11 @@ async function writeLinkedJobFile(
   } catch {
     return false;
   }
+}
+
+/** databases/{slug}/migrations/snapshot.json — generated, never hand-edited. */
+export function isSchemaSnapshotRepoPath(filePath: string): boolean {
+  return /^databases\/[^/]+\/migrations\/snapshot\.json$/.test(filePath);
 }
 
 function hashContent(content: string): string {
@@ -530,6 +536,19 @@ export async function pullAppCodeFromRepo(
         (lastSyncedOid !== null && localOid === lastSyncedOid) ||
         unchangedSinceAgreed;
 
+      // migrations/snapshot.json is generated from the database schema on every
+      // publish — nobody edits it. Two desktops regenerating it (older builds
+      // stamped a per-desktop generatedAt) made it a "conflict" that held back
+      // the whole all-or-nothing update. Same schema → keep ours; different →
+      // take the web's (our next publish regenerates it from our schema anyway).
+      if (!localUnchanged && localContent !== undefined && isSchemaSnapshotRepoPath(filePath)) {
+        plan.push(
+          sameExceptGeneratedAt(localContent, upstreamContent)
+            ? { action: "skip", filePath }
+            : { action: "write", filePath, content: upstreamContent, isMigration: false },
+        );
+        continue;
+      }
       if (!localUnchanged && remoteOid && localOid !== remoteOid && filePath === "metadata.json") {
         // metadata.json is rebuilt from this machine's app record on every
         // publish, so the local copy wins; the next publish updates the web.
