@@ -50,7 +50,11 @@ function workspaceImpliesSignedInUser(): boolean {
  */
 export function resolvePaprUserIdentity(): PaprUserIdentity {
   const envId = process.env.PAPRWORK_TELEMETRY_PAPR_USER_ID?.trim();
-  if (envId) {
+  // Cloud agent runs set the env per run: it is the acting user. On the
+  // desktop it is only who was signed in when the gateway started, so after
+  // signing in as someone else it would send every cloud call as the old
+  // account (403 "not a workspace member"). settings.json wins there.
+  if (envId && process.env.GATEWAY_MODE === "cloud_agent") {
     return { userId: envId, state: "known" };
   }
 
@@ -65,6 +69,7 @@ export function resolvePaprUserIdentity(): PaprUserIdentity {
   } catch {
     // No readable settings at all. In a namespaced workspace that file is
     // expected, so its absence is a workspace still being assembled.
+    if (envId) return { userId: envId, state: "known" };
     return { state: workspaceImpliesSignedInUser() ? "unresolved" : "absent" };
   }
 
@@ -88,6 +93,8 @@ export function resolvePaprUserIdentity(): PaprUserIdentity {
     cachedAt = now;
     return { userId: found, state: "known" };
   }
+  // Boot window: the profile isn't in settings.json yet, the spawn env is.
+  if (envId) return { userId: envId, state: "known" };
 
   return { state: workspaceImpliesSignedInUser() ? "unresolved" : "absent" };
 }
@@ -99,7 +106,8 @@ export function resolvePaprUserIdentity(): PaprUserIdentity {
  * The memory server prefers `user_id` for end_user_id (no shadow DeveloperUser)
  * while keeping `external_user_id` for backward compatibility.
  *
- * Prefers gateway env (set at spawn); falls back to settings.json after login.
+ * Prefers settings.json (follows sign-in changes); falls back to the gateway
+ * spawn env during boot. Cloud agent runs use the env (the acting user).
  *
  * Returns undefined for both `absent` and `unresolved`. Callers that would
  * *hide* something on the strength of that must use `resolvePaprUserIdentity`
