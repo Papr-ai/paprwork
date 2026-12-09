@@ -63,6 +63,22 @@ describe("oidCacheNeedsRealignWithHead", () => {
 
 describe("reconcileOidCacheWithRemoteHead", () => {
   useIsolatedPaprWorkspace("writer-baseline-reconcile");
+  const here = async () => true;
+
+  it("never stamps a baseline on a HEAD file this computer doesn't have (it's an update to pull)", async () => {
+    const appId = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+    const result = await reconcileOidCacheWithRemoteHead(
+      appId,
+      [
+        { path: "index.html", blobOid: "4444444444444444444444444444444444444444" },
+        { path: "databases/team-data-680/migrations/0040_x_rel_maint.sql", blobOid: "5555555555555555555555555555555555555555" },
+      ],
+      async (_id, p) => p === "index.html",
+    );
+    expect(result).toEqual({ realigned: true, pathsUpdated: 1 });
+    expect(await getCachedBlobOid(appId, "index.html")).toBe("4444444444444444444444444444444444444444");
+    expect(await getCachedBlobOid(appId, "databases/team-data-680/migrations/0040_x_rel_maint.sql")).toBeFalsy();
+  });
 
   afterEach(async () => {
     await clearOidCacheForTests();
@@ -74,14 +90,14 @@ describe("reconcileOidCacheWithRemoteHead", () => {
       { path: "README.md", blobOid: "1111111111111111111111111111111111111111" },
     ];
 
-    const result = await reconcileOidCacheWithRemoteHead(appId, headFiles);
+    const result = await reconcileOidCacheWithRemoteHead(appId, headFiles, here);
     expect(result).toEqual({ realigned: true, pathsUpdated: 1 });
 
     expect(await getCachedBlobOid(appId, "README.md")).toBe(
       "1111111111111111111111111111111111111111",
     );
 
-    const second = await reconcileOidCacheWithRemoteHead(appId, headFiles);
+    const second = await reconcileOidCacheWithRemoteHead(appId, headFiles, here);
     expect(second.realigned).toBe(false);
     expect(second.pathsUpdated).toBe(0);
   });
@@ -107,7 +123,7 @@ describe("reconcileOidCacheWithRemoteHead", () => {
     const result = await reconcileOidCacheWithRemoteHead(appId, [
       ...headFiles,
       { path: "index.html", blobOid: "newpath3333333333333333333333333333333333" },
-    ]);
+    ], here);
     expect(result).toEqual({ realigned: true, pathsUpdated: 1 });
     expect(await getCachedBlobOid(appId, "index.html")).toBe(
       "newpath3333333333333333333333333333333333",
