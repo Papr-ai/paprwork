@@ -36,7 +36,10 @@ import {
   type CloudAppInstallInput,
 } from "./CloudAppInstallService.js";
 import { getAppService } from "./AppService.js";
-import { isUnlinkedDatabaseMigrationPath } from "./syncV3/syncPulledSchemaOwnerMigrations.js";
+import {
+  isUnlinkedDatabaseMigrationPath,
+  registryMigrationMatches,
+} from "./syncV3/syncPulledSchemaOwnerMigrations.js";
 import { isLocallyRebuiltAppPath } from "./syncV3/platformGeneratedAppPaths.js";
 import { sameExceptGeneratedAt } from "./cloudSync/contributeChangeSet.js";
 import { decideTrackPullAction } from "./cloudSync/trackPullOnPublishLogic.js";
@@ -543,6 +546,16 @@ export class CloudAppTrackSyncService {
         const snapshotHash = snapshot[filename];
 
         if (localHash === upstreamHash) {
+          skippedFiles.push(filename);
+          continue;
+        }
+        // Migrations live in the database's folder, not the app folder: one
+        // already there unchanged is not an update.
+        if (
+          localContent === undefined &&
+          /^databases\/[^/]+\/migrations\/[^/]+\.sql$/.test(filename) &&
+          (await registryMigrationMatches(appId, filename, upstreamContent))
+        ) {
           skippedFiles.push(filename);
           continue;
         }

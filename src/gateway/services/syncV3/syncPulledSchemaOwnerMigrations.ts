@@ -491,6 +491,36 @@ export async function isUnlinkedDatabaseMigrationPath(
   return !linked.has(registrySlugForRepoSlug(linked, m[1]!));
 }
 
+/**
+ * True when an incoming databases/{slug}/migrations/*.sql already sits, byte
+ * for byte, in the database's own folder (data/databases/{slug}/migrations).
+ * A teammate's app folder never holds those files, so comparing against it made
+ * every pull re-list the same migrations as "updated" (dev, Dec 9: 0035–0039 on
+ * every Team Data 680 pull).
+ */
+export async function registryMigrationMatches(
+  appId: string,
+  repoPath: string,
+  content: string,
+  paprRoot: string = getPaprRoot(),
+): Promise<boolean> {
+  const parsed = parseRepoSchemaMigrationPath(repoPath);
+  if (!parsed) return false;
+  const appDir = path.join(getPaprAppsRoot(), appId);
+  const known = await linkedSlugMapForApp(paprRoot, appDir);
+  for (const [k, v] of await resolveSchemaOwnerSlugMap(appId)) if (!known.has(k)) known.set(k, v);
+  const slugs = new Set([registrySlugForRepoSlug(known, parsed.slug), parsed.slug]);
+  for (const slug of slugs) {
+    try {
+      const existing = await fs.readFile(registryMigrationFilePath(paprRoot, slug, parsed.fileName), "utf8");
+      if (fileContentHash(existing) === fileContentHash(content)) return true;
+    } catch {
+      /* not there */
+    }
+  }
+  return false;
+}
+
 /** Slugs of every registry database an app links (data-sources.json), slug → db path. */
 async function linkedSlugMapForApp(paprRoot: string, appDir: string): Promise<Map<string, string>> {
   const map = new Map<string, string>();
