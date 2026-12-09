@@ -455,12 +455,26 @@ export async function trackAppFolderMirror(
   return removed;
 }
 
-/** The real database's ledger (not test copies or held proposals). */
-async function readRealLedgerIds(dbPath: string): Promise<Set<string> | null> {
-  const { queryRegistryDatabase } = await import("../jobs/registryDbSchemaReader.js");
-  const ledger = await queryRegistryDatabase({ dbPath }, "SELECT id FROM schema_migrations");
+/**
+ * The real database's ledger (not test copies or held proposals): this copy's
+ * own ledger plus the team's, which rides down with shared data. A teammate's
+ * own ledger only lists what ran on this machine, so reading it alone made
+ * Propose move team-applied migrations to _quarantine (dev, Dec 9: 21 files on
+ * Team Data 680, all already on the team database).
+ */
+export async function readRealLedgerIds(
+  dbPath: string,
+  query: (sql: string) => Promise<{ rows: Record<string, unknown>[] } | null> = async (sql) => {
+    const { queryRegistryDatabase } = await import("../jobs/registryDbSchemaReader.js");
+    return queryRegistryDatabase({ dbPath }, sql);
+  },
+): Promise<Set<string> | null> {
+  const ledger = await query("SELECT id FROM schema_migrations");
   if (!ledger) return null;
-  return new Set(ledger.rows.map((r) => String(r.id ?? "").replace(/\.sql$/, "")));
+  const ids = new Set(ledger.rows.map((r) => String(r.id ?? "").replace(/\.sql$/, "")));
+  const team = await query("SELECT id FROM _papr_schema_migrations").catch(() => null);
+  for (const r of team?.rows ?? []) ids.add(String(r.id ?? "").replace(/\.sql$/, ""));
+  return ids;
 }
 
 function isQuarantined(paprRoot: string, dbPath: string | undefined, fileName: string): boolean {
