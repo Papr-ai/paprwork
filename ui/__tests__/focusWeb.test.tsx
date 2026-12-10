@@ -53,7 +53,7 @@ describe("Focus page (apps.papr.ai)", () => {
     expect(screen.queryByText("Look at the logo")).toBeNull();
   });
 
-  it("All tasks: Asked of you (in plan first), You're waiting on, Your tasks", async () => {
+  it("Tasks: Need you (asks, in plan first), then the Waiting on filter", async () => {
     const { container } = render(<FocusPage useFeed={useWebFeed} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     fireEvent.click(screen.getByText(/1 ask not in today's plan/));
@@ -62,6 +62,8 @@ describe("Focus page (apps.papr.ai)", () => {
     expect([...asked.querySelectorAll("h5")].map((h) => h.textContent)).toEqual(["Write pricing copy", "Look at the logo"]);
     expect(asked.textContent).toContain("In today's plan");
     expect(asked.textContent).toContain("Pen is checking");
+    expect(container.querySelector("#waiting")).toBeNull(); // one filter at a time
+    fireEvent.click(screen.getByRole("tab", { name: /Waiting on/ }));
     expect(container.querySelector("#waiting")?.textContent).toContain("Q3 metrics");
     expect(screen.queryByRole("button", { name: "Not now" })).toBeNull(); // Later is desktop-only
   });
