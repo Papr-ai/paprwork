@@ -22,7 +22,7 @@ import { FOCUS_OPEN_GOAL_EVENT, FOCUS_OPEN_ASKS_EVENT, takePendingFocusGoal, tak
 import { AskedOfYou } from "./AskedOfYou";
 import { WaitingSection, splitWaiting } from "./WaitingSection";
 import { onePlan, pickPlan } from "./asks";
-import { pickWaiting, todayKey } from "./brief";
+import { pickDecisions, pickWaiting, todayKey } from "./brief";
 import "../focusPage.css";
 
 type Sub = { view: "goal" | "edit" | "review" | "week"; id?: string; own?: boolean; promote?: string } | null;
@@ -89,6 +89,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   // All tasks needs today's brief too: its Waiting On (promises Pen found) and which asks are in the plan.
   const latest = b.idx === 0 ? named.brief : null;
   const notes = latest ? pickWaiting(latest.sections).notes : null;
+  const decisions = (latest ? pickDecisions(latest.sections).decisions : []).filter((i) => !i._review);
   const planIds = new Set(onePlan(latest ? pickPlan(latest.sections).priorities : [], feed.asks, latest && !latest.stale ? latest.date : todayKey())
     .flatMap((p) => (p.kind === "ask" ? [p.ask.id] : [])));
   const canPrev = b.idx < b.dates.length - 1, canNext = b.idx > 0;
@@ -122,7 +123,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
         ) : sub?.view === "review" && d.state?.three?.length ? (
           <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
         ) : tab === "tasks" ? (
-          <div id="view-tasks"><TasksView data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
+          <div id="view-tasks"><TasksView decisions={decisions} onReview={(i, n) => void onReview(i, n)} data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
             asks={feed.asks.length} waits={splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0) + (notes?.items?.filter((i) => !i._review).length ?? 0)}
             asked={<AskedOfYou feed={feed} ui={ui} planIds={planIds} />}
             waiting={<WaitingSection feed={feed} ui={ui} notes={notes} onReview={(i, n) => void onReview(i, n)} />} /></div>

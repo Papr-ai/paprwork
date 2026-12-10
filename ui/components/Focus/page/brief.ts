@@ -107,6 +107,12 @@ export function pickWaiting(sections: Section[]): { notes: Section | null; secti
   return i < 0 ? { notes: null, sections } : { notes: sections[i], sections: sections.filter((_, k) => k !== i) };
 }
 
+/** The brief's "Decisions Pending": Focus shows them as to-dos with a Decide tag (All tasks), not a brief section. */
+export function pickDecisions(sections: Section[]): { decisions: BriefItem[]; sections: Section[] } {
+  const i = sections.findIndex((s) => /^decisions?\b/i.test(s.title.trim()) && s.items?.length);
+  return i < 0 ? { decisions: [], sections } : { decisions: sections[i].items ?? [], sections: sections.filter((_, k) => k !== i) };
+}
+
 export const itemTitle = (i: Partial<BriefItem>) => i.title || i.subject || i.label || i.message || "this item";
 
 export function fmtDay(d: string): string {
@@ -115,6 +121,8 @@ export function fmtDay(d: string): string {
 
 /** What "Start in chat" sends for each kind of brief item. */
 export function agentPrompt(i: BriefItem): string {
+  if (/^decisions?\b/i.test(String(i._section ?? "").trim()))
+    return `Help me decide: "${itemTitle(i)}".${i.why ? ` Context: ${i.why}.` : ""} Lay out the 2-3 real options with the tradeoff of each and who it affects, recommend one, and draft the message telling the people involved.`;
   switch (i._type) {
     case "timeline":
       return `Help me prepare for my ${i.time} meeting: "${i.title}".${i.detail ? ` Context: ${Object.entries(i.detail).map(([k, v]) => `${k}: ${v}`).join(". ")}` : ""} What should I know, ask, and accomplish?`;
