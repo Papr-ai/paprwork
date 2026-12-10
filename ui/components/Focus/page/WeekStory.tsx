@@ -1,16 +1,15 @@
 /**
  * Week in review player: last week as a short story, one idea per card, like Stories / Wrapped.
- * Plays itself (tap right = next, left = back, Space pauses, arrows step). The last card waits:
+ * You move card to card yourself: the ‹ › buttons, a tap on either side, or the arrow keys. The last card waits:
  * three moves for this week, then Keep them or Change one. Past weeks are one tap away in the strip.
  * Numbers count up and bars grow only on the card in view; reduced motion shows them settled.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { focusApi, type WeekMoment, type WeekStory as Story, type WeekSummary } from "./focusApi";
 import { BackIcon } from "./icons";
 import { WeekMaking } from "./WeekMaking";
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const dur = (m: WeekMoment) => m.ms ?? 6000;
 
 function CountUp({ to, dec = 0 }: { to: number; dec?: number }) {
   const [v, setV] = useState(reduced() ? to : 0);
@@ -68,10 +67,8 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [i, setI] = useState(0);
-  const [paused, setPaused] = useState(false);
   const [making, setMaking] = useState<string[]>([]);
   const [load, setLoad] = useState(0);
-  const timer = useRef(0);
 
   useEffect(() => {
     let live = true;
@@ -91,7 +88,7 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
   useEffect(() => {
     if (!week || developing) return;
     let live = true;
-    setStory(null); setI(0); setPaused(false);
+    setStory(null); setI(0);
     focusApi.week(week).then((s) => { if (live) { setStory(s); void focusApi.weekSeen(week).catch(() => undefined); } }).catch((e: Error) => live && setErr(e.message));
     return () => { live = false; };
   }, [week, developing, load]);
@@ -102,18 +99,12 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
   }, [story, week]);
 
   const n = story?.moments.length ?? 0;
-  const go = useCallback((k: number) => { setI(Math.max(0, Math.min(n - 1, k))); setPaused(false); }, [n]);
-  useEffect(() => {
-    window.clearTimeout(timer.current);
-    if (!story || paused || i >= n - 1) return;
-    timer.current = window.setTimeout(() => go(i + 1), dur(story.moments[i]));
-    return () => window.clearTimeout(timer.current);
-  }, [story, i, paused, n, go]);
+  const go = useCallback((k: number) => { setI(Math.max(0, Math.min(n - 1, k))); }, [n]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest?.("input,textarea")) return;
       if (e.key === "ArrowRight") go(i + 1); else if (e.key === "ArrowLeft") go(i - 1);
-      else if (e.key === " ") { e.preventDefault(); setPaused((p) => !p); } else if (e.key === "Escape") onClose();
+      else if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -145,15 +136,17 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
         : !weeks.length ? <p className="fpage-loading">Your first week in review arrives next Monday.</p>
         : m && story ? (
           <div className="wks-stage" style={art ? { ["--art" as string]: `url("${art}")` } : undefined}>
-            <div className={`wks is-${m.kind}${paused ? " paused" : ""}${art ? " has-art" : ""}`}>
+            <div className={`wks is-${m.kind}${art ? " has-art" : ""}`}>
               <div className="wks-shade" />
-              <div className="wks-bar">{story.moments.map((x, j) => <i key={j} className={j < i ? "done" : j === i ? "now" : ""} style={{ ["--d" as string]: `${dur(x)}ms` }}><b /></i>)}</div>
+              <div className="wks-bar">{story.moments.map((_, j) => <i key={j} className={j < i ? "done" : j === i ? "now" : ""} ><b /></i>)}</div>
               <div className="wks-top">
                 <b>Week in review</b><small>{story.range}</small>
-                <button type="button" className="wks-pause" aria-label={paused ? "Play" : "Pause"} onClick={() => setPaused((p) => !p)}>{paused ? "▶" : "❚❚"}</button>
+                <small className="wks-count">{i + 1} / {n}</small>
               </div>
               <button type="button" className="wks-tap prev" aria-label="Back" onClick={() => go(i - 1)} />
               {i < n - 1 ? <button type="button" className="wks-tap next" aria-label="Next" onClick={() => go(i + 1)} /> : null}
+              {i > 0 ? <button type="button" className="wks-nav prev" aria-label="Previous card" onClick={() => go(i - 1)}>‹</button> : null}
+              {i < n - 1 ? <button type="button" className="wks-nav next" aria-label="Next card" onClick={() => go(i + 1)}>›</button> : null}
               <Scene key={`${story.week}-${i}`} m={m} last={i === n - 1} onKeep={onClose} onChange={onChange} />
             </div>
             <p className="wks-foot">
@@ -179,15 +172,15 @@ export function useNewWeek(): WeekSummary | null {
 
 /** The one Week in review banner: Play the story when a new week is ready (Review goals next to it when the
  *  weekly review is due too), Start review when only the review is due, else your past weeks. */
+/** The one Week in review banner, as before: the orb, Play opens the animated story. When the weekly
+ *  goal review is due too, "Review goals" sits beside Play (one banner, not two). */
 export function WeekBanner({ w, reviewDue, onPlay, onReview }: { w: WeekSummary | null; reviewDue?: boolean; onPlay: () => void; onReview: () => void }) {
-  const review = reviewDue && !w;
-  const go = review ? onReview : onPlay;
   return (
-    <div role="button" tabIndex={0} className="wks-banner" onClick={go} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }}>
+    <div role="button" tabIndex={0} className="wks-banner" onClick={onPlay} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPlay(); } }}>
       <span className="wks-dot" aria-hidden="true" />
-      <span><b>Week in review</b><small>{w ? `${w.range} · ${w.headline}` : review ? "Check how your priority goals moved · 5 min" : "Your weeks, as short stories"}</small></span>
-      {w && reviewDue ? <button type="button" className="wks-also" onClick={(e) => { e.stopPropagation(); onReview(); }}>Review goals</button> : null}
-      <em>{review ? "Start review" : "Play"}</em>
+      <span><b>Week in review</b><small>{w ? `${w.range} · ${w.headline}` : reviewDue ? "Your weeks as short stories · goal review due" : "Your weeks, as short stories"}</small></span>
+      {reviewDue ? <button type="button" className="wks-also" onClick={(e) => { e.stopPropagation(); onReview(); }}>Review goals</button> : null}
+      <em>Play</em>
     </div>
   );
 }

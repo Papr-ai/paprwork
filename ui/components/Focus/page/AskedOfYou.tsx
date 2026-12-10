@@ -11,6 +11,7 @@ import type { FocusFeed } from "../focusBridge";
 import { WHEN_LABEL, type FeedAsk } from "./asks";
 import { groupByTopic, type AskGroup } from "../../../../src/core/collab/askGroups";
 import { DueChip } from "./DueChip";
+import { RowMenu } from "./RowMenu";
 import { dueRank } from "../../../../src/core/collab/dueTag";
 
 function Ask({ a, feed, ui, inPlan }: { a: FeedAsk; feed: FocusFeed; ui: NeedsUi; inPlan: boolean }) {
@@ -34,8 +35,13 @@ function Ask({ a, feed, ui, inPlan }: { a: FeedAsk; feed: FocusFeed; ui: NeedsUi
       </div>
       <div className="hcard-a">
         <button type="button" className="hgo" onClick={() => void ui.run(a.key, "open", { key: a.key, chatId: a.chatId })}>Reply</button>
-        {a.took ? <button type="button" className="hquiet" disabled={busy} onClick={() => void ui.run(a.key, "answer", { itemId: a.id, status: "done" })}>Done</button> : null}
-        {notice && !focusEnv.web ? <button type="button" className="hquiet" onClick={() => void ui.run(a.key, "later", { key: a.key })}>Not now</button> : null}
+        {focusEnv.web ? (a.took ? <button type="button" className="hquiet" disabled={busy} onClick={() => void ui.run(a.key, "answer", { itemId: a.id, status: "done" })}>Done</button> : null) : (
+          <RowMenu label="More for this ask" acts={[
+            ...(a.took ? [{ label: "Done", sub: `Tells ${a.fromName.split(" ")[0]} it's finished`, disabled: busy, on: () => void ui.run(a.key, "answer", { itemId: a.id, status: "done" }) }] : []),
+            ...(notice ? [{ label: "Later", sub: "Back tomorrow 9am", on: () => void ui.run(a.key, "later", { key: a.key }) }] : []),
+            { label: "Can't do it", sub: `Tells ${a.fromName.split(" ")[0]}`, disabled: busy, on: () => void ui.run(a.key, "answer", { itemId: a.id, status: "dismissed" }) },
+          ]} />
+        )}
       </div>
     </article>
   );

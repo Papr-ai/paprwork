@@ -11,6 +11,7 @@ import { type OnReview } from "./BriefCards";
 import { itemTitle, type BriefItem, type Section } from "./brief";
 import { openChat } from "./focusApi";
 import { AgentIcon } from "./icons";
+import { RowMenu } from "./RowMenu";
 import { isQuiet, quietDays } from "../../../../src/core/collab/quiet";
 import type { FeedAsk } from "./asks";
 import { looksDone } from "../../../../src/core/collab/looksDone";
@@ -29,10 +30,22 @@ function Row({ w, ui, open, setOpen, quiet }: { w: FeedWaiting; ui: NeedsUi; ope
   const send = () => { const t = text.trim(); if (t) void ui.run(w.id, "followup", { itemId: w.id, kind: "reply", text: t }, () => { setWriting(false); ui.setDraft(`w:${w.id}`, ""); }); };
   return (
     <div className={`hwait-row${open || writing ? " is-open" : ""}`}>
+      <div className="hwait-top">
       <button type="button" className="hwait-line" aria-expanded={open} onClick={() => { setOpen(open ? null : w.id); setWriting(false); }}>
         <span className="hwait-who" title={w.toEmail ? `${w.toName} · ${w.toEmail}` : w.toName}>{name}{w.toEmail ? <small>{w.toEmail}</small> : null}</span><b>{w.title}{due}{w.blocks ? <em className="hwait-blocks">blocks {w.blocks}</em> : null}{w.late ? <em className="hdue is-late">late</em> : null}</b>
         <span className={w.late ? "is-late" : ""}>{prog ? "In progress" : "Asked"}{said ? ` · ${said}` : ""}</span>
       </button>
+      {/* One button (Nudge), the rest in "…". */}
+      <div className="hwait-btns">
+        <button type="button" className="hquiet" disabled={nudged || busy} title={nudged ? "Nudged in the last 6 hours" : `Check in with ${name}`}
+          onClick={() => void ui.run(w.id, "followup", { itemId: w.id, kind: "nudge", name })}>{nudged ? "Nudged" : "Nudge"}</button>
+        <RowMenu label={`More for ${name}`} acts={[
+          { label: "Reply", sub: `Write to ${name}`, on: () => { setOpen(w.id); setWriting(true); } },
+          ...(w.chatId ? [{ label: "Open chat", on: () => void ui.run(w.id, "chat", { chatId: w.chatId, title: w.chatTitle || "Chat" }) }] : []),
+          { label: "Close", sub: `Tells ${name} you don't need it`, on: () => void ui.run(w.id, "followup", { itemId: w.id, kind: "close" }) },
+        ]} />
+      </div>
+      </div>
       {open || writing ? (
         <div className="hwait-more">
           {w.reply ? <q className="hwait-q">{w.reply}<small>{name} · {since(w.replyAt)}</small></q> : null}
@@ -46,14 +59,7 @@ function Row({ w, ui, open, setOpen, quiet }: { w: FeedWaiting; ui: NeedsUi; ope
                 <button type="button" className="t3cancel" onClick={() => setWriting(false)}>Cancel</button>
               </div>
             </>
-          ) : (
-            <div className="hwait-acts">
-              <button type="button" className="t3link" onClick={() => setWriting(true)}>Reply</button>
-              {!prog || w.late ? <button type="button" className="t3link" disabled={nudged || busy} onClick={() => void ui.run(w.id, "followup", { itemId: w.id, kind: "nudge", name })}>{nudged ? "Nudged" : "Nudge"}</button> : null}
-              <button type="button" className="t3link" title={`Tell ${name} you don't need it anymore`} onClick={() => void ui.run(w.id, "followup", { itemId: w.id, kind: "close" })}>Close</button>
-              {w.chatId ? <button type="button" className="t3link" onClick={() => void ui.run(w.id, "chat", { chatId: w.chatId, title: w.chatTitle || "Chat" })}>Open chat</button> : null}
-            </div>
-          )}
+          ) : null}
         </div>
       ) : null}
     </div>
