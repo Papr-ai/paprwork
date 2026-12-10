@@ -21,8 +21,14 @@ const PROTOCOL = "2026-01-26";
 export const GLOBE_PATH = "M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM1.5 8h13M8 1.5c1.7 1.8 2.6 4.1 2.6 6.5S9.7 12.7 8 14.5c-1.7-1.8-2.6-4.1-2.6-6.5S6.3 3.3 8 1.5Z";
 export const GLOBE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#0161e0" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="${GLOBE_PATH}"/></svg>`;
 
+/**
+ * Papr Work's sidebar Apps glyph (ui/components/Sidebar/railIcons.tsx `apps`), drawn inline with
+ * currentColor so the header tile takes Papr's accent (--pc-ac). It used to be an <img>, and the
+ * card's dark-mode `filter: invert(1)` turned the blue into yellow.
+ */
 export const GRID_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#0161e0" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.8"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.8"/></svg>';
+const GLOBE_TILE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${GLOBE_PATH}"/></svg>`;
 
 const APPS_CSS = String.raw`
 .ap-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;color:var(--pc-mu)}
@@ -31,7 +37,11 @@ const APPS_CSS = String.raw`
 .ap-seg button{all:unset;cursor:pointer;font-size:12px;font-weight:500;padding:4px 11px;border-radius:999px;color:var(--pc-mu)}
 .ap-seg button.on{background:var(--pc-glass);color:var(--pc-fg);box-shadow:0 1px 3px rgba(0,0,0,.1)}
 .ap-seg button:focus-visible,.ap-open:focus-visible,.ap-more:focus-visible{outline:2px solid var(--pc-ac);outline-offset:2px}
-.ap-list{list-style:none;margin:-4px -8px;padding:0;display:grid}
+.ap-list{list-style:none;margin:-4px -8px;padding:0;display:grid;align-content:start}
+/* Long lists scroll inside the card (about 5 rows visible) instead of stretching the chat. */
+.ap-list{max-height:min(340px,60vh);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+-webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(180deg,#000 calc(100% - 18px),transparent)}
+.ap-list.ap-fits{-webkit-mask-image:none;mask-image:none}
 .ap-row{display:flex;align-items:center;gap:12px;padding:9px 8px;border-radius:12px}
 .ap-row+.ap-row{box-shadow:0 -1px 0 var(--pc-bd)}
 .ap-row:hover{background:var(--pc-soft)}
@@ -53,6 +63,7 @@ font-size:13px;font-weight:700;color:var(--pc-ac);background:var(--pc-soft);bord
 .ap-open:hover{background:var(--pc-ac-bg)}.ap-open:active{transform:scale(.95)}
 .ap-more{all:unset;cursor:pointer;justify-self:start;font-size:12px;color:var(--pc-mu)}.ap-more:hover{color:var(--pc-fg)}
 #pc-open svg{vertical-align:-2px;margin-right:6px}
+#pc-tile svg{width:100%;height:100%;display:block;color:var(--pc-ac)}
 .ap-empty{margin:0;color:var(--pc-mu);font-size:14px;line-height:1.55}
 @media (max-width:420px){.ap-head{flex-direction:column;align-items:flex-start}}
 `;
@@ -90,12 +101,12 @@ const tile = (a) => '<span class="ap-tile">' + (a.icon && /^\s*<svg[\s>]/i.test(
 const seg = (act, cur, opts) => '<nav class="ap-seg">' + opts.map(([v, l]) =>
   '<button data-' + act + '="' + esc(v) + '" class="' + (cur === v ? "on" : "") + '" aria-pressed="' + (cur === v) + '">' + esc(l) + "</button>").join("") + "</nav>";
 
-const TILE = { mine: ${JSON.stringify(GRID_ICON)}, discover: ${JSON.stringify(GLOBE_ICON)} };
+const TILE = { mine: ${JSON.stringify(GRID_ICON)}, discover: ${JSON.stringify(GLOBE_TILE)} };
 const GLOBE_INLINE = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${GLOBE_PATH}"/></svg>';
 function head(title, sub) {
   $("pc-title").textContent = title; $("pc-sub").textContent = sub;
-  const img = document.querySelector("#pc-tile img");
-  if (img) img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(TILE[st.view === "discover" ? "discover" : "mine"]);
+  const tileEl = $("pc-tile");
+  if (tileEl) tileEl.innerHTML = TILE[st.view === "discover" ? "discover" : "mine"];
 }
 
 function mine() {
@@ -114,6 +125,9 @@ function mine() {
     + '<button class="ap-open" data-open="' + i + '" aria-label="Open ' + esc(a.title) + '">Open</button></li>').join("");
   $("pc-body").innerHTML = '<div class="ap-head"><span><b>' + list.length + "</b> " + (st.filter === "team" ? "shared with you" : st.filter === "me" ? "built by you" : "you can open") + "</span>" + filters + "</div>"
     + '<ul class="ap-list">' + rows + "</ul>";
+  const ul = document.querySelector(".ap-list");
+  const fade = () => ul && ul.classList.toggle("ap-fits", ul.scrollTop + ul.clientHeight >= ul.scrollHeight - 2);
+  if (ul) { ul.onscroll = fade; fade(); }
   document.querySelectorAll("[data-filter]").forEach((b) => b.onclick = () => { st.filter = b.dataset.filter; render(); });
   document.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => {
     const a = list[Number(b.dataset.open)];
@@ -176,7 +190,7 @@ request("ui/initialize", { appInfo: { name: "papr-apps", version: "1.0.0" }, app
 `;
 
 export function renderAppsCardHtml(): string {
-  const frame = frameHtml().replace('id="pc-tile">P<', `id="pc-tile"><img alt="" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(GRID_ICON)}"><`);
+  const frame = frameHtml().replace('id="pc-tile">P<', `id="pc-tile">${GRID_ICON}<`);
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>${CARD_CSS}${APPS_CSS}${DISCOVER_CSS}</style></head><body>
 ${frame}
