@@ -28,6 +28,7 @@
  * owns those) and turns with interrupted tools keep their own handling.
  */
 import { isRecoverableProviderStreamDrop } from "../../../core/constants/streamCancellation.js";
+import { isOAuthTokenRejection } from "../providers/oauthRevokedRetry.js";
 import type { StreamChunk } from "../../../core/types/index.js";
 import { anthropicModelUsesAdaptiveThinking } from "../../utils/anthropicAdaptiveThinking.js";
 import {
@@ -51,7 +52,13 @@ export type WrapUpOutcome =
    * The connection to the provider dropped during the wrap-up. Not the
    * model's failure, so no note: the turn is left for auto-continue.
    */
-  | { kind: "transport"; attempts: number; message: string };
+  | { kind: "transport"; attempts: number; message: string }
+  /**
+   * The provider refused the credential (401) and a fresh token could not be
+   * found. Asking again cannot help, and the user has to act (reconnect), so
+   * the error goes to the client as-is — the input's error pill — and no note.
+   */
+  | { kind: "refused"; attempts: number; message: string };
 
 export interface WrapUpRetryResult {
   state: StreamOrchestratorResult | null;
@@ -149,8 +156,24 @@ export function summarizeToolNames(toolNames: string[]): string {
 }
 
 /** First line of an error, credentials redacted, bounded for a chat line. */
+/**
+ * `401 {"type":"error","error":{"message":"OAuth access token has been
+ * revoked."}}` → `401: OAuth access token has been revoked.` Provider bodies
+ * are JSON; the sentence inside is the only part a person can use.
+ */
+function readableProviderError(line: string): string {
+  const brace = line.indexOf("{");
+  if (brace < 0) return line;
+  const inner = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(line.slice(brace));
+  if (!inner?.[1]) return line;
+  const prefix = line.slice(0, brace).trim().replace(/[:\s]+$/, "");
+  return prefix ? `${prefix}: ${inner[1]}` : inner[1];
+}
+
 export function shortErrorForUser(message: string | undefined, max = 160): string {
-  const firstLine = (message ?? "").split("\n")[0]?.trim() || "unknown error";
+  const firstLine =
+    readableProviderError((message ?? "").split("\n")[0]?.trim() ?? "") ||
+    "unknown error";
   const redacted = firstLine.replace(
     /(sk-[A-Za-z0-9_-]{8,}|AIza[0-9A-Za-z_-]{20,}|[A-Za-z0-9_-]{40,})/g,
     "[redacted]",
@@ -347,6 +370,13 @@ export async function* runWrapUpWithRetry(args: {
       isRecoverableProviderStreamDrop(outcome.message)
     ) {
       outcome = { ...outcome, kind: "transport" };
+    } else if (
+      outcome.kind === "error" &&
+      isOAuthTokenRejection(outcome.message)
+    ) {
+      // The attempt already tried a fresh token (streamWithTokenRetry). A
+      // text-first retry changes the prompt, not the credential.
+      outcome = { ...outcome, kind: "refused" };
     }
 
     console.warn(
@@ -356,14 +386,17 @@ export async function* runWrapUpWithRetry(args: {
         mode,
         attempt: attemptNumber,
         outcome: outcome.kind,
-        ...(outcome.kind === "error" || outcome.kind === "transport"
+        ...(outcome.kind === "error" ||
+        outcome.kind === "transport" ||
+        outcome.kind === "refused"
           ? { error: shortErrorForUser(outcome.message) }
           : {}),
       })}`,
     );
-    if (outcome.kind === "transport") {
-      // Surface the drop so the client marks the turn interrupted and
-      // auto-continues it, as it does for a drop in the main stream.
+    if (outcome.kind === "transport" || outcome.kind === "refused") {
+      // Surface it the way the main stream does: a drop marks the turn
+      // interrupted and auto-continues it; a refusal shows the reconnect
+      // message in the input instead of a raw 401 in the reply.
       yield errorChunk ??
         ({
           type: "error",

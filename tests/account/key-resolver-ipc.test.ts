@@ -261,3 +261,42 @@ describe("keyResolver IPC flow", () => {
     expect(fakeIpc.sentMessages).toHaveLength(1);
   });
 });
+
+import { forceOAuthRefreshViaIPC } from "../../src/gateway/utils/keyResolver.js";
+
+describe("forceOAuthRefreshViaIPC (#1493)", () => {
+  class RenewingIpc extends EventEmitter {
+    public sent: Array<Record<string, unknown>> = [];
+    constructor(private readonly reply: { success: boolean; accessToken?: string }) {
+      super();
+    }
+    send = (message: unknown): void => {
+      const m = message as Record<string, unknown>;
+      this.sent.push(m);
+      queueMicrotask(() =>
+        this.emit("message", {
+          type: "FORCE_OAUTH_REFRESH_RESPONSE",
+          requestId: m.requestId,
+          response: this.reply,
+        }),
+      );
+    };
+  }
+
+  test("asks main to renew the refused token and returns the new one", async () => {
+    const ipc = new RenewingIpc({ success: true, accessToken: "sk-ant-oat01-renewed" });
+    const token = await forceOAuthRefreshViaIPC("anthropic", "sk-ant-oat01-revoked", ipc);
+    expect(token).toBe("sk-ant-oat01-renewed");
+    expect(ipc.sent[0]).toMatchObject({
+      type: "FORCE_OAUTH_REFRESH",
+      provider: "anthropic",
+      rejectedToken: "sk-ant-oat01-revoked",
+    });
+    expect(ipc.listenerCount("message")).toBe(0);
+  });
+
+  test("returns null when main could not renew it", async () => {
+    const ipc = new RenewingIpc({ success: false });
+    expect(await forceOAuthRefreshViaIPC("anthropic", "x", ipc)).toBeNull();
+  });
+});
