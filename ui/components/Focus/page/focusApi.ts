@@ -88,7 +88,7 @@ export interface PreparedReview {
 
 /** Week in review (gateway weekReview/*): one story per week, newest first in the list. */
 export interface WeekMoment {
-  kind: "cover" | "stat" | "wins" | "quiet" | "next"; kicker: string; title: string; sub?: string;
+  kind: "cover" | "stat" | "work" | "agents" | "people" | "decided" | "wins" | "quiet" | "next"; kicker: string; title: string; sub?: string; quote?: string;
   value?: number; unit?: string; decimals?: number; bars?: { label: string; value: number; peak?: boolean }[];
   items?: string[]; moves?: { goal: string; move: string }[]; ms?: number; goalId?: string;
 }

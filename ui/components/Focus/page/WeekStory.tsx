@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { focusApi, type WeekMoment, type WeekStory as Story, type WeekSummary } from "./focusApi";
 import { BackIcon } from "./icons";
 import { WeekMaking } from "./WeekMaking";
+import { DecideScene, decisionsFrom, type Answer, type Decision } from "./WeekDecide";
 
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -40,6 +41,7 @@ function Scene({ m, last, onKeep, onChange }: { m: WeekMoment; last: boolean; on
           ))}
         </div>
       ) : null}
+      {m.quote ? <blockquote className="wks-quote" style={{ ["--i" as string]: 3 }}>“{m.quote}”<small>From your chats this week</small></blockquote> : null}
       {m.items?.length ? <ul className="wks-items" style={{ ["--i" as string]: 4 }}>{m.items.map((t, j) => <li key={j} style={{ ["--j" as string]: j }}>{t}</li>)}</ul> : null}
       {m.moves ? (
         <>
@@ -58,9 +60,19 @@ function Scene({ m, last, onKeep, onChange }: { m: WeekMoment; last: boolean; on
   );
 }
 
-interface Props { onClose: () => void; onChange: () => void; initialWeek?: string }
+interface Props {
+  onClose: () => void; onChange: () => void; initialWeek?: string;
+  /** Your priority goal ids: kept when the review is saved. */
+  three?: string[];
+  onPromote?: (goalId: string) => void;
+}
+type Card = { m: WeekMoment; at: number } | { d: Decision };
 
-export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
+export function WeekStoryView({ onClose, onChange, initialWeek, three = [], onPromote }: Props) {
+  // The goal review rides along as decision cards before the last card, when it's due.
+  const [decisions, setDecisions] = useState<Decision[]>([]);
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  useEffect(() => { void focusApi.weekReview().then((r) => setDecisions(decisionsFrom(r))).catch(() => undefined); }, []);
   const [weeks, setWeeks] = useState<WeekSummary[] | null>(null);
   const [week, setWeek] = useState<string | null>(initialWeek ?? null);
   const [story, setStory] = useState<Story | null>(null);
@@ -98,7 +110,13 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
     (story.arts ?? []).forEach((a, k) => { if (a) { const im = new Image(); im.src = focusApi.weekArtUrl(week, k); } });
   }, [story, week]);
 
-  const n = story?.moments.length ?? 0;
+  const latest = !!story && !!weeks?.length && story.week === weeks[0].week;
+  const cards: Card[] = !story ? [] : (() => {
+    const ms = story.moments.map((m, at) => ({ m, at }));
+    const dec = latest ? decisions.map((d) => ({ d })) : [];
+    return ms.length && ms[ms.length - 1].m.kind === "next" ? [...ms.slice(0, -1), ...dec, ms[ms.length - 1]] : [...ms, ...dec];
+  })();
+  const n = cards.length;
   const go = useCallback((k: number) => { setI(Math.max(0, Math.min(n - 1, k))); }, [n]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -116,8 +134,26 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
     try { setStory(await focusApi.generateWeek(week, true)); setI(0); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
-  const m = story?.moments[i];
-  const art = week && story?.arts?.[i] ? focusApi.weekArtUrl(week, i) : null;
+  const card = cards[i];
+  const m: WeekMoment | undefined = card && "m" in card ? card.m : undefined;
+  const at = card && "m" in card ? card.at : -1;
+  const art = week && at >= 0 && story?.arts?.[at] ? focusApi.weekArtUrl(week, at) : null;
+  const answer = async (d: Decision, a: Answer) => {
+    setAnswers((x) => ({ ...x, [d.goalId]: a }));
+    if (a === "close") await focusApi.patchGoal(d.goalId, { status: "dropped", outcome: "Closed in the weekly review: no activity in 30 days" }).catch(() => undefined);
+    if (i < n - 1) window.setTimeout(() => go(i + 1), 350);
+  };
+  // "Keep these" saves the review with your answers (only when it was part of this story).
+  const keep = async () => {
+    if (latest && decisions.length) {
+      const said = Object.fromEntries(Object.entries(answers).filter(([, v]) => v === "yes" || v === "no" || v === "unsure")) as Record<string, "yes" | "no" | "unsure">;
+      const closed = Object.entries(answers).filter(([, v]) => v === "close").map(([k]) => k);
+      await focusApi.finishReview({ kept: three, closed, selfReports: said }).catch(() => undefined);
+      window.dispatchEvent(new CustomEvent("gateway-broadcast", { detail: { type: "focus:changed" } }));
+    }
+    const promote = Object.entries(answers).find(([, v]) => v === "promote")?.[0];
+    if (promote && onPromote) onPromote(promote); else onClose();
+  };
   return (
     <div className="wks-wrap" data-testid="week-story">
       <header className="wks-head">
@@ -134,20 +170,23 @@ export function WeekStoryView({ onClose, onChange, initialWeek }: Props) {
         : !weeks || (!story && !err) ? <p className="fpage-loading">Loading…</p>
         : err && !story ? <p className="fpage-loading">{err}</p>
         : !weeks.length ? <p className="fpage-loading">Your first week in review arrives next Monday.</p>
-        : m && story ? (
+        : card && story ? (
           <div className="wks-stage" style={art ? { ["--art" as string]: `url("${art}")` } : undefined}>
-            <div className={`wks is-${m.kind}${art ? " has-art" : ""}`}>
+            <div className={`wks is-${m ? m.kind : "decide"}${art ? " has-art" : ""}`}>
               <div className="wks-shade" />
-              <div className="wks-bar">{story.moments.map((_, j) => <i key={j} className={j < i ? "done" : j === i ? "now" : ""} ><b /></i>)}</div>
+              <div className="wks-bar">{cards.map((_, j) => <i key={j} className={j < i ? "done" : j === i ? "now" : ""} ><b /></i>)}</div>
               <div className="wks-top">
                 <b>Week in review</b><small>{story.range}</small>
-                <small className="wks-count">{i + 1} / {n}</small>
               </div>
               <button type="button" className="wks-tap prev" aria-label="Back" onClick={() => go(i - 1)} />
               {i < n - 1 ? <button type="button" className="wks-tap next" aria-label="Next" onClick={() => go(i + 1)} /> : null}
-              {i > 0 ? <button type="button" className="wks-nav prev" aria-label="Previous card" onClick={() => go(i - 1)}>‹</button> : null}
-              {i < n - 1 ? <button type="button" className="wks-nav next" aria-label="Next card" onClick={() => go(i + 1)}>›</button> : null}
-              <Scene key={`${story.week}-${i}`} m={m} last={i === n - 1} onKeep={onClose} onChange={onChange} />
+              {m ? <Scene key={`${story.week}-${i}`} m={m} last={i === n - 1} onKeep={() => void keep()} onChange={onChange} />
+                : "d" in card ? <DecideScene key={`${story.week}-d-${card.d.goalId}`} d={card.d} answer={answers[card.d.goalId]} onAnswer={(a) => void answer(card.d, a)} /> : null}
+            </div>
+            <div className="wks-pager">
+              <button type="button" className="wks-nav prev" aria-label="Previous card" disabled={i === 0} onClick={() => go(i - 1)}>‹</button>
+              <small className="wks-count">{i + 1} / {n}</small>
+              <button type="button" className="wks-nav next" aria-label="Next card" disabled={i >= n - 1} onClick={() => go(i + 1)}>›</button>
             </div>
             <p className="wks-foot">
               <span>{story.share.headline}</span>
@@ -174,12 +213,13 @@ export function useNewWeek(): WeekSummary | null {
  *  weekly review is due too), Start review when only the review is due, else your past weeks. */
 /** The one Week in review banner, as before: the orb, Play opens the animated story. When the weekly
  *  goal review is due too, "Review goals" sits beside Play (one banner, not two). */
-export function WeekBanner({ w, reviewDue, onPlay, onReview }: { w: WeekSummary | null; reviewDue?: boolean; onPlay: () => void; onReview: () => void }) {
+/** The one Week in review banner: Play opens the story. When the weekly goal review is due, its questions
+ *  are cards inside the story (no separate form), and the banner says so. */
+export function WeekBanner({ w, reviewDue, onPlay }: { w: WeekSummary | null; reviewDue?: boolean; onPlay: () => void }) {
   return (
     <div role="button" tabIndex={0} className="wks-banner" onClick={onPlay} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPlay(); } }}>
       <span className="wks-dot" aria-hidden="true" />
-      <span><b>Week in review</b><small>{w ? `${w.range} · ${w.headline}` : reviewDue ? "Your weeks as short stories · goal review due" : "Your weeks, as short stories"}</small></span>
-      {reviewDue ? <button type="button" className="wks-also" onClick={(e) => { e.stopPropagation(); onReview(); }}>Review goals</button> : null}
+      <span><b>Week in review</b><small>{[w ? `${w.range} · ${w.headline}` : "Your weeks, as short stories", reviewDue ? "a few goal questions at the end" : ""].filter(Boolean).join(" · ")}</small></span>
       <em>Play</em>
     </div>
   );

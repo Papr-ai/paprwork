@@ -112,7 +112,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const newWeek = useNewWeek();
   const acts = goalActions(d, open, () => setTab("goals"));
   const week = !focusEnv.web || reviewDue
-    ? <WeekBanner w={focusEnv.web ? null : newWeek} reviewDue={reviewDue} onPlay={() => (focusEnv.web ? open("review") : open("week", newWeek?.week))} onReview={() => open("review")} /> : null;
+    ? <WeekBanner w={focusEnv.web ? null : newWeek} reviewDue={reviewDue} onPlay={() => (focusEnv.web ? open("review") : open("week", newWeek?.week))} /> : null;
   // Goal / week cards aren't counted: the count matches Pen's rail badge everywhere.
   const needCount = feed.asks.length + notices.length;
   // One order everywhere: live > late > today > Jev today > later > this week; priority goals first inside a tier.
@@ -131,7 +131,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const waitCount = splitWaiting(nf.waiting).live.length + (nf.theirTurn?.length ?? 0) + said;
   // To do leaves out tasks already shown elsewhere: an ask, Waiting on, their turn, today's plan, a decision.
   const skip = [...feed.asks, ...(feed.theirTurn ?? []), ...feed.waiting].map((x) => x.title)
-    .concat(latest ? pickPlan(latest.sections).priorities.map((p) => String(p.title ?? "")) : [], decisions.map((i) => String(i.title ?? ""))).filter(Boolean);
+    .concat(decisions.map((i) => String(i.title ?? ""))).filter(Boolean);
   const canPrev = b.idx < b.dates.length - 1, canNext = b.idx > 0;
   const peek = (i: number) => (b.dates[i] ? fmtDay(b.dates[i]) : "");
 
@@ -146,7 +146,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           </div>
           <div className="hseg" role="tablist" aria-label="Focus view">
             <button type="button" role="tab" className={tab === "today" ? "on" : ""} aria-selected={tab === "today"} onClick={() => setTab("today")}>Today</button>
-            <button type="button" role="tab" className={tab === "tasks" ? "on" : ""} aria-selected={tab === "tasks"} onClick={() => { setTab("tasks"); void d.reloadTasks(); }}>
+            <button type="button" role="tab" className={tab === "tasks" ? "on" : ""} aria-selected={tab === "tasks"} onClick={() => { setTab("tasks"); setFilter("need"); void d.reloadTasks(); }}>
               Tasks <em title="Need you">{needCount || ""}</em>
             </button>
             <button type="button" role="tab" className={tab === "goals" ? "on" : ""} aria-selected={tab === "goals"} onClick={() => { setTab("goals"); void d.reloadTasks(); void d.reloadGoals(); }}>Goals</button>
@@ -160,7 +160,8 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
         ) : sub?.view === "edit" ? (
           <div id="view-three"><EditThree data={d.state} focusId={sub.id} promoteId={sub.promote} startOwn={sub.own} onSaved={d.setState} onClose={close} /></div>
         ) : sub?.view === "week" ? (
-          <div id="view-week"><WeekStoryView initialWeek={sub.id} onClose={close} onChange={() => setSub({ view: "edit" })} /></div>
+          <div id="view-week"><WeekStoryView initialWeek={sub.id} onClose={close} onChange={() => setSub({ view: "edit" })}
+            three={d.three.map((g) => g.id)} onPromote={(id) => setSub({ view: "edit", promote: id })} /></div>
         ) : sub?.view === "review" && d.state?.three?.length ? (
           <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
         ) : tab === "goals" ? (
