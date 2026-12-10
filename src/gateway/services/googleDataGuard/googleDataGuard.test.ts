@@ -117,17 +117,22 @@ describe("training checks", () => {
       throw new Error("offline");
     }) as typeof fetch);
     expect((await checkTrainingCached("claude", "t-x")).state).toBe("unknown");
-    await checkTrainingCached("claude", "t-x");
-    expect(calls).toBe(2);
+    const first = calls;
+    expect((await checkTrainingCached("claude", "t-x")).state).toBe("unknown");
+    expect(calls).toBeGreaterThan(first);
   });
 
   it("training off is cached 90 days per account (token rotation doesn't recheck); Recheck clears it", async () => {
     let calls = 0;
     const off = fakeFetch({
-      "/oauth/profile": { body: { organization: { organization_type: "claude_max" } } },
+      "/oauth/profile": { body: { account: { uuid: "acct-1" }, organization: { organization_type: "claude_max" } } },
       "/oauth/account/settings": { body: { grove_enabled: false } },
     });
-    setTrainingCheckFetchForTests((async (...a: Parameters<typeof fetch>) => { calls++; return off(...a); }) as typeof fetch);
+    // Only settings reads count; the profile lookup (account id) is per token.
+    setTrainingCheckFetchForTests((async (...a: Parameters<typeof fetch>) => {
+      if (String(a[0]).includes("/account/settings")) calls++;
+      return off(...a);
+    }) as typeof fetch);
     const t0 = 1_000_000;
     await checkTrainingCached("claude", "tok-a", {}, t0);
     const n = calls;
@@ -139,6 +144,20 @@ describe("training checks", () => {
     clearTrainingCheckCache();
     await checkTrainingCached("claude", "tok-b", {}, t0 + 91 * 86_400_000);
     expect(calls).toBeGreaterThan(m);
+  });
+
+  it("a different Claude account never reuses another account's cached answer", async () => {
+    const profiles: Record<string, string> = { "tok-a": "acct-a", "tok-b": "acct-b" };
+    setTrainingCheckFetchForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "").replace("Bearer ", "");
+      const url = String(input);
+      const body = url.includes("/profile")
+        ? { account: { uuid: profiles[auth] }, organization: { organization_type: "claude_pro" } }
+        : { grove_enabled: auth === "tok-b" };
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch);
+    expect((await checkTrainingCached("claude", "tok-a")).state).toBe("off");
+    expect((await checkTrainingCached("claude", "tok-b")).state).toBe("on");
   });
 
   it("no route context (mini-app / Python job) is allowed", async () => {
