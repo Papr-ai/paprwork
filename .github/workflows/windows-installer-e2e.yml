@@ -12,6 +12,7 @@ on:
       - "src/core/utils/windowsBash.ts"
       - "src/core/utils/platform.ts"
       - "src/core/utils/shellExec.ts"
+      - "src/gateway/utils/windowsGitPath.ts"
       - "electron-builder.json"
       - ".github/workflows/windows-installer-e2e.yml"
   schedule:
