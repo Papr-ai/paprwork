@@ -38,12 +38,12 @@ function render() {
   if (!run) return;
   // Redraw only when the build moved on, so Pen's line doesn't re-animate on every check.
   const key = JSON.stringify([run.status, run.progress?.rev, run.progress?.say, run.progress?.doing, choice, flipped]);
-  if (key === drawn) { const tab = document.querySelector(".bv-top .tab"); if (tab) tab.textContent = bvElapsed(run); return; }
+  if (key === drawn) { const tab = document.querySelector(".bv-time"); if (tab) tab.textContent = bvElapsed(run); return; }
   drawn = key;
   const app = run.progress?.app || {};
   const done = run.status === "done";
   $("pc-title").textContent = buildTitle(run);
-  if (app.title) $("pc-tile").textContent = app.title.trim().charAt(0).toUpperCase();
+  bvTile($("pc-tile"), app);
   $("pc-sub").textContent = done ? (app.published ? "Published · built by Pen" : "Built by Pen")
     : run.status === "running" ? "Pen is building it in Papr" : run.status === "needs_input" ? (choice.answered ? "Sent to Pen" : "Pick one to keep going") : "Papr build";
   const acts = [];
