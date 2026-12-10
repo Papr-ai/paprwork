@@ -3,8 +3,12 @@
  *
  *   cover   the week in one line                          (always)
  *   time    hours with Pen, the busiest day as a bar      (when there was time)
+ *   work    which apps and repos that time went into      (2+ places)
+ *   agents  what ran for you in the background            (3+ runs)
  *   goal    one card per priority goal that moved         (up to 2)
+ *   people  who you came through for, who came through    (any finished asks)
  *   quiet   a priority goal that got no time              (dip before the peak — peak–end rule)
+ *   decided what you decided, in your own words           (from the daily logs)
  *   peak    the week's best moment: most finished work    (wins card)
  *   next    three moves for this week, one per goal       (the end waits for a decision)
  *
@@ -19,6 +23,12 @@ export interface Copy {
   time?: { title: string; sub?: string };
   goals?: Record<string, { title: string; sub?: string }>;
   quiet?: { title: string; sub?: string };
+  work?: { title: string; sub?: string };
+  agents?: { title: string; sub?: string };
+  people?: { title: string; sub?: string };
+  decided?: { title: string; sub?: string };
+  /** One of the facts' quotes, word for word. */
+  quote?: string;
   peak?: { title: string; sub?: string };
   next?: { title: string; moves?: Move[] };
   share?: { headline: string };
@@ -77,11 +87,49 @@ export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): Wee
     });
   }
 
+  if (f.work && f.work.length >= 2) {
+    moments.push({
+      kind: "work", kicker: "Where it went", items: f.work.slice(0, 4).map((w) => `${w.name} · ${hrs(w.hours)}`),
+      title: copy.work?.title ?? `Most of it went into ${short(f.work[0].name, 40)}.`, sub: copy.work?.sub,
+    });
+  }
+
+  if (f.agents && f.agents.runs >= 3) {
+    moments.push({
+      kind: "agents", kicker: "Your agents", value: f.agents.runs, unit: f.agents.runs === 1 ? "run for you" : "runs for you",
+      items: f.agents.top.map((t) => `${t.name} · ${plural(t.runs, "run")}`),
+      title: copy.agents?.title ?? (f.agents.hours >= 0.5 ? `${hrs(f.agents.hours)} of work happened while you did other things.` : "Your agents kept things running."),
+      sub: copy.agents?.sub,
+    });
+  }
+
+  const p = f.people;
+  if (p && (p.forThem.length || p.forYou.length)) {
+    const names = [...new Set([...p.forThem, ...p.forYou].map((x) => x.name))];
+    moments.push({
+      kind: "people", kicker: "People", value: names.length, unit: names.length === 1 ? "person" : "people",
+      items: [...p.forThem.map((x) => `For ${x.name}: ${x.title}`), ...p.forYou.map((x) => `${x.name} did: ${x.title}`)].slice(0, 4),
+      title: copy.people?.title ?? (p.forThem.length ? `You came through for ${names.slice(0, 3).join(", ")}.` : "Your team moved things for you."),
+      sub: copy.people?.sub,
+    });
+  }
+
   if (quiet) {
     moments.push({
       kind: "quiet", kicker: short(quiet.title, 40), goalId: quiet.goalId, ms: 4800,
       title: copy.quiet?.title ?? "This one went quiet.",
       sub: copy.quiet?.sub ?? "No time or finished tasks last week. Worth one focused hour, or a swap.",
+    });
+  }
+
+  const logs = f.logs;
+  const calls = logs?.decisions.length ? logs.decisions : logs && logs.highlights.length >= 2 ? logs.highlights : [];
+  if (calls.length) {
+    const quote = copy.quote && logs!.quotes.includes(copy.quote) ? copy.quote : logs!.quotes[0];
+    moments.push({
+      kind: "decided", kicker: logs!.decisions.length ? "What you decided" : "What you worked on", items: calls.slice(0, 4),
+      title: copy.decided?.title ?? (logs!.decisions.length ? "The calls you made." : "What filled the week."), sub: copy.decided?.sub,
+      ...(quote ? { quote } : {}),
     });
   }
 

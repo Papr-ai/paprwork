@@ -205,3 +205,44 @@ describe("art: older weeks", () => {
     expect(parseArt("week-2026-11-23.jpg")[0]).toBe("week-2026-11-23.jpg");
   });
 });
+
+describe("v2 sources: agents, work, people, daily logs", async () => {
+  const { parseLog, summarizeAgents, summarizeWork } = await import("../../src/gateway/services/weekReview/sources.js");
+  it("reads what you worked on, what you decided, and your own words from a daily log", () => {
+    const md = `# 2026-12-03\n\n## User Work\n- **SOC 2 board-meeting prep (G1).** Scope decisions made.\n  > "Decided: Hassan Adra out of scope, Ryan Saleh in scope" — Chats/SOC 2.txt\n- Researched OTT lookalikes of Hulu — Chats/OTT.txt\n\n## Decisions Pending\n- Close or keep G1.\n\n## Key Decisions / Insights\n- Reranker memory use is the OOM root cause; verify on dev before release.\n`;
+    const p = parseLog(md);
+    expect(p.highlights).toEqual(["SOC 2 board-meeting prep", "Researched OTT lookalikes of Hulu"]);
+    expect(p.decisions).toEqual(["Reranker memory use is the OOM root cause; verify on dev before release"]);
+    expect(p.quotes).toEqual(["Decided: Hassan Adra out of scope, Ryan Saleh in scope"]);
+  });
+  it("counts background runs and names the jobs that ran most", () => {
+    const a = summarizeAgents([{ id: "job:j1:r1", ms: 3_600_000 }, { id: "job:j1:r1", ms: 0 }, { id: "job:j1:r2", ms: 1_800_000 }, { id: "job:j2:r1", ms: 0 }, { id: "delegation:x", ms: 0 }],
+      new Map([["j1", "Ops Monitor"], ["j2", "Release Desk"]]))!;
+    expect(a.runs).toBe(4);
+    expect(a.hours).toBe(1.5);
+    expect(a.top[0]).toEqual({ name: "Ops Monitor", runs: 2 });
+  });
+  it("puts your time on apps and repos, folding worktrees into the repo", () => {
+    const w = summarizeWork([{ app: "A1", repo: null, ms: 2 * H }, { app: null, repo: "paprwork-wt-aiaccess", ms: 1 * H }, { app: null, repo: "paprwork", ms: 1 * H }, { app: null, repo: "tiny", ms: 0.1 * H }],
+      new Map([["a1", "Release Desk"]]))!;
+    expect(w).toEqual([{ name: "Release Desk", hours: 2 }, { name: "paprwork", hours: 2 }]); // "tiny" is under 30 min
+  });
+  it("adds work, agents, people and decided cards, still ending on three moves", () => {
+    const f = { ...buildFacts(raw), work: [{ name: "paprwork", hours: 5 }, { name: "memory", hours: 3 }],
+      agents: { runs: 12, hours: 2, top: [{ name: "Ops Monitor", runs: 9 }] },
+      people: { forThem: [{ name: "Shawkat", title: "Review the DKIM fix" }], forYou: [] },
+      logs: { highlights: ["SOC 2 prep"], decisions: ["Hassan out of scope"], quotes: ["Decided: Hassan Adra out of scope"] } };
+    const s = buildStory(f, { quote: "made up line" });
+    const kinds = s.moments.map((m) => m.kind);
+    expect(kinds).toEqual(expect.arrayContaining(["work", "agents", "people", "decided"]));
+    expect(kinds.at(-1)).toBe("next");
+    const d = s.moments.find((m) => m.kind === "decided")!;
+    expect(d.quote).toBe("Decided: Hassan Adra out of scope"); // a model quote not in the logs is never used
+    expect(s.moments.find((m) => m.kind === "agents")!.value).toBe(12);
+  });
+  it("the writer may only quote the logs word for word", () => {
+    const f = { ...buildFacts(raw), logs: { highlights: [], decisions: [], quotes: ["Ship it Friday"] } };
+    expect(sanitizeCopy({ quote: "Ship it Friday" }, f).quote).toBe("Ship it Friday");
+    expect(sanitizeCopy({ quote: "Ship it Monday" }, f).quote).toBeUndefined();
+  });
+});

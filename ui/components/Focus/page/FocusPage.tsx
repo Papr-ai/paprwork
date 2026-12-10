@@ -112,7 +112,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const newWeek = useNewWeek();
   const acts = goalActions(d, open, () => setTab("goals"));
   const week = !focusEnv.web || reviewDue
-    ? <WeekBanner w={focusEnv.web ? null : newWeek} reviewDue={reviewDue} onPlay={() => (focusEnv.web ? open("review") : open("week", newWeek?.week))} onReview={() => open("review")} /> : null;
+    ? <WeekBanner w={focusEnv.web ? null : newWeek} reviewDue={reviewDue} onPlay={() => (focusEnv.web ? open("review") : open("week", newWeek?.week))} /> : null;
   // Goal / week cards aren't counted: the count matches Pen's rail badge everywhere.
   const needCount = feed.asks.length + notices.length;
   // One order everywhere: live > late > today > Jev today > later > this week; priority goals first inside a tier.
@@ -160,7 +160,8 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
         ) : sub?.view === "edit" ? (
           <div id="view-three"><EditThree data={d.state} focusId={sub.id} promoteId={sub.promote} startOwn={sub.own} onSaved={d.setState} onClose={close} /></div>
         ) : sub?.view === "week" ? (
-          <div id="view-week"><WeekStoryView initialWeek={sub.id} onClose={close} onChange={() => setSub({ view: "edit" })} /></div>
+          <div id="view-week"><WeekStoryView initialWeek={sub.id} onClose={close} onChange={() => setSub({ view: "edit" })}
+            three={d.three.map((g) => g.id)} onPromote={(id) => setSub({ view: "edit", promote: id })} /></div>
         ) : sub?.view === "review" && d.state?.three?.length ? (
           <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
         ) : tab === "goals" ? (

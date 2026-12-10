@@ -34,6 +34,10 @@ export function scenePrompt(m: Moment, f: WeekFacts): string {
       return m.goalId
         ? `A quiet metaphor for steady progress on "${theme(m.kicker)}": a path of small glowing stones crossing still water. ${STYLE}`
         : `Seven tall columns of light in a dark hall, the ${peakDay >= 0 ? DAY_NAMES[peakDay].toLowerCase() : "middle"} column brightest, rhythm and pace. ${STYLE}`;
+    case "work": return `An architect's drafting table seen from above, neat stacks of plans and a single warm lamp, focused craft. ${STYLE}`;
+    case "agents": return `A calm automated workshop at night, rows of small machines glowing softly, tireless and orderly. ${STYLE}`;
+    case "people": return `Lanterns along a shared mountain path, linked by soft threads of light, a sense of teamwork. ${STYLE}`;
+    case "decided": return `A signpost at a fork in a mountain trail at golden hour, one path clearly lit. ${STYLE}`;
     case "quiet": return `A still, unlit lantern on a calm lake at dusk, patient and hopeful, nothing wrong, just waiting. ${STYLE}`;
     case "wins": return `A mountain ridge catching the first sun after a long climb, a sense of arrival${m.goalId ? ` for "${theme(m.kicker)}"` : ""}. ${STYLE}`;
     case "next": return `A clean road at dawn leading forward into open country, three soft lights ahead on the horizon. ${STYLE}`;

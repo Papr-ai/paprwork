@@ -24,10 +24,17 @@ What each card shows (write words for that card only):
 - time: hours with Pen and the shape of the week (busiest day, quiet days).
 - goals.<goalId>: one priority goal that got time: what moved on it.
 - quiet: the priority goal(s) with no time. Honest, kind, one small way back.
+- work: the apps and repos your time went into (workPlaces). Say what that work was for, using the daily-log highlights.
+- agents: background runs (agentRuns). What ran for them while they did other things; name the top jobs.
+- people: asks they finished for teammates (forThem) and teammates finished for them (forYou). Warm, name people.
+- decided: the decisions from the daily logs. Name the most important call. If there are none, say what the week was about from the highlights.
+- quote: copy ONE line from quotes exactly, character for character, the most telling one. Omit if none fits.
+The dailyLog highlights say what the week was really about: use them to make the cover and peak specific.
 - peak: the finished-work card. The card already lists finishedThisWeek, so the title says what that work adds up to (name the theme, e.g. "Security and pricing got cleaned up"), not about time or days. Never say the task names are missing.
 - next: one move per priority goal for this week. Prefer that goal's nextOpenTasks, rewritten short.
 Return JSON only, no prose, matching:
-{"cover":{"title":"","sub":""},"time":{"title":"","sub":""},"goals":{"<goalId>":{"title":"","sub":""}},
+{"cover":{"title":"","sub":""},"time":{"title":"","sub":""},"work":{"title":"","sub":""},"agents":{"title":"","sub":""},
+ "people":{"title":"","sub":""},"decided":{"title":"","sub":""},"quote":"","goals":{"<goalId>":{"title":"","sub":""}},
  "quiet":{"title":"","sub":""},"peak":{"title":"","sub":""},"next":{"title":"","moves":[{"goal":"","move":""}]},
  "share":{"headline":""}}
 Omit keys you have nothing true to say about.`;
@@ -83,6 +90,8 @@ export function sanitizeCopy(raw: unknown, f: WeekFacts): Copy {
   const headline = clip((r.share as Record<string, unknown> | undefined)?.headline, 70);
   return {
     cover: line(r.cover), time: line(r.time), quiet: line(r.quiet), peak: line(r.peak),
+    work: line(r.work), agents: line(r.agents), people: line(r.people), decided: line(r.decided),
+    ...(typeof r.quote === "string" && f.logs?.quotes.includes(r.quote) ? { quote: r.quote } : {}),
     ...(Object.keys(goals).length ? { goals } : {}),
     ...(next && (clip(next.title, 80) || moves.length) ? { next: { title: grounded(clip(next.title, 80), ok) ? clip(next.title, 80) || "Three moves for this week." : "Three moves for this week.", moves } } : {}),
     ...(headline && grounded(headline, ok) ? { share: { headline } } : {}),
@@ -109,6 +118,8 @@ export async function writeCopy(f: WeekFacts, call: CallFn = defaultCall): Promi
     goals: f.goals.map((g) => ({ goalId: g.goalId, title: g.title, priority: g.inThree, hours: g.hours, finished: g.tasksDone, closed: g.closed, chats: g.chats })),
     nextOpenTasks: f.nextTasks,
     finishedThisWeek: f.finished,
+    workPlaces: f.work, agentRuns: f.agents, people: f.people,
+    dailyLog: f.logs ? { highlights: f.logs.highlights, decisions: f.logs.decisions } : undefined, quotes: f.logs?.quotes,
   };
   try {
     const res = await call({ system: SYSTEM, prompt: `Facts about last week:\n${JSON.stringify(facts, null, 1)}`, maxTokens: 1200 });
