@@ -10,6 +10,7 @@
  * The web fallback may point at the page's own origin or the public apps origin.
  */
 import type { Express, Request, Response } from "express";
+import { appsPublicUrl } from "./config.js";
 
 export const OPEN_PATH = "/open";
 export const DOWNLOAD_URL = "https://papr.ai/download";
@@ -22,7 +23,7 @@ export function openPageUrl(pageBaseUrl: string, paprUrl: string, webUrl?: strin
 
 /** Public apps origin allowed as the web fallback (besides the page's own origin). */
 export function appsWebOrigin(): string {
-  return new URL(process.env.PAPR_CLOUD_APPS_PUBLIC_URL || "https://apps.papr.ai").origin;
+  return new URL(appsPublicUrl()).origin;
 }
 
 const script = (webOrigin: string) => `

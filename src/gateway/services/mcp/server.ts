@@ -37,7 +37,7 @@ import { dispatchTunnel, fetchPublishedCard, fetchPublishedCardsManifest, Tunnel
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { inputSchemaToZodShape, MAX_APP_TOOLS, planAppTools, toolResultFor, appTitle, type AppToolSpec } from "./appTools.js";
 import { asClaudeApp, loadClaudeCatalog, loadClaudeCatalogWithin, memoryAccessibleApps, parseCardsManifest, type CatalogDeps, type ClaudeApp, withSvgNs } from "./catalog.js";
-import { loadMcpEndpointConfig, MCP_PATH, protectedResourceMetadataUrl, type McpEndpointConfig } from "./config.js";
+import { loadMcpEndpointConfig, MCP_PATH, protectedResourceMetadataUrl, type McpEndpointConfig, appPublicUrl } from "./config.js";
 import { renderSpikeCardHtml } from "./spikeCard.js";
 import { renderAppsCardHtml } from "./appsCard.js";
 import { discoverText, memoryCommunityApps, rankDiscover, signDiscover, type CommunityAppsFn } from "./discover.js";
@@ -106,7 +106,7 @@ export function appCardUri(namespaceId: string, slug: string, view: string, rev?
   return `ui://papr/app/${namespaceId}/${slug}/${view}${v}`;
 }
 
-/** Accepts https://apps.papr.ai/{namespaceId}/{slug}[/...] or explicit ids. */
+/** Accepts the app's link on any Papr apps host (https://<host>/{namespaceId}/{slug}[/...]) or explicit ids. */
 export function parseAppRef(
   input: { url?: string; namespaceId?: string; slug?: string },
   known: Array<{ namespaceId: string; slug: string }> = [],
@@ -124,7 +124,7 @@ export function parseAppRef(
     const parts = new URL(input.url).pathname.split("/").filter(Boolean);
     if (parts.length >= 2) return { namespaceId: parts[0], slug: parts[1] };
   }
-  throw new TunnelError("Give the app's apps.papr.ai link, or its namespaceId and slug.");
+  throw new TunnelError("Give the app's Papr link, or its namespaceId and slug.");
 }
 
 export const MCP_INSTRUCTIONS =
@@ -315,7 +315,7 @@ export function buildMcpServer(
         ...(app.icon ? { icon: withSvgNs(app.icon) } : {}),
         ...(app.updatedAt ? { updatedAt: app.updatedAt } : {}),
         hasCard: Object.keys(app.cards.views).length > 0,
-        url: `${cfg.appsBaseUrl}/${app.namespaceId}/${app.slug}`,
+        url: appPublicUrl(cfg.appsBaseUrl, app.namespaceId, app.slug),
         connectorUrl: appConnectorUrl(cfg, app.namespaceId, app.slug),
         tools: tools.filter((t) => t.app === app).map((t) => t.name),
         actions: (app.actions ?? []).map((a) => a.name),
@@ -337,7 +337,7 @@ export function buildMcpServer(
             ? ""
             : "No published Papr apps yet. Use papr_build to make one, or publish an app from Papr Work.";
       const text = [list, personalNote].filter(Boolean).join("\n\n");
-      const personalOnly = (deps.personalOnly ?? []).map((a) => ({ title: appTitle(a), url: `${cfg.appsBaseUrl}/${a.namespaceId}/${a.slug}` }));
+      const personalOnly = (deps.personalOnly ?? []).map((a) => ({ title: appTitle(a), url: appPublicUrl(cfg.appsBaseUrl, a.namespaceId, a.slug) }));
       return {
         content: [{ type: "text", text }],
         structuredContent: { connector: mode, scope, apps: rows, ...(personalOnly.length ? { personalOnly, personalConnectorUrl: cfg.resourceUrl } : {}) },
@@ -351,10 +351,10 @@ export function buildMcpServer(
     {
       title: "Open a Papr app",
       description:
-        "Open a Papr app's live card in the chat: the user's own apps or Papr Community apps. Pass the app's apps.papr.ai link or " +
+        "Open a Papr app's live card in the chat: the user's own apps or Papr Community apps. Pass the app's Papr link (the url from papr_list_apps) or " +
         "namespaceId + slug (from papr_find_tools or papr_list_apps), and the view papr_find_tools named.",
       inputSchema: z.object({
-        url: z.string().url().optional().describe("https://apps.papr.ai/{namespaceId}/{slug}"),
+        url: z.string().url().optional().describe("The app's Papr link: https://<apps host>/{namespaceId}/{slug}"),
         namespaceId: z.string().optional(),
         slug: z.string().optional(),
         view: z.string().max(80).optional().describe("Card view to open (from papr_find_tools). Default: the app's first view."),
@@ -373,7 +373,7 @@ export function buildMcpServer(
       if (access.status >= 400 || !body.canRead) {
         return { isError: true, content: [{ type: "text", text: "You don't have access to that Papr app." }] };
       }
-      const openUrl = `${cfg.appsBaseUrl}/${ref.namespaceId}/${ref.slug}`;
+      const openUrl = appPublicUrl(cfg.appsBaseUrl, ref.namespaceId, ref.slug);
       const known = apps.find((a) => a.namespaceId === ref.namespaceId && a.slug === ref.slug);
       // The app's own card when it has one, even if its tools weren't in this conversation's list.
       const cards = known?.cards ?? parseCardsManifest(await fetchPublishedCardsManifest(cfg.loopbackPort, caller, ref).catch(() => null));
