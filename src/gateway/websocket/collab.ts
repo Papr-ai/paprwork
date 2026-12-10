@@ -64,10 +64,12 @@ export async function setupCollabHandlers(ws: WebSocket, message: WSMessage): Pr
         return;
       }
       case "collab:waiting": {
-        const { waitingOn } = await import("../services/collab/mentions.js");
-        const rows = await waitingOn().catch(() => []);
+        const { waitingOn, listMembers } = await import("../services/collab/mentions.js");
+        const { toEmail } = await import("../../core/collab/who.js");
+        // Everyone in the org, you included: "Amir (test)" needs the email when you're Amir too.
+        const [rows, org] = await Promise.all([waitingOn().catch(() => []), listMembers().catch(() => [])]);
         sendResponse(ws, { id: message.id, success: true, data: { waiting: rows.map((m) => ({
-          id: m.id, toName: m.toName, toUserId: m.toUserId, title: m.action?.title ?? m.text.slice(0, 120), due: m.action?.due ?? null, blocks: m.action?.blocks ?? null,
+          id: m.id, toName: m.toName, toUserId: m.toUserId, toEmail: toEmail(m, org), title: m.action?.title ?? m.text.slice(0, 120), due: m.action?.due ?? null, blocks: m.action?.blocks ?? null,
           state: m.progress === "in_progress" || (m.progress == null && m.reply) ? "in_progress" : "asked",
           reply: m.reply?.text ?? null, replyAt: m.reply?.at ?? null,
           mine: [...(m.thread ?? [])].reverse().find((t) => t.by === "from") ?? null,
