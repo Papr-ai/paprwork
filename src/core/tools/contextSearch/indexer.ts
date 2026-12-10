@@ -13,6 +13,7 @@ import * as fs from "fs";
 import * as path from "path";
 import type { ContextStore } from "./store.js";
 import { chatUnits, docUnits, indexableMessage } from "./units.js";
+import { folderTitle, listFolderFiles, readFolderText } from "./folders.js";
 
 export const CHAT_BATCH = 2_000;
 export const RECHECK = 200;
@@ -26,6 +27,8 @@ export interface IndexerDeps {
   store: ContextStore;
   chatsDb: string | null;
   documentsDir: string | null;
+  /** Plain folders the user allowed (folders.ts): their .md/.txt/.docx are indexed as documents. */
+  folders?: () => string[];
   embedder: () => Promise<Embeds | null>;
   canRun: () => boolean;
 }
@@ -114,6 +117,30 @@ export class ContextIndexer {
       n++;
     }
     for (const key of this.d.store.sourcesWithPrefix("doc:")) if (!seen.has(key)) this.d.store.removeSource(key);
+    return n;
+  }
+
+  /** Allowed plain folders: add changed files, drop removed ones. Returns how many files were (re)indexed. */
+  async syncFolders(): Promise<number> {
+    const roots = this.d.folders?.() ?? [];
+    let n = 0;
+    const seen = new Set<string>();
+    for (const root of roots) {
+      for (const f of listFolderFiles(root)) {
+        const key = `folder:${root}:${f.rel}`;
+        seen.add(key);
+        const s = `${f.mtimeMs}:${f.size}`;
+        if (this.d.store.sourceSig(key) === s) continue;
+        const text = await readFolderText(f.abs);
+        if (!text?.trim()) {
+          if (this.d.store.sourceSig(key)) this.d.store.removeSource(key);
+          continue;
+        }
+        this.d.store.replaceSource(key, s, docUnits(folderTitle(root, f.rel), text, new Date(f.mtimeMs).toISOString()));
+        n++;
+      }
+    }
+    for (const key of this.d.store.sourcesWithPrefix("folder:")) if (!seen.has(key)) this.d.store.removeSource(key);
     return n;
   }
 
