@@ -11,6 +11,7 @@ import { BriefSection, type OnReview } from "./BriefCards";
 import { YourThree } from "./YourThree";
 import { ReviewBanner, useReviewDue } from "./WeekReview";
 import { useNewWeek, WeekBanner } from "./WeekStory";
+import { splitWaiting } from "./WaitingSection";
 import { AlsoNeeds, NeedHero, useMenu, type NeedsUi } from "./NeedsSection";
 import { GoalsEmpty, GoalsTree } from "./GoalsTree";
 import { goalFor } from "./useNeedsUi";
@@ -65,7 +66,7 @@ export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
         {b.error ? <LoadErrorBanner message={b.error} />
           : b.isSample ? <SampleBanner busy={b.generating} onGenerate={() => void b.generate()} />
           : brief?.stale && today ? <StaleBanner date={brief.date} busy={b.generating} onGenerate={() => void b.generate()} /> : null}
-        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.needs.length, waiting: feed.waiting.length, later: feed.later.length } : null} /> : null}
+        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.needs.length, waiting: splitWaiting(feed.waiting).live.length, later: feed.later.length } : null} /> : null}
       </header>
       {today && !focusEnv.web ? <div id="week"><WeekBanner w={newWeek} onOpen={() => open("week", newWeek?.week)} /></div> : null}
       {today && reviewDue ? <div id="review"><ReviewBanner onOpen={() => open("review")} /></div> : null}

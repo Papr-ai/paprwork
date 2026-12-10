@@ -20,7 +20,7 @@ import "../weekStory.css";
 import { DayNextIcon, DayPrevIcon } from "./icons";
 import { FOCUS_OPEN_GOAL_EVENT, FOCUS_OPEN_ASKS_EVENT, takePendingFocusGoal, takePendingFocusAsks } from "./focusNav";
 import { AskedOfYou } from "./AskedOfYou";
-import { WaitingSection } from "./WaitingSection";
+import { WaitingSection, splitWaiting } from "./WaitingSection";
 import { onePlan, pickPlan } from "./asks";
 import { pickWaiting, todayKey } from "./brief";
 import "../focusPage.css";
@@ -123,7 +123,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
         ) : tab === "tasks" ? (
           <div id="view-tasks"><TasksView data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
-            asks={feed.asks.length} waits={feed.waiting.length + (notes?.items?.filter((i) => !i._review).length ?? 0)}
+            asks={feed.asks.length} waits={splitWaiting(feed.waiting).live.length + (notes?.items?.filter((i) => !i._review).length ?? 0)}
             asked={<AskedOfYou feed={feed} ui={ui} planIds={planIds} />}
             waiting={<WaitingSection feed={feed} ui={ui} notes={notes} onReview={(i, n) => void onReview(i, n)} />} /></div>
         ) : (

@@ -3,6 +3,7 @@
  *   notifications:list     → open notices
  *   notifications:snapshot → open notices + your settings (Focus › Needs you, the count on Pen)
  *   notifications:later / unlater   → put one off until 3 PM / 9 AM tomorrow, or bring it back
+ *   notifications:close / reopen    → Close in Focus (done or not needed, every device), or Undo it
  *   notifications:mute / unmute     → mute a source for an hour, or undo it
  *   notifications:viewing  → what's on screen (marks it seen, suppresses FYI on it)
  *   notifications:seen     → you looked at a thing
@@ -51,6 +52,13 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         if (typeof p.key !== "string" || !p.key) throw new Error("key required");
         const data = message.type === "notifications:later" ? { until: service.later(p.key) } : { ok: service.unlater(p.key) };
         sendResponse(ws, { id: message.id, success: true, data });
+        return;
+      }
+      case "notifications:close":
+      case "notifications:reopen": {
+        if (typeof p.key !== "string" || !p.key) throw new Error("key required");
+        const ok = message.type === "notifications:close" ? service.closeNotice(p.key) : service.reopen(p.key);
+        sendResponse(ws, { id: message.id, success: true, data: { ok } });
         return;
       }
       case "notifications:mute":

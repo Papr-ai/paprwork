@@ -243,6 +243,22 @@ export class NoticeService {
     return until;
   }
 
+  /** Close (from Focus): you're done with it or don't need it. Leaves Needs you on every device; Undo reopens it. */
+  // Not "close": that name is the DB shutdown below, and the later one wins at runtime.
+  closeNotice(key: string): boolean {
+    return this.resolve(key);
+  }
+
+  /** Undo a Close: the most recent closed copy comes back, unless a newer open one already exists. */
+  reopen(key: string): boolean {
+    if (this.openByKey(key)) return false;
+    const row = this.db.prepare("SELECT id FROM notices WHERE key=? AND resolved_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 1").get(key) as { id: string } | undefined;
+    if (!row) return false;
+    const ok = this.changedIf(this.db.prepare("UPDATE notices SET resolved_at=NULL, later_until=NULL WHERE id=?").run(row.id).changes);
+    if (ok) emitMark({ keys: [key], state: "open" });
+    return ok;
+  }
+
   /** Bring a Later item back now. */
   unlater(key: string): boolean {
     const ok = this.changedIf(this.db.prepare("UPDATE notices SET later_until=NULL WHERE key=? AND resolved_at IS NULL").run(key).changes);
