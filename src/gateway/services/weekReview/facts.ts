@@ -6,6 +6,7 @@
  *   attribution    workspace/goals/attribution.json maps chats to goals (Jev, cached).
  *   Focus DB       tasks completed in the week (with their goal), goals closed, brief items checked off.
  *   Focus three    which goals were the user's priorities, and their open tasks (next week's moves).
+ *   sources.ts     agent runs, apps/repos worked on, people helped, the daily logs (decisions, quotes).
  *
  * Every reader fails soft to "no signal": a missing file gives an empty week, never an error.
  */
@@ -169,5 +170,6 @@ export async function readWeekFacts(week: string): Promise<WeekFacts> {
     readChats(week).catch((e) => { console.warn("[week-review] chats.db unreadable:", (e as Error).message); return []; }),
     readChatGoals(), readFocusRows(week), readThree(),
   ]);
-  return buildFacts({ week, chats, chatGoal, three, ...focus });
+  const extras = await import("./sources.js").then((m) => m.readExtras(week)).catch(() => ({}));
+  return { ...buildFacts({ week, chats, chatGoal, three, ...focus }), ...extras };
 }

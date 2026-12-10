@@ -6,7 +6,7 @@
  * the facts don't contain. Arc order follows the peak–end rule: the quiet stretch comes before the
  * peak, and the story ends on the peak and one decision.
  */
-export type MomentKind = "cover" | "stat" | "wins" | "quiet" | "next";
+export type MomentKind = "cover" | "stat" | "work" | "agents" | "people" | "decided" | "wins" | "quiet" | "next";
 
 export interface Bar { label: string; value: number; peak?: boolean }
 export interface Move { goal: string; move: string }
@@ -29,6 +29,8 @@ export interface Moment {
   ms?: number;
   /** Goal this moment is about (for "Open goal"). */
   goalId?: string;
+  /** A line from this week's chats, word for word (quoted in the daily logs). */
+  quote?: string;
 }
 
 export interface GoalWeek {
@@ -44,7 +46,19 @@ export interface GoalWeek {
   closed: boolean;
 }
 
-export interface WeekFacts {
+/** Beyond chat hours and tasks (sources.ts). Optional: older stored weeks don't have them. */
+export interface WeekExtras {
+  /** Background work: job and sub-agent runs, and the jobs that ran most. */
+  agents?: { runs: number; hours: number; top: { name: string; runs: number }[] };
+  /** Your chat time by app or repo. */
+  work?: { name: string; hours: number }[];
+  /** Asks you finished for teammates, and asks they finished for you. */
+  people?: { forThem: { name: string; title: string }[]; forYou: { name: string; title: string }[] };
+  /** From the daily logs: what you worked on, what you decided, your own words. */
+  logs?: { highlights: string[]; decisions: string[]; quotes: string[] };
+}
+
+export interface WeekFacts extends WeekExtras {
   week: string;
   range: string;
   hours: number;
