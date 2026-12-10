@@ -94,7 +94,7 @@ describe("story arc", () => {
     expect(baseMoves(f)).toEqual([
       { goal: "Close pre-seed Tranche 1", move: "Send term sheet to Acme Ventures" },
       { goal: "Ship Stage-A pretraining", move: "Pick the next step" },
-      { goal: "Distribution via content cr…", move: "Post the launch thread" },
+      { goal: "Distribution via content…", move: "Post the launch thread" },
     ]);
     expect(s.moments.at(-1)?.ms).toBeUndefined();
   });
@@ -261,5 +261,14 @@ describe("v2 agents: housekeeping left out", async () => {
     const out = summarizeAgents([{ id: "job:a:1", ms: 1000 }, { id: "job:b:1", ms: 1000 }, { id: "job:c:1", ms: 3_600_000 }, { id: "job:c:2", ms: 0 }], names);
     expect(out?.runs).toBe(2);
     expect(out?.top.map((t) => t.name)).toEqual(["AI stage review · Watch videos"]);
+  });
+});
+
+describe("v2 slide copy fits", async () => {
+  const { fits, TITLE_MAX, SUB_MAX } = await import("../../src/gateway/services/weekReview/writer.js");
+  it("never cuts mid-word: too long is dropped, short is kept", () => {
+    expect(fits("The Founder OS pilot unblocked", TITLE_MAX)).toBe("The Founder OS pilot unblocked");
+    expect(fits("One decision made in an otherwise quiet week of work with Pen", TITLE_MAX)).toBe("");
+    expect(fits("x ".repeat(60), SUB_MAX)).toBe("");
   });
 });

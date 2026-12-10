@@ -35,7 +35,12 @@ export interface Copy {
 }
 
 const hrs = (h: number) => `${h}h`;
-const short = (t: string, n = 42) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+/** Shorten at a word, never mid-word. */
+const short = (t: string, n = 42) => {
+  if (t.length <= n) return t;
+  const cut = t.lastIndexOf(" ", n - 1);
+  return `${t.slice(0, cut > n / 2 ? cut : n - 1).replace(/[\s,;:·–—-]+$/, "")}…`;
+};
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The goal that carries the peak: most finished work, then most time. */
@@ -54,7 +59,7 @@ export const isEmptyWeek = (f: WeekFacts) => f.hours < 0.5 && !f.tasksDone && !f
 export function baseMoves(f: WeekFacts): Move[] {
   return f.goals.filter((g) => g.inThree).slice(0, 3).map((g) => ({
     goal: short(g.title, 28),
-    move: f.nextTasks[g.goalId]?.[0] ? short(f.nextTasks[g.goalId][0], 64) : g.hours < 0.5 ? "Give it one focused hour" : "Pick the next step",
+    move: f.nextTasks[g.goalId]?.[0] ? short(f.nextTasks[g.goalId][0], 48) : g.hours < 0.5 ? "Give it one focused hour" : "Pick the next step",
   }));
 }
 
@@ -66,15 +71,15 @@ export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): Wee
 
   moments.push({
     kind: "cover", kicker: `Your week · ${f.range}`, ms: 4200,
-    title: copy.cover?.title ?? (peak ? `The week ${short(peak.title, 36)} moved.` : `${hrs(f.hours)} of work, in one story.`),
-    sub: copy.cover?.sub ?? `${plural(f.tasksDone, "thing")} finished, ${plural(f.chats, "chat")} with Pen.`,
+    title: copy.cover?.title ?? (peak ? `${short(peak.title, 30)} moved.` : f.hours >= 0.5 ? `${hrs(f.hours)} with Pen.` : "A quiet week."),
+    sub: copy.cover?.sub ?? (f.tasksDone ? `${plural(f.tasksDone, "thing")} finished.` : undefined),
   });
 
   if (f.hours >= 0.5) {
     moments.push({
       kind: "stat", kicker: "Your time", value: f.hours, decimals: 1, unit: "h with Pen", bars: f.days,
-      title: copy.time?.title ?? (peakDay >= 0 ? `${DAY_NAMES[peakDay]} was your biggest day.` : "Here's where your time went."),
-      sub: copy.time?.sub ?? (f.topChats[0] ? `Most of it went to ${short(f.topChats[0].title, 50)}.` : undefined),
+      title: copy.time?.title ?? (peakDay >= 0 ? `${DAY_NAMES[peakDay]} was your biggest day.` : "Where your time went."),
+      sub: copy.time?.sub ?? (f.topChats[0] ? `Mostly ${short(f.topChats[0].title, 40)}.` : undefined),
     });
   }
 
@@ -82,7 +87,7 @@ export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): Wee
     const c = copy.goals?.[g.goalId];
     moments.push({
       kind: "stat", kicker: short(g.title, 40), goalId: g.goalId, value: g.hours, decimals: 1, unit: "h this week",
-      title: c?.title ?? (g.chats[0] ? `You kept ${short(g.chats[0], 40)} moving.` : "Steady time went in."),
+      title: c?.title ?? (g.chats[0] ? `${short(g.chats[0], 32)} kept moving.` : "Steady time went in."),
       sub: c?.sub ?? (g.tasksDone.length ? `${plural(g.tasksDone.length, "task")} done.` : undefined),
     });
   }
@@ -90,7 +95,7 @@ export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): Wee
   if (f.work && f.work.length >= 2) {
     moments.push({
       kind: "work", kicker: "Where it went", items: f.work.slice(0, 4).map((w) => `${w.name} · ${hrs(w.hours)}`),
-      title: copy.work?.title ?? `Most of it went into ${short(f.work[0].name, 40)}.`, sub: copy.work?.sub,
+      title: copy.work?.title ?? `Mostly ${short(f.work[0].name, 32)}.`, sub: copy.work?.sub,
     });
   }
 
@@ -98,7 +103,7 @@ export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): Wee
     moments.push({
       kind: "agents", kicker: "Your agents", value: f.agents.runs, unit: f.agents.runs === 1 ? "run for you" : "runs for you",
       items: f.agents.top.map((t) => `${t.name} · ${plural(t.runs, "run")}`),
-      title: copy.agents?.title ?? (f.agents.hours >= 0.5 ? `${hrs(f.agents.hours)} of work happened while you did other things.` : "Your agents kept things running."),
+      title: copy.agents?.title ?? (f.agents.hours >= 0.5 ? `${hrs(f.agents.hours)} done for you.` : "Your agents kept going."),
       sub: copy.agents?.sub,
     });
   }
@@ -109,7 +114,7 @@ export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): Wee
     moments.push({
       kind: "people", kicker: "People", value: names.length, unit: names.length === 1 ? "person" : "people",
       items: [...p.forThem.map((x) => `For ${x.name}: ${x.title}`), ...p.forYou.map((x) => `${x.name} did: ${x.title}`)].slice(0, 4),
-      title: copy.people?.title ?? (p.forThem.length ? `You came through for ${names.slice(0, 3).join(", ")}.` : "Your team moved things for you."),
+      title: copy.people?.title ?? (p.forThem.length ? `You came through for ${names.slice(0, 2).join(" and ")}.` : "Your team moved things for you."),
       sub: copy.people?.sub,
     });
   }
@@ -118,7 +123,7 @@ export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): Wee
     moments.push({
       kind: "quiet", kicker: short(quiet.title, 40), goalId: quiet.goalId, ms: 4800,
       title: copy.quiet?.title ?? "This one went quiet.",
-      sub: copy.quiet?.sub ?? "No time or finished tasks last week. Worth one focused hour, or a swap.",
+      sub: copy.quiet?.sub ?? "No time last week. One focused hour gets it back.",
     });
   }
 
@@ -152,7 +157,7 @@ export function buildStory(f: WeekFacts, copy: Copy = {}, writer = "facts"): Wee
   }
 
   const moves = copy.next?.moves?.length ? copy.next.moves.slice(0, 3) : baseMoves(f);
-  moments.push({ kind: "next", kicker: "This week", title: copy.next?.title ?? "Three moves for this week.", moves });
+  moments.push({ kind: "next", kicker: "This week", title: copy.next?.title ?? "Three moves this week.", moves });
 
   const headline = copy.share?.headline ?? (peak?.tasksDone.length ? `${plural(peak.tasksDone.length, "thing")} finished for one goal`
     : f.tasksDone ? `${plural(f.tasksDone, "thing")} finished` : `${hrs(f.hours)} of focused work`);
