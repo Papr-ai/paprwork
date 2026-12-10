@@ -113,6 +113,9 @@ export function parseJson(text: string): unknown {
   try { return JSON.parse(text.slice(s, e + 1)); } catch { return null; }
 }
 
+/** The JSON is ~500 tokens; the rest is room for reasoning models (GPT-5.6 Sol used all of 1200 thinking). */
+export const WRITER_MAX_TOKENS = 4000;
+
 export type CallFn = (input: { system: string; prompt: string; maxTokens: number }) => Promise<{ text: string; provider: string; model: string }>;
 
 /** Your default model first; if it can't take the call (wrong plan, unsupported model), the next one that can. */
@@ -123,8 +126,12 @@ const defaultCall: CallFn = async (input) => {
   const { callModel } = await import("../llm/modelCall.js");
   let last: unknown;
   for (const pick of [{}, ...FALLBACKS]) {
-    try { return await callModel({ ...input, ...pick, cache: true } as Parameters<typeof callModel>[0]); }
-    catch (e) { last = e; console.warn("[week-review] writer model failed, trying next:", (e as Error).message.slice(0, 160)); }
+    try {
+      const res = await callModel({ ...input, ...pick, cache: true } as Parameters<typeof callModel>[0]);
+      // A reasoning model can spend the whole budget thinking and return nothing: that's a miss, not copy.
+      if (parseJson(res.text) === null) throw new Error(`${res.provider}/${res.model} returned no JSON (${res.text.length} chars)`);
+      return res;
+    } catch (e) { last = e; console.warn("[week-review] writer model failed, trying next:", (e as Error).message.slice(0, 160)); }
   }
   throw last;
 };
@@ -140,8 +147,10 @@ export async function writeCopy(f: WeekFacts, call: CallFn = defaultCall): Promi
     dailyLog: f.logs ? { highlights: f.logs.highlights, decisions: f.logs.decisions } : undefined, quotes: f.logs?.quotes,
   };
   try {
-    const res = await call({ system: SYSTEM, prompt: `Facts about last week:\n${JSON.stringify(facts, null, 1)}`, maxTokens: 1200 });
-    return { copy: sanitizeCopy(parseJson(res.text), f), writer: `${res.provider}/${res.model}` };
+    const res = await call({ system: SYSTEM, prompt: `Facts about last week:\n${JSON.stringify(facts, null, 1)}`, maxTokens: WRITER_MAX_TOKENS });
+    const copy = sanitizeCopy(parseJson(res.text), f);
+    // Nothing usable survived: the story is the plain copy, so say so instead of naming the model.
+    return { copy, writer: Object.keys(copy).length ? `${res.provider}/${res.model}` : "facts" };
   } catch (err) {
     console.warn("[week-review] writer unavailable, using plain copy:", (err as Error).message.slice(0, 200));
     return { copy: {}, writer: "facts" };

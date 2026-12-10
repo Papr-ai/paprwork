@@ -150,6 +150,12 @@ describe("writer guardrails", () => {
     expect(up.writer).toBe("anthropic/claude");
     expect(buildStory(f, up.copy).moments.find((m) => m.kind === "wins")?.title).toBe("Tranche 1 had its best week yet.");
   });
+  it("an empty or unusable reply is plain copy, not the model's", async () => {
+    let max = 0;
+    const empty = await writeCopy(f, async (i) => { max = i.maxTokens; return { text: "", provider: "openai", model: "gpt-5.6-sol" }; });
+    expect(empty).toEqual({ copy: {}, writer: "facts" });
+    expect(max).toBeGreaterThanOrEqual(4000);
+  });
 });
 
 describe("art: a picture per card", () => {
