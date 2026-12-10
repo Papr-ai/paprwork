@@ -58,9 +58,12 @@ describe("Focus page (apps.papr.ai)", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     fireEvent.click(screen.getByText(/1 ask not in today's plan/));
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    // The most urgent ask leads as the Do this first card; the rest list under Asked of you.
+    const hero = container.querySelector("#view-tasks .hneed-hero")!;
+    expect(hero.textContent).toContain("Do this first");
+    expect(hero.querySelector("h3")?.textContent).toBe("Write pricing copy");
     const asked = container.querySelector("#asked")!;
-    expect([...asked.querySelectorAll("h5")].map((h) => h.textContent)).toEqual(["Write pricing copy", "Look at the logo"]);
-    expect(asked.textContent).toContain("In today's plan");
+    expect([...asked.querySelectorAll("h5")].map((h) => h.textContent)).toEqual(["Look at the logo"]);
     expect(asked.textContent).toContain("Pen is checking");
     expect(container.querySelector("#waiting")).toBeNull(); // one filter at a time
     fireEvent.click(screen.getByRole("tab", { name: /Waiting on/ }));
