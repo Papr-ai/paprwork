@@ -253,3 +253,13 @@ describe("v2 log filler", async () => {
     expect(parseLog("## Key Decisions\n- None new today.\n- None new\n- Ship Friday, not Monday\n").decisions).toEqual(["Ship Friday, not Monday"]);
   });
 });
+
+describe("v2 agents: housekeeping left out", async () => {
+  const { summarizeAgents } = await import("../../src/gateway/services/weekReview/sources.js");
+  it("counts real jobs, skips Papr upkeep", () => {
+    const names = new Map([["a", "Daily Brief Generator (1a2b3c4d)"], ["b", "Wiki Writer"], ["c", "AI stage review · Watch videos"]]);
+    const out = summarizeAgents([{ id: "job:a:1", ms: 1000 }, { id: "job:b:1", ms: 1000 }, { id: "job:c:1", ms: 3_600_000 }, { id: "job:c:2", ms: 0 }], names);
+    expect(out?.runs).toBe(2);
+    expect(out?.top.map((t) => t.name)).toEqual(["AI stage review · Watch videos"]);
+  });
+});

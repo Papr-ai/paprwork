@@ -48,15 +48,20 @@ export function parseLog(md: string): NonNullable<WeekExtras["logs"]> {
   return out;
 }
 
+/** Papr's own upkeep jobs: they run for every user and aren't "your" agents, so the card leaves them out. */
+const HOUSEKEEPING = /^(daily brief generator|wiki writer|papr sleep cycle|sleep cycle|memory writer)\b/i;
+export const isHousekeeping = (name: string) => HOUSEKEEPING.test(name.trim());
+
 export interface RunRow { id: string; ms: number }
 /** Background runs: how many, how long, and which jobs ran most. */
 export function summarizeAgents(rows: RunRow[], jobNames: Map<string, string>): WeekExtras["agents"] {
   const runs = new Set<string>(), per = new Map<string, Set<string>>();
   let ms = 0;
   for (const r of rows) {
-    runs.add(r.id); ms += r.ms > 0 ? r.ms : 0;
     const [kind, id] = r.id.split(":");
     const name = kind === "delegation" ? "Sub-agent tasks" : jobNames.get(id ?? "");
+    if (name && isHousekeeping(name)) continue;
+    runs.add(r.id); ms += r.ms > 0 ? r.ms : 0;
     if (!name) continue;
     if (!per.has(name)) per.set(name, new Set());
     per.get(name)!.add(r.id);
