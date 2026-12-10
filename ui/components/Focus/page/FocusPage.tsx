@@ -11,7 +11,9 @@ import { useFocusData } from "./useFocusData";
 import type { FocusAck, FocusFeed } from "../focusBridge";
 import { useNeedsUi } from "./useNeedsUi";
 import { TodayView } from "./TodayView";
-import { TasksView } from "./TasksView";
+import { TasksView, type TaskFilter } from "./TasksView";
+import { AlsoNeeds, useMenu } from "./NeedsSection";
+import { goalFor } from "./useNeedsUi";
 import { GoalDetail } from "./GoalDetail";
 import { EditThree } from "./EditThree";
 import { WeekReview } from "./WeekReview";
@@ -37,7 +39,9 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const { ui, toast, undo } = useNeedsUi(run);
   const [tab, setTab] = useState<"today" | "tasks">(() => (takePendingFocusAsks() ? "tasks" : "today"));
   const [scrollTo, setScrollTo] = useState<string | null>(null);
-  const openAsks = useCallback(() => { setSub(null); setTab("tasks"); setScrollTo(null); setTimeout(() => setScrollTo("asked"), 0); }, []);
+  const [filter, setFilter] = useState<TaskFilter>("need");
+  const menu = useMenu();
+  const openAsks = useCallback(() => { setSub(null); setTab("tasks"); setFilter("need"); setScrollTo(null); setTimeout(() => setScrollTo("asked"), 0); }, []);
   // The Pen count on the rail opens All tasks at Asked of you.
   useEffect(() => {
     const on = () => { if (takePendingFocusAsks()) openAsks(); };
@@ -92,6 +96,10 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const decisions = (latest ? pickDecisions(latest.sections).decisions : []).filter((i) => !i._review);
   const planIds = new Set(onePlan(latest ? pickPlan(latest.sections).priorities : [], feed.asks, latest && !latest.stale ? latest.date : todayKey())
     .flatMap((p) => (p.kind === "ask" ? [p.ask.id] : [])));
+  // Need you: teammates' asks plus notices from apps and Papr (an ask's own notice is the ask, not counted twice).
+  const notices = feed.needs.filter((n) => !n.mention);
+  const needCount = feed.asks.length + notices.length;
+  const waitCount = splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0) + (notes?.items?.filter((i) => !i._review).length ?? 0);
   const canPrev = b.idx < b.dates.length - 1, canNext = b.idx > 0;
   const peek = (i: number) => (b.dates[i] ? fmtDay(b.dates[i]) : "");
 
@@ -107,7 +115,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           <div className="hseg" role="tablist" aria-label="Focus view">
             <button type="button" role="tab" className={tab === "today" ? "on" : ""} aria-selected={tab === "today"} onClick={() => setTab("today")}>Today</button>
             <button type="button" role="tab" className={tab === "tasks" ? "on" : ""} aria-selected={tab === "tasks"} onClick={() => { setTab("tasks"); void d.reloadTasks(); }}>
-              All tasks <em>{(d.tasks?.counts?.open ?? 0) + feed.asks.length || ""}</em>
+              Tasks <em title="Need you">{needCount || ""}</em>
             </button>
           </div>
         </div>
@@ -124,8 +132,9 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
         ) : tab === "tasks" ? (
           <div id="view-tasks"><TasksView decisions={decisions} onReview={(i, n) => void onReview(i, n)} data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
-            asks={feed.asks.length} waits={splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0) + (notes?.items?.filter((i) => !i._review).length ?? 0)}
-            asked={<AskedOfYou feed={feed} ui={ui} planIds={planIds} />}
+            filter={filter} onFilter={setFilter} asks={needCount} waits={waitCount}
+            asked={<><AskedOfYou feed={feed} ui={ui} planIds={planIds} />
+              <AlsoNeeds title="From apps and Papr" items={notices} feed={feed} ui={ui} goalOf={(i) => goalFor(i, d.three)} menu={menu} /></>}
             waiting={<WaitingSection feed={feed} ui={ui} notes={notes} onReview={(i, n) => void onReview(i, n)} />} /></div>
         ) : (
           <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks} />

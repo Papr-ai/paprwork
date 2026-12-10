@@ -486,6 +486,10 @@
 .fpage-shell .hseg button { display: inline-flex; gap: 5px; align-items: center; border: none; background: transparent; cursor: pointer; font: 500 12px var(--font); color: var(--mid); padding: 5px 10px; border-radius: 8px; }
 .fpage-shell .hseg button.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(10,16,32,.08); }
 .fpage-shell .hseg em { font-style: normal; font-size: 11px; color: var(--soft); }
+.fpage-shell .hfilters { display: flex; gap: 6px; margin: 6px 0 18px; flex-wrap: wrap; }
+.fpage-shell .hfilters button { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line, #e6e8ee); background: transparent; cursor: pointer; font: 500 13px var(--font); color: var(--mid); padding: 6px 12px; border-radius: 999px; }
+.fpage-shell .hfilters button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.fpage-shell .hfilters em { font-style: normal; font-size: 12px; opacity: .7; }
 
 /* hero: date, greeting, inline stats */
 .fpage-shell .hero { text-align: left; padding: 0 0 18px; }
@@ -550,6 +554,8 @@
 @media (prefers-color-scheme: dark) {
   .fpage-shell .hseg { background: #1a1f29; }
   .fpage-shell .hseg button.on { background: #2a3140; box-shadow: none; }
+  .fpage-shell .hfilters button { border-color: #2a3140; }
+  .fpage-shell .hfilters button.on { background: #e8ebf2; border-color: #e8ebf2; color: #0b0f17; }
   .fpage-shell .hfocus { background: linear-gradient(160deg, rgba(76,157,255,.13), rgba(0,172,250,.05) 60%, rgba(255,255,255,.02));
     border-color: rgba(76,157,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 12px 32px rgba(0,0,0,.3); }
   .fpage-shell .hfocus-primary { background: #2f7fed; }
