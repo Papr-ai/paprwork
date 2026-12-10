@@ -10,6 +10,7 @@ import { BriefCards, type OnReview } from "./BriefCards";
 import { NeedHero, Pill, type NeedsUi, type useMenu } from "./NeedsSection";
 import type { FeedItem, FocusFeed } from "../focusBridge";
 import { WHEN_LABEL, type FeedAsk, type PlanItem } from "./asks";
+import { dueTag } from "../../../../src/core/collab/dueTag";
 
 /** An ask, in the shape the reply card takes (its notice when there is one, so Later / the menu work). */
 export function askItem(a: FeedAsk, feed: FocusFeed): FeedItem {
@@ -18,7 +19,7 @@ export function askItem(a: FeedAsk, feed: FocusFeed): FeedItem {
   return {
     key: a.key, goal: a.goal ?? null, urgent: false, title: a.title, body: a.text, from: a.fromName, reason: "Asked of you", action: "Reply",
     menu: { source: "People", type: "mentions", focus: false, laterWhen: "" }, app: null,
-    mention: { itemId: a.id, ready: true, took: a.took, draft: a.draft, when: a.due ? `due ${a.due}` : "" },
+    mention: { itemId: a.id, ready: true, took: a.took, draft: a.draft, when: dueTag(a.due)?.text ?? "" },
   };
 }
 
