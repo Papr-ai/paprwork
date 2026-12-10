@@ -15,6 +15,7 @@ import { askConfirm, askText, showAlert } from "./papr-dialog.ts";
 import { papr as paprFilesModule } from "./papr-files.ts";
 import { papr as paprConnectModule } from "./papr-connect.ts";
 import { search as paprSearch } from "./papr-search.ts";
+import { autosave, type AutosaveOptions, type Autosaver, type AutosaveStatus } from "./papr-autosave.ts";
 import { onHandoff, type PaprHandoff } from "./papr-handoff.ts";
 import { notify, onNotificationAction, people, type PaprNotificationAction, type PaprNotifyOptions, type PaprNotifyResult, type PaprPerson } from "./papr-notify.ts";
 // Registers <papr-notifications> (the bell for published apps; hidden inside Papr Work).
@@ -32,6 +33,8 @@ import {
 } from "./papr-preview-lifecycle.ts";
 
 export { askConfirm, askText, showAlert };
+export { autosave };
+export type { AutosaveOptions, Autosaver, AutosaveStatus };
 export { subscribeJobEvents };
 export { onHandoff };
 export { notify, onNotificationAction, people };
@@ -62,6 +65,8 @@ export const papr = {
   files: paprFilesModule.files,
   connect: paprConnectModule.connect,
   search: paprSearch,
+  /** Local-first autosave for typed content: saves on idle/blur, one in flight, version check. */
+  autosave,
   /** Claude's "Open in Papr" landed here while the app was open (or just opened it). */
   onHandoff,
   /** Send a notification of a kind declared in metadata.json (notifications.kinds). */

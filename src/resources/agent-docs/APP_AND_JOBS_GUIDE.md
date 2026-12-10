@@ -568,6 +568,46 @@ Not a webhook: if the outside system can be **polled** on a schedule, or the "ev
 
 **Rule:** Backend = one-shot handler (<2 min, no LLM). Jobs = agent work, schedules, sandbox/heavy work. App buttons calling agent jobs via `/api/jobs/run` is **normal** and works on share links.
 
+**Call rate — backend actions are not a keystroke channel.** Each call starts a Python process on a shared host. Cloud limits per signed-in user per app: **60 calls/min** and **8 running at once** (rolling out: logged now, then `429` with `Retry-After` — handle it).
+
+| Pattern | Do | Don't |
+|---|---|---|
+| Typed content (drafts, notes, plans) | `papr.autosave(key, { save })`: local copy every edit, server save after ≥2s idle / blur / pagehide, one in flight, latest wins | Call a backend action from `oninput`/`onkeyup`, or a <2s debounce |
+| Saves vs slow work | Separate actions: `plan-save` (`timeoutMs` ≤ 10000) and `plan-ai` (long) | One action for quick saves *and* AI turns with a 150s timeout |
+| Refresh | `subscribeJobEvents({ onDbChanged })`, or poll ≥10s and pause while `document.hidden` | `setInterval(…, 2000)` hitting a backend action |
+| Fan-out on load | One `load` action that returns everything the view needs | 8 parallel actions per page view |
+| Live multi-user editing | See **Live collaboration** below (sync deltas, not whole documents) | Re-send the whole document on every change |
+
+`validate_app` flags these as `backend-call-on-input`.
+
+```ts
+import { papr } from '/__papr__/papr-sdk.ts';
+const plan = await loadPlan(id);                // { body, version } from your load action
+const saver = papr.autosave(`plan:${id}`, {
+  idleMs: 3000,
+  version: plan.version,                        // version check: never silently overwrite
+  save: async (s, { baseVersion }) => {
+    const r = await fetch('/api/app/backend/plan-save', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ params: { id, body: JSON.stringify(s), baseVersion: String(baseVersion) } }) });
+    if (!r.ok) throw Object.assign(new Error(String(r.status)),
+      { status: r.status, retryAfterSec: Number(r.headers.get('Retry-After')) || undefined });
+    return (await r.json()).stdout;             // { version } or { conflict: true, version }
+  },
+  onStatus: (st) => (statusEl.textContent = { saved: 'Saved', error: 'Retrying…', conflict: 'Changed elsewhere' }[st] ?? 'Saving…'),
+  onConflict: ({ serverVersion }) => askReloadOrKeep({
+    reload: () => { saver.takeTheirs(serverVersion); location.reload(); },
+    keep: () => saver.keepMine(serverVersion),
+  }),
+});
+editor.oninput = () => saver.change(readForm());
+const draft = saver.restore();                  // { state, stale } — if stale, ask before using it
+```
+
+Save action (one statement makes it safe): `UPDATE plans SET body=?, version=version+1 WHERE id=? AND version=?` — 0 rows changed → print `{"conflict": true, "version": <current>}`; else `{"version": <new>}`. Add an `INTEGER NOT NULL DEFAULT 0` `version` column to editable tables.
+
+**Live collaboration (several people editing the same thing):** autosave with `version` turns overwrites into a visible conflict — right when one person edits a doc at a time. For real-time co-editing don't build it on backend actions: it needs a persistent connection per document and merge-able edits (CRDT, e.g. Yjs). Ask the platform team before building one; see docs/LIVE_COLLAB_ARCHITECTURE.md.
+
 ### Papr Memory from mini-apps (no `/api/memory/*`)
 
 Mini-apps **cannot** call `memory.papr.ai` from the browser (API keys must stay server-side). There is **no** `/api/memory/add`, `/api/memory/search`, or `/api/memory/graph` gateway route — those URLs will 404.

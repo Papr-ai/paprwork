@@ -2,7 +2,7 @@
 # Build: docker build -f Dockerfile.cloud-app-repo-writer -t app-repo-writer .
 # Deploy: node scripts/deploy-cloud-app-repo-writer.mjs --project=YOUR_PROJECT
 
-FROM node:24-bookworm-slim AS build
+FROM node:24-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN node -e "\
@@ -28,7 +28,7 @@ RUN npx shx rm -rf dist/resources && npx shx mkdir -p dist && npx shx cp -r src/
   node scripts/build-mini-app-sdk-browser-bundles.mjs && node scripts/verify-mini-app-sdk-bundles.mjs && \
   npm prune --omit=dev
 
-FROM node:24-bookworm-slim
+FROM node:24-trixie-slim
 WORKDIR /app
 ENV NODE_ENV=production
 # Reuse pruned prod node_modules from build — skip a second npm install (~1–2 min saved).

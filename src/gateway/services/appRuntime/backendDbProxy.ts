@@ -353,7 +353,8 @@ export function createCloudBackendDbProxyRouter(
   router.post("/query", async (req, res) => {
     try {
       const session = requireSession(req, res);
-      if (!session?.cloud) {
+      if (!session) return; // requireSession already responded 401
+      if (!session.cloud) {
         res.status(401).json({ error: "Invalid cloud backend DB proxy session" });
         return;
       }
@@ -376,6 +377,7 @@ export function createCloudBackendDbProxyRouter(
       res.json({ rows: result.rows, count: result.count });
     } catch (err) {
       const e = err as Error & { status?: number };
+      if (res.headersSent) return;
       res.status(e.status ?? 500).json({ error: e.message });
     }
   });
@@ -383,7 +385,8 @@ export function createCloudBackendDbProxyRouter(
   router.post("/write", async (req, res) => {
     try {
       const session = requireSession(req, res);
-      if (!session?.cloud) {
+      if (!session) return; // requireSession already responded 401
+      if (!session.cloud) {
         res.status(401).json({ error: "Invalid cloud backend DB proxy session" });
         return;
       }
@@ -409,6 +412,7 @@ export function createCloudBackendDbProxyRouter(
       });
     } catch (err) {
       const e = err as Error & { status?: number };
+      if (res.headersSent) return;
       res.status(e.status ?? 500).json({ error: e.message });
     }
   });

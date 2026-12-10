@@ -1,3 +1,5 @@
+// Must stay first: prefer post-quantum TLS before any connection opens.
+import "./utils/postQuantumTls.js";
 import { recordGatewayHealthEvent } from "./services/gatewayHealthEvents.js";
 /**
  * Gateway Process Entry Point

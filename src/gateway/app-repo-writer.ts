@@ -1,3 +1,5 @@
+// Must stay first: prefer post-quantum TLS before any connection opens.
+import "./utils/postQuantumTls.js";
 /**
  * app-repo-writer — sole pusher for per-app GitHub repos (Sync V3 Phase 2).
  *

@@ -5,6 +5,7 @@
 import type { CloudSyncService } from "../CloudSyncService.js";
 import {
   collectAppOpFiles,
+  MAX_OP_BATCH_CONTENT_BYTES,
   refreshOpParentHashes,
   resolveWriterSyncedLocalPaths,
 } from "./collectAppOpFiles.js";
@@ -75,6 +76,25 @@ async function markSyncedPaths(
 const MAX_PUBLISH_ROUNDS = 12;
 
 /**
+ * "Part N of X" for a publish that needs several 6MB flushes. `deferred`
+ * counts every file not yet looked at (some turn out unchanged), so this is
+ * an upper estimate that shrinks as parts go out; never below the next part,
+ * never above the round cap.
+ */
+export function estimatePublishParts(
+  partsDone: number,
+  deferred: number,
+  filesPerPart: number,
+): number {
+  const more = Math.max(1, Math.ceil(deferred / Math.max(1, filesPerPart)));
+  return Math.min(MAX_PUBLISH_ROUNDS, partsDone + more);
+}
+
+function formatBatchMb(): string {
+  return `${Math.round(MAX_OP_BATCH_CONTENT_BYTES / (1024 * 1024))} MB`;
+}
+
+/**
  * Publish an app, sending every changed file. One flush carries at most
  * MAX_OP_BATCH_CONTENT_BYTES; the rest used to wait for the next publish, and
  * an app whose backend rebuilds every handler on each publish (TruPointe)
@@ -86,12 +106,15 @@ export async function pushAppWriterOpsForPaprDir(
 ): Promise<PushAppViaWriterResult> {
   let result = await pushAppWriterOpsOnce(options);
   let rounds = 1;
+  let lastBatchFiles = result.filesSent;
   while (result.deferred > 0 && rounds < MAX_PUBLISH_ROUNDS) {
+    const total = estimatePublishParts(rounds, result.deferred, lastBatchFiles);
     options.onProgress?.(
-      "Uploading the rest of the app…",
-      `${result.deferred} more file(s) to send.`,
+      `Uploading part ${rounds + 1} of ${total}…`,
+      `Large app: sent in ${formatBatchMb()} parts. ${result.deferred} more file(s) to check.`,
     );
     const next = await pushAppWriterOpsOnce({ ...options, skipPrepare: true });
+    lastBatchFiles = next.filesSent;
     rounds += 1;
     result = {
       ...next,

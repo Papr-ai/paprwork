@@ -152,10 +152,18 @@ describe("MiniAppPublishBar — Share + Publish", () => {
     expect(screen.queryByTestId("share-sheet-body")).toBeNull();
   });
 
-  it("Refresh preview lives in the overflow menu", () => {
+  it("Refresh preview lives in the overflow menu (old bar)", () => {
+    vi.stubGlobal("localStorage", { getItem: (k: string) => (k === "papr.shareBarV2" ? "0" : null) });
     const { onRefreshPreview } = renderBar(true);
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Refresh preview/ }));
     expect(onRefreshPreview).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("share bar v2 swaps the ⋯ menu for the chat button (Reload is in Settings)", () => {
+    renderBar(true);
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Chat about this app" })).toBeTruthy();
   });
 });
