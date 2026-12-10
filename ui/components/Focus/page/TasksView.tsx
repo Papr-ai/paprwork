@@ -46,11 +46,13 @@ export function TaskRow({ t, three, onToggled }: { t: Task; three: FocusGoal[]; 
 export type TaskFilter = "need" | "wait" | "todo";
 const LABEL: Record<TaskFilter, string> = { need: "Need you", wait: "Waiting on", todo: "To do" };
 
-export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, waits = 0, scrollTo, decisions = [], onReview = () => undefined, filter = "need", onFilter }: {
+export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, waits = 0, scrollTo, decisions = [], onReview = () => undefined, filter = "need", onFilter, pick }: {
   data: TasksResult | null; three: FocusGoal[]; onChanged: () => void; decisions?: BriefItem[]; onReview?: OnReview;
   /** Need you / Waiting on lists (rendered by the page, which has the feed) and their counts. */
   asked?: ReactNode; waiting?: ReactNode; asks?: number; waits?: number; scrollTo?: string | null;
   filter?: TaskFilter; onFilter?: (f: TaskFilter) => void;
+  /** The People / Apps dropdown, right of the filters. */
+  pick?: ReactNode;
 }) {
   const tasks = data?.tasks ?? [];
   const open = tasks.filter((t) => t.status === "open");
@@ -68,12 +70,15 @@ export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, wa
   return (
     <>
       <h2 className="hero-title">Tasks</h2>
-      <div className="hfilters" role="tablist" aria-label="Tasks by what you do">
-        {(["need", "wait", "todo"] as const).map((k) => (
-          <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? "on" : ""} onClick={() => onFilter?.(k)}>
-            {LABEL[k]} <em>{n[k]}</em>
-          </button>
-        ))}
+      <div className="hfilter-bar">
+        <div className="hfilters" role="tablist" aria-label="Tasks by what you do">
+          {(["need", "wait", "todo"] as const).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? "on" : ""} onClick={() => onFilter?.(k)}>
+              {LABEL[k]} <em>{n[k]}</em>
+            </button>
+          ))}
+        </div>
+        {filter === "todo" ? null : pick}
       </div>
       {filter === "need" ? (asks ? asked : empty("Nothing needs you right now."))
         : filter === "wait" ? (waits ? waiting : empty("You're not waiting on anyone."))
