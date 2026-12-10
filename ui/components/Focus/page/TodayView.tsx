@@ -4,7 +4,7 @@
  * Asks not in the plan and Waiting on live in All tasks; Today links there.
  * "N need you" is the Needs you list, the same number as Pen's count (useNeedsYouCount).
  */
-import { pickWaiting, todayKey } from "./brief";
+import { pickDecisions, pickWaiting, todayKey } from "./brief";
 import { focusEnv } from "./focusApi";
 import { BriefHero, LoadErrorBanner, OfflineLine, SampleBanner, StaleBanner } from "./BriefBanners";
 import { BriefSection, type OnReview } from "./BriefCards";
@@ -36,7 +36,8 @@ export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
   const brief = b.brief;
   if (!brief && !b.error) return <p className="fpage-loading">Loading today&apos;s brief…</p>;
   // The brief's Waiting On moved to All tasks → You're waiting on. Past days keep it as written.
-  const { sections: noWait } = today ? pickWaiting(brief?.sections ?? []) : { sections: brief?.sections ?? [] };
+  // Waiting on and Decisions live in All tasks (Waiting on / To do), not as brief sections.
+  const { sections: noWait } = today ? pickWaiting(pickDecisions(brief?.sections ?? []).sections) : { sections: brief?.sections ?? [] };
   const { priorities, sections } = pickPlan(noWait);
   const plan = onePlan(priorities, today ? feed.asks : [], brief?.date && !brief.stale ? brief.date : todayKey());
   // Pen can't go on until you act (an approval, a key): pinned above the plan.

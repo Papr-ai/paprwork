@@ -7,6 +7,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { focusApi, type FocusGoal, type Task, type TasksResult } from "./focusApi";
 import { goalLabel, taskDue } from "./fmt";
 import { TaskCheckIcon } from "./icons";
+import type { BriefItem } from "./brief";
+import type { OnReview } from "./BriefCards";
+import { TodoSection } from "./TodoSection";
 
 export function TaskRow({ t, three, onToggled }: { t: Task; three: FocusGoal[]; onToggled: () => void }) {
   const [pending, setPending] = useState<boolean | null>(null);
@@ -39,8 +42,8 @@ export function TaskRow({ t, three, onToggled }: { t: Task; three: FocusGoal[]; 
   );
 }
 
-export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, waits = 0, scrollTo }: {
-  data: TasksResult | null; three: FocusGoal[]; onChanged: () => void;
+export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, waits = 0, scrollTo, decisions = [], onReview = () => undefined }: {
+  data: TasksResult | null; three: FocusGoal[]; onChanged: () => void; decisions?: BriefItem[]; onReview?: OnReview;
   /** Asked of you / You're waiting on sections (rendered by the page, which has the feed). */
   asked?: ReactNode; waiting?: ReactNode; asks?: number; waits?: number; scrollTo?: string | null;
 }) {
@@ -61,11 +64,11 @@ export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, wa
       <p className="hero-stats">
         <span className="stat"><b className="stat-num">{asks}</b> <span className="stat-label">asked of you</span></span>
         <span className="stat"><b className="stat-num">{waits}</b> <span className="stat-label">waiting on</span></span>
-        <span className="stat"><b className="stat-num">{open.length}</b> <span className="stat-label">your tasks</span></span>
+        <span className="stat"><b className="stat-num">{open.length + decisions.length}</b> <span className="stat-label">to do</span></span>
       </p>
       {asked}
       {waiting}
-      {open.length || done.length ? <>{group("Your tasks", open)}{group("Recently done", done)}</> : (
+      {open.length || done.length || decisions.length ? <><TodoSection tasks={open} decisions={decisions} three={three} onChanged={onChanged} onReview={onReview} />{group("Recently done", done)}</> : (
         <section className="hempty">
           <b>No tasks yet</b>
           <p>Tasks come from your goals&apos; tactical steps and the Open Items on your wiki pages. Confirm goals on Today, or ask your agent to add one.</p>
