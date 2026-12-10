@@ -21,6 +21,7 @@ import type { ChatModelSettings } from "../../utils/chatModelSettings";
 import type { ResolvedModelSettings } from "../../utils/buildAgentConfig";
 import { ContextDropdown } from "./ContextDropdown";
 import { ContextMeter } from "./ContextMeter";
+import type { ChatPayer } from "./ChatPayer";
 import { ProviderErrorChip } from "./ProviderErrorChip";
 import type { ProviderNotice } from "../../utils/providerErrorPresentation";
 import type { ContextInfo } from "./ContextInspectorModal";
@@ -79,6 +80,8 @@ interface InputBarProps {
   authType?: "oauth" | "apiKey";
   /** Subscription OAuth hides API-dollar estimates in the context panel. */
   billingMode?: "metered" | "subscription";
+  /** Who pays: provider mark on the pill, word next to the context circle. */
+  payer?: ChatPayer;
   /** Whose subscription allowance the context panel should read. */
   planProvider?: PlanProvider | null;
   /** Fires after file context pills are added (e.g. drag-drop) so parent can clear drag-over UI */
@@ -142,6 +145,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
       onChangeModelSettings,
       authType,
       billingMode = "metered",
+      payer = null,
       planProvider = null,
       contextPanelSignal,
       onOpenContextInspector,
@@ -676,6 +680,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                 openSignal={contextPanelSignal}
                 billingMode={billingMode}
                 planProvider={planProvider}
+                payer={payer}
                 onOpenFullInspector={(info, sectionId) =>
                   onOpenContextInspector?.(info, sectionId)
                 }
@@ -716,6 +721,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                   model={currentModel}
                   resolved={modelSettings}
                   authType={authType}
+                  payer={payer}
                   onChangeSettings={onChangeModelSettings}
                   pickerModels={visiblePickerModels}
                   isModelAvailable={isModelAvailable}

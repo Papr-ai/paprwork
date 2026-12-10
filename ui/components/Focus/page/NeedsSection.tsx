@@ -95,9 +95,10 @@ export function NeedHero({ i, feed, ui, goal, menu, why }: { i: FeedItem; feed: 
   const app = (b: { id: string; label: string }): A => [b.label, () => void ui.run(i.key, "app-action", { key: i.key, action: b.id }), busy];
   const all: A[] = m?.took ? [["Done", () => answer("done"), busy], ["Open chat", open], ["Can't do it", () => answer("dismissed"), busy]]
     : m ? [[busy ? "Sending…" : "I'm on it", () => answer("open"), busy || !m.ready], ["Open chat", open], ["Can't do it", () => answer("dismissed"), busy || !m.ready]]
+    : i.proxy?.length ? [...i.proxy.map((b): A => [b.label, () => void ui.run(i.key, "proxy-consent", { answer: b.answer }), busy]), ["Reconnect", open]]
     : i.app ? [...(i.app.buttons.length ? i.app.buttons.map(app) : [["Open", open] as A]), ["Done", () => void ui.run(i.key, "app-action", { key: i.key, action: "done" }), busy]]
     : [[i.action, open], ...(i.urgent || web ? [] : [["Close", () => void ui.run(i.key, "close", { key: i.key }), busy] as A])];
-  const cut = m || i.app ? 2 : 1;
+  const cut = m || i.app || i.proxy?.length ? 2 : 1;
   const acts = web ? all : all.slice(0, cut), more = web ? [] : all.slice(cut);
   return (
     <section className={`hfocus hneed-hero${i.urgent ? " is-urgent" : ""}`}>
@@ -151,7 +152,9 @@ export function AlsoNeeds({ items, feed, ui, goalOf, menu, title = "Updates", ex
                 <div className="hcard-a">
                   {/* Two buttons; extra app buttons, Close and Later live in "…". */}
                   {(() => {
-                    const btns: [string, () => void][] = i.app
+                    const btns: [string, () => void][] = i.proxy?.length
+                      ? i.proxy.map((b): [string, () => void] => [b.label, () => void ui.run(i.key, "proxy-consent", { answer: b.answer })])
+                      : i.app
                       ? [...i.app.buttons.map((b): [string, () => void] => [b.label, () => void ui.run(i.key, "app-action", { key: i.key, action: b.id })]), ["Done", () => void ui.run(i.key, "app-action", { key: i.key, action: "done" })]]
                       : [[m ? "Reply" : i.action, () => void ui.run(i.key, "open", { key: i.key })]];
                     const shown = focusEnv.web ? btns : btns.slice(0, 2);

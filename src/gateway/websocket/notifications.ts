@@ -54,6 +54,12 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         sendResponse(ws, { id: message.id, success: true, data });
         return;
       }
+      case "notifications:proxy-consent": {
+        if (p.answer !== "allow" && p.answer !== "block") throw new Error("answer must be allow or block");
+        const { answerProxyConsent } = await import("../services/notifications/proxyConsent.js");
+        sendResponse(ws, { id: message.id, success: true, data: await answerProxyConsent(p.answer) });
+        return;
+      }
       case "notifications:close":
       case "notifications:reopen": {
         if (typeof p.key !== "string" || !p.key) throw new Error("key required");
