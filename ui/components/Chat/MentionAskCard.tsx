@@ -11,7 +11,7 @@ import { dueLabel } from "../../../src/core/collab/promised";
 
 export interface MentionAskData {
   type: "mention_ask"; ask: string; notified: boolean;
-  mentioned: Array<{ name: string; mentionId: string }>; action: { title: string; due?: string | null } | null;
+  mentioned: Array<{ name: string; mentionId: string; email?: string }>; action: { title: string; due?: string | null } | null;
 }
 
 export function parseMentionAsk(toolName: string, result: unknown): MentionAskData | null {
@@ -59,7 +59,7 @@ export function MentionAskCard({ data }: { data: MentionAskData }) {
         {data.action?.due ? <em className="mention-chip">due {dueLabel(data.action.due)}</em> : null}
       </header>
       {data.action ? <h3>{data.action.title}</h3> : null}
-      <span className="mention-card__from">{data.mentioned.map((m) => <PersonPill key={m.mentionId} name={m.name} />)}<span>gets this on their Focus</span></span>
+      <span className="mention-card__from">{data.mentioned.map((m) => <span key={m.mentionId} className="mention-card__to"><PersonPill name={m.name} />{m.email ? <small>{m.email}</small> : null}</span>)}<span>gets this on their Focus</span></span>
       <label className="mention-draft"><small>Pen drafted the ask</small>
         <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={draftRows(draft)} aria-label="The ask" />
       </label>
