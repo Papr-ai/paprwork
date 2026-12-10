@@ -247,6 +247,74 @@ async function requestKeysViaIPC(
   return promise;
 }
 
+const FORCE_OAUTH_REFRESH_TIMEOUT_MS = 20_000;
+let forceRefreshRequestId = 0;
+
+/**
+ * Ask main to renew a subscription token the provider just refused (401)
+ * although it has not expired. Re-reading the store cannot fix that case: the
+ * store still holds the refused token until something renews it, and the
+ * expiry-driven timer will not, because nothing looks expired.
+ *
+ * Resolves to the renewed token, or null when main could not renew it (a
+ * genuinely dead login) or is not reachable.
+ */
+export async function forceOAuthRefreshViaIPC(
+  provider: "openai" | "anthropic",
+  rejectedToken: string | undefined,
+  ipcProcess: IpcProcessLike = process,
+): Promise<string | null> {
+  if (!ipcProcess.send) return null;
+  if (
+    ipcProcess === process &&
+    (process.env.VITEST || process.env.NODE_ENV === "test")
+  ) {
+    return null;
+  }
+  const reqId = `force-refresh-${++forceRefreshRequestId}`;
+  const response = await new Promise<
+    { success?: boolean; accessToken?: string } | null
+  >((resolve) => {
+    const timeout = setTimeout(() => {
+      cleanup();
+      resolve(null);
+    }, FORCE_OAUTH_REFRESH_TIMEOUT_MS);
+    const handler = (message: unknown) => {
+      const m = message as {
+        type?: string;
+        requestId?: string;
+        response?: { success?: boolean; accessToken?: string };
+      };
+      if (m?.type === "FORCE_OAUTH_REFRESH_RESPONSE" && m.requestId === reqId) {
+        cleanup();
+        resolve(m.response ?? null);
+      }
+    };
+    const cleanup = () => {
+      clearTimeout(timeout);
+      ipcProcess.off("message", handler);
+    };
+    ipcProcess.on("message", handler);
+    ipcProcess.send!({
+      type: "FORCE_OAUTH_REFRESH",
+      requestId: reqId,
+      provider,
+      rejectedToken,
+    });
+  });
+  // Main pushes INVALIDATE_KEY_CACHE after storing the new token; drop ours
+  // too so the next read cannot race that push and serve the refused one.
+  clearKeyCache(provider === "openai" ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY");
+  if (!response?.success || !response.accessToken) {
+    console.warn(
+      `[KeyResolver] Main could not renew the refused ${provider} subscription token`,
+    );
+    return null;
+  }
+  console.log(`[KeyResolver] Renewed the refused ${provider} subscription token`);
+  return response.accessToken;
+}
+
 /**
  * Get API keys (lazy loading)
  *

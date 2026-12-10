@@ -401,7 +401,7 @@ type PiAiWrapUpArgs = {
   /** Defaults to the terminal wording; pass WRAP_UP_WITH_PLAN_INCOMPLETE when steps remain. */
   wrapUpMessage?: string;
   /** Returns the current subscription token when the one in streamOpts was replaced. */
-  refreshAuth?: () => Promise<string | null>;
+  refreshAuth?: (rejected?: string) => Promise<string | null>;
 };
 
 /** Text-only continuation for pi-ai when the tool loop did not produce a summary. */
@@ -450,6 +450,11 @@ export async function* runPiAiWrapUpContinuation(
       ) as AsyncIterable<import("@mariozechner/pi-ai").AssistantMessageEvent>,
     { ...streamOptsRecord, signal: args.abortSignal },
     args.refreshAuth,
+    // Keep the adopted token on the options the caller holds, so a text-first
+    // retry (or anything else built from them) does not start on the refused one.
+    (token) => {
+      streamOptsRecord.apiKey = token;
+    },
   );
 
   const fullStream = adaptPiStreamToAISDK(

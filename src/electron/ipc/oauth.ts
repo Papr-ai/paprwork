@@ -373,7 +373,7 @@ async function resolveAdoptableClaudeCredentials(
 
 async function adoptClaudeCredentialsFromCLIStorage(
   tokenId: string,
-  options?: { mustOutliveMs?: number },
+  options?: { mustOutliveMs?: number; differentFrom?: string },
 ): Promise<boolean> {
   if (!oauthTokenStorage || !claudeSetupTokenService) return false;
 
@@ -416,6 +416,18 @@ async function adoptClaudeCredentialsFromCLIStorage(
     return false;
   }
 
+  // The provider just refused this exact token: adopting the same one back
+  // would report a recovery that sends the same 401 again.
+  if (
+    options?.differentFrom !== undefined &&
+    credentials.accessToken === options.differentFrom
+  ) {
+    console.warn(
+      "[OAuth IPC] Not adopting Claude Code credentials: they hold the token the provider just refused.",
+    );
+    return false;
+  }
+
   if (
     options?.mustOutliveMs !== undefined &&
     credentials.expiresAt !== undefined &&
@@ -446,8 +458,21 @@ async function adoptClaudeCredentialsFromCLIStorage(
 /**
  * Refresh OAuth token if it's about to expire
  */
+type RefreshOptions = {
+  /**
+   * The provider refused the stored access token (401) although it has not
+   * expired — revoked because the credential was renewed elsewhere (Claude
+   * Code shares it) or replaced mid-flight. Renew now instead of waiting for
+   * the expiry window.
+   */
+  force?: boolean;
+  /** The token that was refused. Anything else stored is already newer. */
+  rejectedAccessToken?: string;
+};
+
 async function refreshTokenIfNeeded(
   provider: "openai" | "anthropic",
+  options: RefreshOptions = {},
 ): Promise<boolean> {
   if (!oauthTokenStorage) {
     console.error("[OAuth IPC] OAuthTokenStorage not initialized");
@@ -461,10 +486,38 @@ async function refreshTokenIfNeeded(
       return false;
     }
 
-    const needsRefreshSoon = oauthTokenStorage.isTokenExpired(
-      token,
-      REFRESH_BUFFER / 60,
-    );
+    if (
+      options.rejectedAccessToken !== undefined &&
+      !sameAccessToken(provider, token.accessToken, options.rejectedAccessToken)
+    ) {
+      // Renewed since the caller read it (the timer, or a concurrent force).
+      return true;
+    }
+
+    const needsRefreshSoon =
+      options.force === true ||
+      oauthTokenStorage.isTokenExpired(token, REFRESH_BUFFER / 60);
+
+    // Revoked under us while Claude Code holds a live, different token: that
+    // is almost always Claude Code having renewed the shared credential.
+    // Adopting it costs no network call and does not rotate the grant again
+    // (which would revoke Claude Code's copy in turn).
+    if (provider === "anthropic" && options.force) {
+      try {
+        if (
+          await adoptClaudeCredentialsFromCLIStorage(token.id, {
+            differentFrom: token.accessToken,
+          })
+        ) {
+          return true;
+        }
+      } catch (adoptError) {
+        console.warn(
+          "[OAuth IPC] Could not read Claude Code credentials before renewing:",
+          adoptError,
+        );
+      }
+    }
 
     const canRedeemRefreshToken = isUsableRefreshToken(
       token.refreshToken,
@@ -514,7 +567,9 @@ async function refreshTokenIfNeeded(
       return false;
     }
 
-    console.log(`[OAuth IPC] Refreshing ${provider} token (expires soon)`);
+    console.log(
+      `[OAuth IPC] Refreshing ${provider} token (${options.force ? "refused by the provider" : "expires soon"})`,
+    );
 
     // Get the appropriate OAuth service for refresh
     let tokenInput;
@@ -569,11 +624,14 @@ async function refreshTokenIfNeeded(
       const token = oauthTokenStorage.getTokenByProvider(provider);
       if (token) {
         const storedExpiresAtMs = Date.parse(token.expiresAt);
-        const baseline: { mustOutliveMs?: number } = Number.isNaN(
-          storedExpiresAtMs,
-        )
-          ? {}
-          : { mustOutliveMs: storedExpiresAtMs };
+        // A refused token is worth nothing whatever its expiry says, so the
+        // only bar for a forced renewal is "not the same token".
+        const baseline: { mustOutliveMs?: number; differentFrom?: string } =
+          options.force
+            ? { differentFrom: token.accessToken }
+            : Number.isNaN(storedExpiresAtMs)
+              ? {}
+              : { mustOutliveMs: storedExpiresAtMs };
         try {
           if (await adoptClaudeCredentialsFromCLIStorage(token.id, baseline)) {
             console.log(
@@ -597,6 +655,59 @@ async function refreshTokenIfNeeded(
     );
     return false;
   }
+}
+
+/** Gateway copies are sanitized; compare the forms the provider sees. */
+function sameAccessToken(
+  provider: "openai" | "anthropic",
+  a: string,
+  b: string,
+): boolean {
+  return (
+    sanitizeOAuthAccessToken(provider, a) ===
+    sanitizeOAuthAccessToken(provider, b)
+  );
+}
+
+const forceRefreshInFlight = new Map<
+  "openai" | "anthropic",
+  Promise<{ success: boolean; accessToken?: string; error?: string }>
+>();
+
+/**
+ * Renew a token the provider refused before its expiry (gateway 401 path).
+ *
+ * Single-flight per provider: a turn's tool loop and its wrap-up can both hit
+ * the same 401, and two refresh grants in a row would revoke the first result.
+ * Returns the stored token afterwards, which differs from the refused one only
+ * when the renewal actually worked.
+ */
+export function forceRefreshOAuthToken(
+  provider: "openai" | "anthropic",
+  rejectedAccessToken?: string,
+): Promise<{ success: boolean; accessToken?: string; error?: string }> {
+  const inFlight = forceRefreshInFlight.get(provider);
+  if (inFlight) return inFlight;
+  const run = (async () => {
+    if (!oauthTokenStorage) {
+      return { success: false, error: "Storage not initialized" };
+    }
+    const before = oauthTokenStorage.getTokenByProvider(provider);
+    if (!before) return { success: false, error: "No token found" };
+    console.log(`[OAuth IPC] Force-refreshing ${provider} token (refused with 401)`);
+    await refreshTokenIfNeeded(provider, {
+      force: true,
+      rejectedAccessToken: rejectedAccessToken ?? before.accessToken,
+    });
+    const after = oauthTokenStorage.getTokenByProvider(provider);
+    const refused = rejectedAccessToken ?? before.accessToken;
+    if (!after || sameAccessToken(provider, after.accessToken, refused)) {
+      return { success: false, error: "Token could not be renewed" };
+    }
+    return { success: true, accessToken: after.accessToken };
+  })().finally(() => forceRefreshInFlight.delete(provider));
+  forceRefreshInFlight.set(provider, run);
+  return run;
 }
 
 /**
@@ -1376,36 +1487,11 @@ export async function initializeOAuthIPC(
     }
   });
 
-  // Force-refresh handler (called by gateway on 401)
+  // Force-refresh handler (renderer). The gateway reaches the same code over
+  // the FORCE_OAUTH_REFRESH child-process message (electron/index.cjs).
   ipcMain.handle("auth:force-refresh", async (_event, provider: "openai" | "anthropic") => {
     try {
-      console.log(`[OAuth IPC] Force-refreshing ${provider} token (triggered by 401)`);
-      const refreshed = await refreshTokenIfNeeded(provider);
-      if (!refreshed) {
-        // Token wasn't near expiry but we got a 401 — force it anyway
-        if (!oauthTokenStorage) return { success: false, error: "Storage not initialized" };
-        const token = oauthTokenStorage.getTokenByProvider(provider);
-        if (!token) return { success: false, error: "No token found" };
-
-        let tokenInput;
-        if (provider === "anthropic" && claudeOAuthService) {
-          tokenInput = await claudeOAuthService.refreshToken(token.refreshToken);
-        } else if (provider === "openai" && openaiOAuthService) {
-          tokenInput = await openaiOAuthService.refreshToken(token.refreshToken);
-        } else {
-          return { success: false, error: "OAuth service not initialized" };
-        }
-
-        await oauthTokenStorage.updateToken(token.id, {
-          accessToken: tokenInput.accessToken,
-          refreshToken: tokenInput.refreshToken,
-          expiresIn: tokenInput.expiresIn,
-        });
-        await syncOAuthTokenToApiKeys(provider, tokenInput.accessToken);
-        console.log(`[OAuth IPC] Force-refreshed ${provider} token successfully`);
-        return { success: true, accessToken: tokenInput.accessToken };
-      }
-      return { success: true };
+      return await forceRefreshOAuthToken(provider);
     } catch (error) {
       console.error(`[OAuth IPC] Force-refresh failed for ${provider}:`, error);
       return { success: false, error: (error as Error).message };

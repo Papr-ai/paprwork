@@ -31,13 +31,16 @@ export function isOAuthTokenRejection(err: unknown): boolean {
  * Returns true only when a different token was found, so a genuinely dead
  * login falls through to the normal error instead of looping.
  */
+/** Returns a usable token other than `rejected`, or null. */
+export type RefreshAuth = (rejected?: string) => Promise<string | null>;
+
 export async function adoptRefreshedToken(
   streamOptions: { apiKey: string },
-  refreshAuth: (() => Promise<string | null>) | undefined,
+  refreshAuth: RefreshAuth | undefined,
 ): Promise<boolean> {
   if (!refreshAuth) return false;
   try {
-    const next = await refreshAuth();
+    const next = await refreshAuth(streamOptions.apiKey);
     if (!next || next === streamOptions.apiKey) return false;
     streamOptions.apiKey = next;
     return true;
@@ -56,7 +59,9 @@ export async function adoptRefreshedToken(
 export async function* streamWithTokenRetry<E extends { type?: string }>(
   open: (options: Record<string, unknown>) => AsyncIterable<E>,
   options: Record<string, unknown>,
-  refreshAuth?: () => Promise<string | null>,
+  refreshAuth?: RefreshAuth,
+  /** Told the adopted token, so later calls built from older options use it. */
+  onTokenAdopted?: (token: string) => void,
 ): AsyncGenerator<E> {
   let current = options;
   let retried = false;
@@ -91,6 +96,27 @@ export async function* streamWithTokenRetry<E extends { type?: string }>(
       else throw swallowedError;
       return;
     }
+    onTokenAdopted?.(next.apiKey);
     current = next;
   }
+}
+
+/**
+ * Find a token to replace one the provider refused.
+ *
+ * Re-reading the store first is free and covers the common case (a background
+ * refresh already landed). When the store still holds the refused token — it
+ * was revoked without anything here renewing it, e.g. Claude Code renewed the
+ * shared credential — ask for a renewal. Returning the refused token would
+ * only buy the same 401 again, so that is reported as null.
+ */
+export async function resolveReplacementToken(args: {
+  rejected?: string;
+  reread: () => Promise<string | null>;
+  renew: (rejected?: string) => Promise<string | null>;
+}): Promise<string | null> {
+  const stored = await args.reread().catch(() => null);
+  if (stored && stored !== args.rejected) return stored;
+  const renewed = await args.renew(args.rejected).catch(() => null);
+  return renewed && renewed !== args.rejected ? renewed : null;
 }

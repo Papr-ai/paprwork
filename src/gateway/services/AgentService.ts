@@ -2304,7 +2304,7 @@ export class AgentService {
       let fullStream: AsyncIterable<unknown>;
       let aiSdkStreamResult: Awaited<ReturnType<typeof streamText>> | undefined;
       let piWrapUpContext: { messages: unknown[] } | undefined;
-      let piRefreshAuth: (() => Promise<string | null>) | undefined;
+      let piRefreshAuth: ((rejected?: string) => Promise<string | null>) | undefined;
       let piWrapUpDeps:
         | {
             streamSimple: (
@@ -2763,18 +2763,31 @@ export class AgentService {
 
         // A background refresh revokes the token this turn started with; fetch
         // the current one. Shared by the tool loop and the wrap-up path.
-        piRefreshAuth = async (): Promise<string | null> => {
-          const { clearKeyCache, getProviderAuthForModel } = await import(
-            "../utils/keyResolver.js"
+        // When the store still holds the refused token (revoked without
+        // anything here renewing it — e.g. Claude Code renewed the shared
+        // credential), ask main to renew it instead of failing the turn.
+        piRefreshAuth = async (rejected?: string): Promise<string | null> => {
+          const { clearKeyCache, getProviderAuthForModel, forceOAuthRefreshViaIPC } =
+            await import("../utils/keyResolver.js");
+          const { resolveReplacementToken } = await import(
+            "./providers/oauthRevokedRetry.js"
           );
-          clearKeyCache(envKey);
-          const auth = await getProviderAuthForModel(
+          const authProvider =
             config.provider === "openai-codex"
               ? "openai"
-              : (config.provider as "openai" | "anthropic"),
-            { modelId: config.model, modelProvider: config.provider },
-          );
-          return auth?.type === "oauth" ? auth.token : null;
+              : (config.provider as "openai" | "anthropic");
+          return resolveReplacementToken({
+            rejected,
+            reread: async () => {
+              clearKeyCache(envKey);
+              const auth = await getProviderAuthForModel(authProvider, {
+                modelId: config.model,
+                modelProvider: config.provider,
+              });
+              return auth?.type === "oauth" ? auth.token : null;
+            },
+            renew: (refused) => forceOAuthRefreshViaIPC(authProvider, refused),
+          });
         };
 
         fullStream = createPiCodexStreamWithToolLoop(
@@ -3485,6 +3498,7 @@ export class AgentService {
           : undefined;
 
       let wrapUpOutcome: WrapUpOutcome = { kind: "not_attempted" };
+      let wrapUpRefused = false;
       if (wrapUpNeeded) {
         console.log(
           `[AgentService] Running wrap-up summary for ${chatId} — tools completed without a user-facing reply` +
@@ -3528,6 +3542,12 @@ export class AgentService {
                 : WRAP_UP_TEXT_FIRST_RETRY
               : wrapUpMessage;
             if (usePiAi && piWrapUpContext && piWrapUpDeps) {
+              // The text-first options were copied before the turn; carry over
+              // any token the loop or the first wrap-up adopted since.
+              if (textFirst && piWrapUpDeps.textFirstStreamOpts) {
+                piWrapUpDeps.textFirstStreamOpts.apiKey =
+                  piWrapUpDeps.streamOpts.apiKey;
+              }
               return runPiAiWrapUpContinuation({
                 piContext: piWrapUpContext,
                 streamSimple: piWrapUpDeps.streamSimple,
@@ -3576,6 +3596,12 @@ export class AgentService {
           // The wrap-up lost its connection: the turn is resumable, not
           // finished, so it gets no closing note (finalReplyGuarantee.ts).
           providerStreamFailed = true;
+        }
+        if (wrapUpOutcome.kind === "refused") {
+          // The provider refused the credential even after a fresh token was
+          // sought. The error already went to the client (the input's
+          // reconnect pill); a second copy as raw JSON in the reply is noise.
+          wrapUpRefused = true;
         }
         const wrapUpState = wrapUpResult?.state;
         if (wrapUpState?.assistantText.trim()) {
@@ -3725,7 +3751,7 @@ export class AgentService {
           toolCallCount: toolCalls.length,
           aborted: abortController.signal.aborted,
           isWrapUpContinuation: Boolean(options?._isWrapUpContinuation),
-          providerStreamFailed,
+          providerStreamFailed: providerStreamFailed || wrapUpRefused,
         })
       ) {
         const reason = classifyNoReply({
