@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Notice } from "../../../src/core/types/notices";
 import { hasFocusMode, isAppAction, isUrgent, laterUntil, muteEndLabel, noticeLabels, whenLabel } from "../../../src/core/notifications/needsYou";
 import { sourceDef } from "../../../src/core/notifications/sources";
-import { dueLabel, promiseLabel } from "../../../src/core/collab/promised";
+import { promiseLabel } from "../../../src/core/collab/promised";
 import { gateway } from "../../src/lib/gateway";
 import { loadTeammates } from "../Chat/MentionMenu";
 import { findTeammate, type Teammate } from "../Chat/mentionText";
@@ -16,6 +16,7 @@ import { appKeyOf, deliverAppNoticeAction } from "../../utils/deliverAppNoticeAc
 import { ensureSettingsTab } from "../../lib/ensureSettingsTab";
 import { useTabStore } from "../../stores/tabStore";
 import { toFeedAsk, type FeedAsk } from "./page/asks";
+import { dueTag } from "../../../src/core/collab/dueTag";
 import { bringBack, closeNotice, muteSource, putOff, reopenNotice, setFocusMode, turnOffType, unmuteSource, useNeedsYou } from "../../stores/useNeedsYou";
 
 interface Card { itemId: string; fromName: string; text: string; suggestedReply: string; action: { title: string; due?: string | null } | null; status: string; sentReply?: string; promisedAt?: string | null }
@@ -39,9 +40,9 @@ function item(n: Notice, reason: string, card: Card | undefined, goal: string | 
     menu: { source: l.source, type: l.type, focus: hasFocusMode(l.sourceId), laterWhen: whenLabel(laterUntil()) },
     /** papr.notify({ needsAction }): the app's buttons, then Done. Pressing one opens the app and tells it. */
     app: isAppAction(n) ? { buttons: (n.actions ?? []).filter((a) => a.intent.startsWith("app:")).map((a) => ({ label: a.label, id: a.intent.slice(4) })),
-      when: n.due ? `due ${dueLabel(n.due)}` : "" } : null,
+      when: dueTag(n.due)?.text ?? "" } : null,
     mention: id ? { itemId: id, ready: !!card, took, draft: card?.suggestedReply ?? "",
-      when: took && card?.promisedAt ? `you said ${promiseLabel(card.promisedAt)}` : card?.action?.due ? `due ${dueLabel(card.action.due)}` : "" } : null,
+      when: took && card?.promisedAt ? `you said ${promiseLabel(card.promisedAt)}` : dueTag(card?.action?.due)?.text ?? "" } : null,
   };
 }
 
