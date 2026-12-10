@@ -851,6 +851,10 @@
 .fpage-shell .hneed-row .hrt span { display: flex; align-items: center; gap: 6px; }
 .fpage-shell .hneed-dot { width: 7px; height: 7px; margin: 0 6px; border-radius: 50%; flex: none; background: var(--blue); }
 .fpage-shell .hneed-more { margin: 2px 0 0 4px; justify-self: start; }
+/* Jev's topic group in Asked of you: a quiet label, the top ask, then Show all N. */
+.fpage-shell .hgroup { display: grid; gap: 6px; margin: 6px 0 4px; }
+.fpage-shell .hgroup-name { padding-left: 8px; font-size: 11.5px; font-weight: 600; color: var(--soft); }
+.fpage-shell .hgroup-name em { font-style: normal; font-weight: 500; }
 .fpage-shell .hneed-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 18px; padding: 9px 12px; border-radius: 12px; background: rgba(10,16,32,.04); font-size: 12.5px; color: var(--mid); }
 
 /* Also needs you: a card per item, like the Focus proposal. Meta (what · who), the ask, Pen's work, one action + Later. */

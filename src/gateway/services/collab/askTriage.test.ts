@@ -15,6 +15,15 @@ const fixed = (answers: Record<string, { choice: string; confidence: number }>):
 };
 
 describe("rankAsks (Jev decides, code applies)", () => {
+  it("groups an ask by Jev's topic only when it's confident", async () => {
+    const sure = fixed({ when_1: { choice: "today", confidence: 0.8 }, topic_1: { choice: "incidents", confidence: 0.9 } });
+    expect((await rankAsks([ask("a", "SLO alert firing")], goals, plan, sure)).a).toMatchObject({ topic: "incidents", topicP: 0.9 });
+    const unsure = fixed({ when_1: { choice: "today", confidence: 0.8 }, topic_1: { choice: "finance", confidence: 0.4 } });
+    const r = (await rankAsks([ask("b", "x")], goals, plan, unsure)).b;
+    expect(r.topic).toBeUndefined();
+    expect(r.topicP).toBe(0.4); // asked once: not re-ranked on every load
+  });
+
   it("places a confident today ask before the item Jev picked, with its goal", async () => {
     const jev = fixed({ when_1: { choice: "today", confidence: 0.8 }, goal_1: { choice: "G1", confidence: 0.75 }, slot_1: { choice: "before_1", confidence: 0.7 } });
     const r = await rankAsks([{ ...ask("a", "Sign off #447 today?"), findings: "PR #447 is green; release waits on it", why: "Release blocked" }], goals, plan, jev, "2026-11-12");
@@ -59,9 +68,11 @@ describe("rankMissing", () => {
   it("queues only asks with no ranking, once each", async () => {
     vi.useFakeTimers();
     const { rankMissing, _queuedIds } = await import("./askTriage");
-    const a = ask("x1", "old ask").item, b = { ...ask("x2", "ranked").item, triage: { when: "fyi" } } as never;
-    rankMissing([a, b]); rankMissing([a]);
-    expect(_queuedIds()).toEqual(["x1"]);
+    const a = ask("x1", "old ask").item, b = { ...ask("x2", "ranked").item, triage: { when: "fyi", topicP: 0.9 } } as never;
+    // Ranked before topics: ranked once more so it can join a Focus group.
+    const c = { ...ask("x3", "ranked, no topic yet").item, triage: { when: "fyi" } } as never;
+    rankMissing([a, b, c]); rankMissing([a, c]);
+    expect(_queuedIds()).toEqual(["x1", "x3"]);
     vi.useRealTimers();
   });
 });
