@@ -125,3 +125,5 @@
   .fpage-shell .wkm-tray i.now b, .fpage-shell .wkm-dots i { animation: none; }
   .fpage-shell .wkm-tray b { transition: none; }
 }
+.fpage-shell .wks-also { flex: none; border: none; background: none; padding: 6px 8px; font: 600 13px var(--font); color: var(--blue); cursor: pointer; }
+.fpage-shell .wks-also:hover { text-decoration: underline; }

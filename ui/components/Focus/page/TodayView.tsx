@@ -9,13 +9,14 @@ import { pickDecisions, pickWaiting, todayKey } from "./brief";
 import { focusEnv } from "./focusApi";
 import { BriefHero, LoadErrorBanner, OfflineLine, SampleBanner, StaleBanner } from "./BriefBanners";
 import { BriefSection, type OnReview } from "./BriefCards";
-import { GoalActionCards, type GoalAct } from "./GoalActions";
+import type { ReactNode } from "react";
+import type { GoalAct } from "./GoalActions";
 import { splitWaiting } from "./WaitingSection";
 import { NeedHero, useMenu, type NeedsUi } from "./NeedsSection";
 import { ArrowIcon } from "./icons";
 import { goalFor } from "./useNeedsUi";
 import { onePlan, pickPlan, unplanned } from "./asks";
-import { MoreAsks, PlanRest, PlanTop } from "./PlanSection";
+import { PlanRest, PlanTop } from "./PlanSection";
 import { ReadoutsDue } from "./Readouts";
 import type { useBrief } from "./useBrief";
 import type { FocusData } from "./useFocusData";
@@ -29,9 +30,11 @@ interface Props {
   openUpdates?: () => void; openGoals?: () => void;
   /** Goal / week-in-review work that needs you (confirm goals, review proposed, the week). */
   acts?: GoalAct[];
+  /** The one Week in review banner, on top of Do this first. */
+  week?: ReactNode;
 }
 
-export function TodayView({ b, d, feed, ui, onReview, openAsks, openUpdates = () => undefined, acts = [] }: Props) {
+export function TodayView({ b, d, feed, ui, onReview, openAsks, acts = [], week = null }: Props) {
   const menu = useMenu();
   const today = b.idx === 0;
   const brief = b.brief;
@@ -57,15 +60,15 @@ export function TodayView({ b, d, feed, ui, onReview, openAsks, openUpdates = ()
           : brief?.stale && today ? <StaleBanner date={brief.date} busy={b.generating} onGenerate={() => void b.generate()} /> : null}
         {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.asks.length + feed.needs.filter((n) => !n.mention).length, waiting: splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0), later: feed.later.length } : null} /> : null}
       </header>
+      {today && !b.isSample ? week : null}
       {today && !b.isSample ? <ReadoutsDue /> : null}
       {blockers.map((i) => <NeedHero key={i.key} i={i} feed={feed} ui={ui} goal={goalFor(i, d.three)} menu={menu} />)}
       {plan[0] ? <PlanTop top={plan[0]} feed={feed} ui={ui} menu={menu} onReview={onReview} /> : null}
       <PlanRest rest={plan.slice(1)} feed={feed} ui={ui} onReview={onReview} />
-      {today ? <MoreAsks asks={more} onOpen={openAsks} /> : null}
-      {today && !b.isSample ? <GoalActionCards acts={acts} /> : null}
-      {today && updates.length ? (
-        <button type="button" className="hneed-note hplan-more" onClick={openUpdates}>
-          <span><b>{updates.length} {updates.length === 1 ? "update" : "updates"} from apps and Papr</b> · {[...new Set(updates.map((u) => u.menu.source))].slice(0, 3).join(", ")}</span>
+      {today && more.length + updates.length + acts.length ? (
+        // Everything else that needs you, one line: asks from people not in today's plan, and items from apps and Papr.
+        <button type="button" className="hneed-note hplan-more" onClick={openAsks}>
+          <span><b>{more.length + updates.length + acts.length} more need you</b> · {[more.length ? `${more.length} from people` : "", updates.length + acts.length ? `${updates.length + acts.length} from apps and Papr` : ""].filter(Boolean).join(" · ")}</span>
           <span className="t3link">Need you <ArrowIcon /></span>
         </button>
       ) : null}
