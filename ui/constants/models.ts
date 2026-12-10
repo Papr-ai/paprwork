@@ -274,17 +274,6 @@ export const CHAT_MODELS: AIModel[] = [
     requiresApiKey: "PAPR_API_KEY",
   },
   {
-    id: "qwen/qwen3.7-plus",
-    name: "Qwen3.7 Plus",
-    provider: "openrouter",
-    description: "Stronger Qwen for coding and agents — 1M context",
-    group: "OpenRouter (via Papr)",
-    supportsThinking: true,
-    reasoning: { effort: "medium" },
-    maxTokens: 131072,
-    requiresApiKey: "PAPR_API_KEY",
-  },
-  {
     id: "minimax/minimax-m3",
     name: "MiniMax M3",
     provider: "openrouter",

@@ -171,42 +171,46 @@ export function SubscriptionPlanUsagePanel({
 
         {state.kind === "error" && state.needsClaudeLogin && (
           <div className="plan-usage-compact__error">
-            <p>See your Claude plan usage by signing in to Claude Code once.</p>
-            <button
-              type="button"
-              className="settings-btn settings-btn--primary plan-usage-compact__retry"
-              onClick={() => void handleClaudeLogin()}
-            >
-              Sign in to see usage
-            </button>{" "}
-            <button
-              type="button"
-              className="settings-btn settings-btn--secondary plan-usage-compact__retry"
-              onClick={() => void load()}
-            >
-              Refresh
-            </button>
-            {loginHint && <p className="plan-usage-compact__muted">{loginHint}</p>}
+            <p>Sign in to Claude Code once to see plan usage.</p>
+            <div className="plan-usage-compact__btn-row">
+              <button
+                type="button"
+                className="settings-btn settings-btn--primary plan-usage-compact__retry"
+                onClick={() => void handleClaudeLogin()}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                className="settings-btn settings-btn--secondary plan-usage-compact__retry"
+                onClick={() => void load()}
+              >
+                Refresh
+              </button>
+            </div>
+            {loginHint && <p className="plan-usage-compact__muted plan-usage-compact__hint">{loginHint}</p>}
           </div>
         )}
 
         {state.kind === "error" && !state.needsClaudeLogin && (
           <div className="plan-usage-compact__error">
             <p>{state.message}</p>
-            <button
-              type="button"
-              className="plan-usage-compact__details-btn"
-              onClick={() => setDetailsOpen(true)}
-            >
-              Troubleshooting
-            </button>
-            <button
-              type="button"
-              className="settings-btn settings-btn--secondary plan-usage-compact__retry"
-              onClick={() => void load()}
-            >
-              Try again
-            </button>
+            <div className="plan-usage-compact__btn-row">
+              <button
+                type="button"
+                className="settings-btn settings-btn--secondary plan-usage-compact__retry"
+                onClick={() => void load()}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                className="plan-usage-compact__details-btn"
+                onClick={() => setDetailsOpen(true)}
+              >
+                Troubleshooting
+              </button>
+            </div>
           </div>
         )}
 

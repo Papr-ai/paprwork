@@ -136,8 +136,31 @@
   margin: 0 0 8px;
 }
 
-.plan-usage-compact__retry {
+.plan-usage-compact__btn-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* settings-btn is full-width by default; here the pair sits side by side. */
+.plan-usage-compact__btn-row .settings-btn.plan-usage-compact__retry {
+  width: auto;
+  flex: 0 0 auto;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 12px;
+  margin: 0;
   font-size: 12px;
+  border-radius: 7px;
+}
+
+.plan-usage-compact__btn-row .plan-usage-compact__details-btn {
+  margin: 0;
+}
+
+.plan-usage-compact__hint {
+  margin-top: 6px;
 }
 
 .plan-usage-modal {

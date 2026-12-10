@@ -28,7 +28,6 @@ export const OPENROUTER_MODEL_IDS: ReadonlySet<string> = new Set([
   "deepseek/deepseek-v4-pro",
   "deepseek/deepseek-v4.1-flash-1017",
   "qwen/qwen3.8-flash",
-  "qwen/qwen3.7-plus",
   "minimax/minimax-m3",
   "mistralai/mistral-large-4-0",
   "nvidia/nemotron-3.5-lightning",

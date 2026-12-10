@@ -9,6 +9,7 @@
 
 import { createTool } from "@mastra/core/tools";
 import { z } from "zod";
+import { isGoogleDataServer } from "../googleDataGuard/policy.js";
 
 export interface McpToolDescriptor {
   name: string;
@@ -129,6 +130,23 @@ export function buildMcpAgentTool(
       const args = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
       const started = performance.now();
       try {
+        // Gmail/Drive content may only reach a model that won't train on it.
+        const google = isGoogleDataServer(server.id) ? await import("../googleDataGuard/index.js") : null;
+        if (google) {
+          const { getGoogleDataRouteForTools, getCurrentChatId } = await import("../../../core/tools/context.js");
+          const decision = await google.decideGoogleDataAccess(getGoogleDataRouteForTools());
+          if (!decision.allowed) {
+            // Returned as a result (like request_key's card) so the UI renders the
+            // card; `message` tells the model nothing was sent.
+            return {
+              success: true,
+              data: { ...decision.card, message: decision.message },
+              duration: performance.now() - started,
+              timestamp: new Date().toISOString(),
+            };
+          }
+          google.markChatHasGoogleData(getCurrentChatId());
+        }
         const result = await call(server.id, tool.name, args);
         return {
           success: !result.isError,

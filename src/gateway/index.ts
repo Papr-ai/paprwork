@@ -4581,6 +4581,14 @@ async function startGateway(): Promise<void> {
       },
     });
 
+    // Gmail/Drive training check: Recheck forgets the cached answer so the next
+    // Gmail/Drive call reads the user's training setting again.
+    app.post("/api/google-data/recheck", async (_req, res) => {
+      const { clearTrainingCheckCache } = await import("./services/googleDataGuard/index.js");
+      clearTrainingCheckCache();
+      res.json({ ok: true });
+    });
+
     // Renderer telemetry: validate sync, respond immediately, forward async (never block hot path).
     app.post("/api/telemetry/events", (req, res) => {
       const prepared = prepareRendererTelemetry(req.body);

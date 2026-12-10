@@ -347,14 +347,6 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
       supportsVision: true,
     },
     {
-      id: "qwen/qwen3.7-plus",
-      name: "Qwen3.7 Plus",
-      provider: "openrouter",
-      contextWindow: 1000000,
-      supportsThinking: true,
-      supportsVision: true,
-    },
-    {
       id: "minimax/minimax-m3",
       name: "MiniMax M3",
       provider: "openrouter",
