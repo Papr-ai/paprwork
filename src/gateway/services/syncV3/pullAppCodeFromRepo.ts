@@ -140,18 +140,26 @@ async function collectTextFiles(rootDir: string): Promise<Map<string, string>> {
   return files;
 }
 
-/** Repo paths under jobs/{id}/ whose job is linked here, mapped to the file in Jobs/{id}/. */
+/**
+ * Repo paths under jobs/{id}/ whose job is linked here, mapped to the file in
+ * Jobs/{id}/. A job new to this computer (made in the cloud) is adopted: its
+ * files land in Jobs/{id}/ and reloadJobs() registers it.
+ */
 async function resolveLinkedJobRealPaths(
   paprDir: string,
   appId: string,
-  repoPaths: Iterable<string>,
+  upstreamFiles: ReadonlyMap<string, string>,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const { ownedRealPathFor } = await import("./collectAppOpFiles.js");
-  for (const repoPath of repoPaths) {
+  const { adoptableJobIds, adoptedJobRealPath } = await import("./adoptPulledJobs.js");
+  const adoptable = await adoptableJobIds(paprDir, appId, upstreamFiles);
+  for (const repoPath of upstreamFiles.keys()) {
     if (!repoPath.startsWith("jobs/")) continue;
     if (repoPath.split("/").some((part) => part === ".." || part === "")) continue;
-    const real = await ownedRealPathFor(paprDir, appId, repoPath).catch(() => null);
+    const real =
+      (await ownedRealPathFor(paprDir, appId, repoPath).catch(() => null)) ??
+      adoptedJobRealPath(paprDir, repoPath, adoptable);
     if (real) out.set(repoPath, real);
   }
   return out;
@@ -426,7 +434,7 @@ export async function pullAppCodeFromRepo(
       : new Map<string, string>();
     // A linked job runs from Jobs/{id}/ and that's what publish sends; the
     // app folder only holds a copy. Compare and write the real one.
-    const linkedJobPaths = await resolveLinkedJobRealPaths(getPaprRoot(), trimmed, upstreamFiles.keys());
+    const linkedJobPaths = await resolveLinkedJobRealPaths(getPaprRoot(), trimmed, upstreamFiles);
     for (const [repoPath, realPath] of linkedJobPaths) {
       const content = await readLinkedJobFile(repoPath, realPath);
       if (content === null) localFiles.delete(repoPath);

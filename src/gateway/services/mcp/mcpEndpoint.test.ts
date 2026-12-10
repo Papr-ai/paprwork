@@ -288,6 +288,10 @@ describe.each(ERAS)("%s-era client", (e) => {
     it("schema changes are for Papr's own tools only, never card code (papr_api)", () => {
       expect(() => assertTunnelAllowed(r({ path: "/api/db/migrate" }))).toThrow(/not available to cards/);
       expect(() => assertTunnelAllowed(r({ path: "/api/db/migrate" }), { tools: true })).not.toThrow();
+      for (const [method, path] of [["GET", "/api/jobs/get/j1"], ["POST", "/api/jobs/save"]] as const) {
+        expect(() => assertTunnelAllowed(r({ method, path, ...(method === "GET" ? { body: undefined } : {}) }))).toThrow(/not available to cards/);
+        expect(() => assertTunnelAllowed(r({ method, path, ...(method === "GET" ? { body: undefined } : {}) }), { tools: true })).not.toThrow();
+      }
       expect(() => assertTunnelAllowed(r({ path: "/api/db/exec" }), { tools: true })).toThrow();
     });
 
