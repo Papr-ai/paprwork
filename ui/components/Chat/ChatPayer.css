@@ -1,0 +1,29 @@
+/* Who pays for this chat. One color, follows text color in dark and light. */
+.chat-payer-mark {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  background-color: currentColor;
+  opacity: 0.8;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.ctx-meter__payer {
+  margin-left: 4px;
+  padding-right: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 520px) {
+  .ctx-meter__payer { display: none; }
+}

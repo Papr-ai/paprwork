@@ -7,6 +7,7 @@ import type { PlanProvider } from "../../utils/subscriptionPlanUsage";
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { MessageList } from "./MessageList";
+import type { ChatPayer } from "./ChatPayer";
 import { InputBar, InputBarRef } from "./InputBar";
 import { QueuedMessages, type QueuedMessage } from "./QueuedMessages";
 import { JobPermissionBanner } from "./JobPermissionBanner";
@@ -299,6 +300,19 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     if (selectedModel.provider !== "anthropic") return undefined;
     return effectiveAuth ?? undefined;
   }, [selectedModel.provider, effectiveAuth]);
+
+  /**
+   * Who pays for this chat, shown on the model pill (provider mark = your plan) and next to the
+   * context circle ("Subscription" / "Papr credits"). null = your own key or a local model.
+   */
+  const payer = useMemo<ChatPayer>(() => {
+    const p = selectedModel.provider;
+    if (effectiveAuth === "oauth") return p === "anthropic" ? "anthropic" : "openai";
+    if (effectiveAuth === "apiKey") return null;
+    if (p === "google" && authStatus.google.apiKey) return null;
+    if ((p === "anthropic" || p === "openai" || p === "openai-codex" || p === "google") && authStatus.paprProxy) return "credits";
+    return null;
+  }, [selectedModel.provider, effectiveAuth, authStatus]);
 
   /** A subscription bills the plan; anything else bills per token. */
   const billingMode = useMemo<"metered" | "subscription">(
@@ -1478,6 +1492,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         authType={authType}
         billingMode={billingMode}
         planProvider={planProvider}
+        payer={payer}
         providerNotice={providerNotice}
         isResumingStream={isResumingStream}
         onResumeStream={() => void handleResumeStream()}
