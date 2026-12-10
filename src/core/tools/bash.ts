@@ -546,7 +546,9 @@ export interface MemoryCodeSearch {
 export interface DeviceGrepHits {
   tier: string;
   backend: string;
-  hits: Array<{ path: string; score: number; lineStart: number; lineEnd: number }>;
+  hits: Array<{ path: string; score: number; lineStart: number; lineEnd: number; jev?: number }>;
+  /** Hits are in Jev order (repo greps): the block says so and shows Jev's probability. */
+  reranked?: boolean;
 }
 
 /** Device hits first (their cosine order), then memory hits not already present, scored just below the last device hit. */
@@ -563,8 +565,10 @@ export function mergeDeviceHits(
 
 export function deviceHitsBlock(dev: DeviceGrepHits): string {
   const where = dev.tier === "cloud" ? "Papr Cloud" : dev.backend === "CoreMLEmbedder" ? "Neural Engine" : "on device";
-  let out = `=== Semantic code search (papr-embed-code, ${where}) ===\n`;
-  for (const h of dev.hits.slice(0, 8)) out += `${h.path}:${h.lineStart}-${h.lineEnd}  (${h.score.toFixed(3)})\n`;
+  const how = dev.reranked ? `papr-embed-code + Jev, ${where}` : `papr-embed-code, ${where}`;
+  let out = `=== Semantic code search (${how}) ===\n`;
+  for (const h of dev.hits.slice(0, 8))
+    out += `${h.path}:${h.lineStart}-${h.lineEnd}  (${typeof h.jev === "number" ? `Jev ${h.jev.toFixed(2)}, ` : ""}${h.score.toFixed(3)})\n`;
   return out;
 }
 
@@ -1001,7 +1005,10 @@ async function executeBashCommandInner(
     let repoAsk: string | undefined;
     if (repoGrep) {
       devicePromise = import("./codeEmbed/repoGrep.js").then(async (m) => {
-        const r = await m.repoHitsForGrep(repoGrep.path, await deviceQuery(repoGrep.pattern), 2_000, cwd ? cwd.replace(/^~(?=\/|$)/, os.homedir()) : undefined);
+        const { getUserMessageForTools } = await import("./context.js");
+        const r = await m.repoHitsForGrep(repoGrep.path, await deviceQuery(repoGrep.pattern), 2_000, cwd ? cwd.replace(/^~(?=\/|$)/, os.homedir()) : undefined, {
+          command, pattern: repoGrep.pattern, userRequest: getUserMessageForTools(),
+        });
         repoAsk = r.askRepo;
         return r;
       });
@@ -1183,7 +1190,10 @@ async function executeBashCommandInner(
         const { isSingleFileGrep, shownHits } = await import("./codeEmbed/hitFilter.js");
         const target = (grepInfo ?? contextGrep ?? repoGrep)!.path;
         const workDir = cwd ? cwd.replace(/^~(?=\/|$)/, os.homedir()) : undefined;
-        const shown = isSingleFileGrep(target, workDir) ? [] : shownHits(dev.hits, { grepStdout: stdout || "" });
+        const { isExactLookupHit } = await import("./codeEmbed/hitFilter.js");
+        // A repo grep that found the exact name/string it asked for: the semantic block only adds noise.
+        const exact = !!repoGrep && isExactLookupHit(repoGrep.pattern, stdout || "");
+        const shown = isSingleFileGrep(target, workDir) || exact ? [] : shownHits(dev.hits, { grepStdout: stdout || "" });
         if (shown.length) {
           const block = deviceHitsBlock({ ...dev, hits: shown });
           memoryResults = memoryResults ? `${block}\n${memoryResults}` : block;
