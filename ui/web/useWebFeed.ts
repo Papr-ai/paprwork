@@ -32,7 +32,7 @@ export function buildWebFeed(asks: Ask[], waiting: Waiting[]): FocusFeed {
     })),
     asks: asks.map((a) => toFeedAsk(a as unknown as Record<string, unknown>)),
     later: [], muted: [], people, avatars: {},
-    waiting: waiting.map((w) => ({ ...w, promised: w.promisedAt ? promiseLabel(w.promisedAt) : null, late: !!w.promisedAt && Date.parse(w.promisedAt) < Date.now() })),
+    waiting: waiting.map((w) => ({ ...w, toEmail: null, promised: w.promisedAt ? promiseLabel(w.promisedAt) : null, late: !!w.promisedAt && Date.parse(w.promisedAt) < Date.now() })),
   };
 }
 
