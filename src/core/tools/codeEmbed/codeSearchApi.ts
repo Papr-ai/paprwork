@@ -5,7 +5,7 @@
  *   plain folder the user allowed  -> keyword + papr-embed + Jev passages of its .md/.txt/.docx (contextSearch)
  *   git repo / Papr app / job      -> papr-embed hits, reranked by Jev (repoJev.ts), best file first
  * Never starts an index and never asks: an unknown repo or folder comes back as a `consent` note the caller shows the
- * user (code_index_repo / code_index_folder run inside Papr Work). Never throws.
+ * user (code_index_repo runs inside Papr Work, for repos and plain folders). Never throws.
  */
 import * as os from "os";
 import * as path from "path";
@@ -48,7 +48,7 @@ export async function codeSearch(input: CodeSearchInput): Promise<CodeSearchResu
 
     const { repoHitsForGrep } = await import("./repoGrep.js");
     let r = await repoHitsForGrep(target, query, 2_000, undefined, { command: `code_search ${query}`, pattern: query });
-    if (r.askRepo) return none(`${r.askRepo} is not indexed yet. Ask the user in Papr Work to allow it (code_index_repo), or allow a plain folder with code_index_folder.`);
+    if (r.askRepo) return none(`${r.askRepo} is not indexed yet. Ask the user in Papr Work to allow it (code_index_repo works for repos and plain folders).`);
     if (!r.hits.length) {
       const { deviceHitsForGrep } = await import("./runtime.js");
       r = await deviceHitsForGrep(target, query, 2_000);
