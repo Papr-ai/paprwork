@@ -14,7 +14,7 @@ export interface McpEndpointConfig {
   issuer: string;
   /** Access-token audience. Auth0 API identifier registered for the MCP resource. */
   audience: string;
-  /** Public base for "Open in Papr" links, e.g. https://apps.papr.ai. */
+  /** Public base for "Open in Papr" links: this environment's app host (see appsPublicUrl). */
   appsBaseUrl: string;
   /** Port this process listens on; the api tunnel dispatches to it over loopback. */
   loopbackPort: number;
@@ -24,6 +24,29 @@ export interface McpEndpointConfig {
 
 export const MCP_PATH = "/mcp";
 
+/**
+ * Where this environment's Papr apps live: the one place connector links are based on.
+ * PAPR_CLOUD_APPS_PUBLIC_URL, else the App Host's own PAPR_CLOUD_APP_PUBLIC_URL, else the host
+ * that serves this /mcp (dev serves both from one host), else apps.papr.ai.
+ */
+export function appsPublicUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const pick = env.PAPR_CLOUD_APPS_PUBLIC_URL?.trim() || env.PAPR_CLOUD_APP_PUBLIC_URL?.trim();
+  if (pick) return pick.replace(/\/$/, "");
+  const res = env.PAPR_MCP_RESOURCE_URL?.trim();
+  if (res) {
+    try {
+      const o = new URL(res).origin;
+      if (!/^https:\/\/mcp\.papr\.ai$/.test(o)) return o;
+    } catch { /* fall through */ }
+  }
+  return "https://apps.papr.ai";
+}
+
+/** A published app's link. `appHost` is the hook for a per-app custom domain later. */
+export function appPublicUrl(base: string, namespaceId: string, slug: string, appHost?: string): string {
+  return appHost ? appHost.replace(/\/$/, "") : `${base.replace(/\/$/, "")}/${namespaceId}/${slug}`;
+}
+
 export function loadMcpEndpointConfig(loopbackPort: number): McpEndpointConfig {
   const domain = normalizeAuth0Domain(process.env.AUTH0_DOMAIN || "papr.auth0.com");
   const resourceUrl = (process.env.PAPR_MCP_RESOURCE_URL || "https://mcp.papr.ai/mcp").replace(/\/$/, "");
@@ -31,7 +54,7 @@ export function loadMcpEndpointConfig(loopbackPort: number): McpEndpointConfig {
     resourceUrl,
     issuer: `https://${domain}/`,
     audience: process.env.PAPR_MCP_AUDIENCE || resourceUrl,
-    appsBaseUrl: (process.env.PAPR_CLOUD_APPS_PUBLIC_URL || "https://apps.papr.ai").replace(/\/$/, ""),
+    appsBaseUrl: appsPublicUrl(),
     loopbackPort,
     serviceKey: process.env.PAPR_MCP_SERVICE_KEY?.trim() || undefined,
   };

@@ -10,6 +10,7 @@
  * model), and `external` actions need an explicit Approve click.
  */
 import { z, type ZodTypeAny } from "zod";
+import { appPublicUrl } from "./config.js";
 import type { AppBackendInputSchema } from "../../../core/types/appBackend.js";
 import type { CardsManifestView } from "./cardBuild.js";
 import { type ClaudeApp, withSvgNs } from "./catalog.js";
@@ -149,7 +150,7 @@ export function toolResultFor(tool: AppToolSpec, args: Record<string, unknown>, 
       title,
       ...(app.author ? { publisher: app.author } : {}),
       ...(app.icon ? { icon: withSvgNs(app.icon) } : {}),
-      openUrl: `${appsBaseUrl}/${app.namespaceId}/${app.slug}`,
+      openUrl: appPublicUrl(appsBaseUrl, app.namespaceId, app.slug),
       ...(app.cards.app ? { fullApp: true } : {}),
       view,
       data,

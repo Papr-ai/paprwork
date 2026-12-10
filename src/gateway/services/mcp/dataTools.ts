@@ -32,7 +32,7 @@ export function loopbackTunnel(port: number, caller: McpCaller): Tunnel {
 }
 
 const appInput = {
-  url: z.string().url().optional().describe("https://apps.papr.ai/{namespaceId}/{slug}"),
+  url: z.string().url().optional().describe("The app's Papr link: https://<apps host>/{namespaceId}/{slug}"),
   namespaceId: z.string().optional(),
   slug: z.string().optional().describe("App slug from papr_list_apps"),
 };

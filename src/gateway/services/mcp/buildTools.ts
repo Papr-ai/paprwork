@@ -6,6 +6,7 @@
  * timeout; Claude checks back with papr_build_status. Runs spend the user's own credits.
  */
 import { z } from "zod";
+import { appsPublicUrl } from "./config.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "./auth.js";
 
@@ -30,8 +31,8 @@ export interface BuildRun {
   startedAt?: string | null;
 }
 
-/** The live build page on apps.papr.ai (signed in; the starter, or Contributor+ on the app). */
-export function buildPageUrl(runId: string, base = process.env.PAPR_BUILD_PAGE_BASE || "https://apps.papr.ai/build"): string {
+/** The live build page on this environment's app host (signed in; the starter, or Contributor+ on the app). */
+export function buildPageUrl(runId: string, base = process.env.PAPR_BUILD_PAGE_BASE || `${appsPublicUrl()}/build`): string {
   return `${base.replace(/\/$/, "")}/${runId}`;
 }
 
