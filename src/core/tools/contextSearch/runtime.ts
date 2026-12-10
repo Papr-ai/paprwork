@@ -10,6 +10,7 @@ import * as path from "path";
 import { ContextIndexer } from "./indexer.js";
 import { CONTEXT_QUERY_INSTRUCTION, searchContext, type ContextSearchResult, type JevRerankCall } from "./search.js";
 import { ContextStore } from "./store.js";
+import { FolderConsentStore, foldersEnabled } from "./folders.js";
 
 export const SYNC_EVERY_MS = 60_000;
 export const TICK_MS = 250;
@@ -29,6 +30,8 @@ export interface ContextRuntimeDeps {
   dataDir: string;
   chatsDb: string | null;
   documentsDir: string | null;
+  /** Allowed plain folders outside the Papr folder (folders.ts). */
+  folders?: () => string[];
   /** The shared model, or null while it is loading / unavailable on this device. */
   model: () => Promise<Model | null>;
   canRun: () => boolean;
@@ -47,7 +50,7 @@ export class ContextSearchRuntime {
     const dir = path.join(d.dataDir, "context-search");
     fs.mkdirSync(dir, { recursive: true });
     this.store = ContextStore.open(path.join(dir, "index.db"));
-    this.indexer = new ContextIndexer({ store: this.store, chatsDb: d.chatsDb, documentsDir: d.documentsDir, embedder: d.model, canRun: d.canRun });
+    this.indexer = new ContextIndexer({ store: this.store, chatsDb: d.chatsDb, documentsDir: d.documentsDir, folders: d.folders, embedder: d.model, canRun: d.canRun });
   }
 
   /** Pick up new chat messages / documents (at most every SYNC_EVERY_MS unless forced). Never throws. */
@@ -61,6 +64,7 @@ export class ContextSearchRuntime {
     } catch (e) {
       this.status = `sync failed: ${(e as Error)?.message ?? e}`;
     }
+    void this.indexer.syncFolders().then((f) => { if (f) this.status += `, ${f} folder files changed`; this.kick(); }).catch(() => undefined);
     this.kick();
   }
 
@@ -79,7 +83,7 @@ export class ContextSearchRuntime {
     this.loop.unref?.();
   }
 
-  async search(query: string, opts: { k?: number; jev?: boolean; kind?: "chat" | "doc"; chatId?: string; embedBudgetMs?: number } = {}): Promise<ContextSearchResult> {
+  async search(query: string, opts: { k?: number; jev?: boolean; kind?: "chat" | "doc"; chatId?: string; titlePrefix?: string; embedBudgetMs?: number } = {}): Promise<ContextSearchResult> {
     this.sync();
     const budget = opts.embedBudgetMs ?? 1_500;
     const embedQuery = async (text: string) => {
@@ -126,6 +130,7 @@ export function getContextSearchRuntime(): Promise<ContextSearchRuntime | null> 
           dataDir: process.env.PAPR_CODE_EMBED_DATA_DIR || roots.getPaprDataDir(),
           chatsDb: path.join(ws.resolvePaprUserDataPath(), "chats.db"),
           documentsDir: roots.getPaprDocumentsDir(),
+          folders: () => (foldersEnabled() ? new FolderConsentStore(process.env.PAPR_CODE_EMBED_DATA_DIR || roots.getPaprDataDir()).read().allowed : []),
           model: async () => (code && code.tier === "local" ? code.embedder() : null),
           canRun: () => !!code && code.mayIndexNow(),
           jev: jevOn ? gatewayJev : null,

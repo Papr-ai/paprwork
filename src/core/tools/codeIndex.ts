@@ -184,9 +184,39 @@ export const codeIndexRepoTool = createTool({
   },
 });
 
+const codeIndexFolderSchema = z.object({
+  path: z.string().min(1).describe("A plain folder (not a git repo), e.g. ~/Documents/contracts or a notes vault"),
+  allow: z.boolean().describe("true = index its .md/.txt/.docx on this Mac; false = never"),
+});
+
+export const codeIndexFolderTool = createTool({
+  id: "code_index_folder",
+  description:
+    "Let on-device search cover a plain folder outside the Papr Work folder (notes, contracts, docs: .md, .txt, .docx). " +
+    "Ask the user first. Text is read on this Mac and only vectors are kept; grep in that folder then also returns the best " +
+    "passages (keyword + papr-embed + Jev). allow: false removes it.",
+  inputSchema: codeIndexFolderSchema,
+  execute: async (input) => {
+    const args = (input as { context?: z.infer<typeof codeIndexFolderSchema> }).context ?? input;
+    const [{ FolderConsentStore, foldersEnabled }, roots, { getContextSearchRuntime }] = await Promise.all([
+      import("./contextSearch/folders.js"),
+      import("../utils/paprRoot.js"),
+      import("./contextSearch/runtime.js"),
+    ]);
+    if (!foldersEnabled()) return { success: false, error: "Folder search is off on this machine (PAPR_CONTEXT_FOLDERS=0)." };
+    const fs = await import("fs");
+    const abs = args.path.replace(/^~(?=\/|$)/, (await import("os")).homedir());
+    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return { success: false, error: `${args.path} is not a folder.` };
+    const key = new FolderConsentStore(process.env.PAPR_CODE_EMBED_DATA_DIR || roots.getPaprDataDir()).set(abs, args.allow);
+    (await getContextSearchRuntime())?.sync(true);
+    return { success: true, data: { folder: key, allowed: args.allow, note: args.allow ? "Indexing in the background; grep in this folder returns on-device passages as files finish." : "Removed; its documents leave the index on the next sync." } };
+  },
+});
+
 export const codeIndexTools = [
   getProjectCodeOverviewTool,
   getFileCodeSummaryTool,
   listFileCodeSummariesTool,
   codeIndexRepoTool,
+  codeIndexFolderTool,
 ];
