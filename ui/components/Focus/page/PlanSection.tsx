@@ -18,7 +18,7 @@ export function askItem(a: FeedAsk, feed: FocusFeed): FeedItem {
   if (n) return n;
   return {
     key: a.key, goal: a.goal ?? null, urgent: false, title: a.title, body: a.text, from: a.fromName, reason: "Asked of you", action: "Reply",
-    menu: { source: "People", type: "mentions", focus: false, laterWhen: "" }, app: null,
+    menu: { source: "People", type: "mentions", focus: false, laterWhen: "" }, proxy: [], app: null,
     mention: { itemId: a.id, ready: true, took: a.took, draft: a.draft, when: dueTag(a.due)?.text ?? "" },
   };
 }
