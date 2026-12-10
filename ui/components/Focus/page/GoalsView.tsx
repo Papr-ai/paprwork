@@ -31,25 +31,25 @@ const statLine = (s: Stats) => [s.open ? `${s.open} open` : "", s.late ? `${s.la
 
 function GoalCard({ g, i, s, open, move, drop }: { g: FocusGoal; i: number; s: Stats; open: Open; move?: () => void; drop: () => void }) {
   const [hc, hl] = health(s);
-  const sub = goalSub(g);
+  const [menu, setMenu] = useState(false);
   const week = (g.signals?.hours7 ?? 0) >= 0.1 ? `${hours(g.signals?.hours7)} this week` : "";
-  const meta = [sub.startsWith("Next:") ? "" : sub, statLine(s), week].filter(Boolean).join(" · ");
+  const meta = [statLine(s), week].filter(Boolean).join(" · ");
   const work = () => openChat(`Let's work on my priority goal "${g.title}". Look at its open items and next step, tell me the one thing to do now, and do what you can.`);
+  const item = (label: string, on: () => void) => <button type="button" role="menuitem" onClick={() => { setMenu(false); on(); }}>{label}</button>;
   return (
-    <article className="hgoal">
+    <div className="hgoal">
       <i className="hgoal-n">{i + 1}</i>
       <div className="hgoal-b">
         <button type="button" className="hgoal-t" onClick={() => open("goal", g.id)}>{g.title}<em className={`hgoal-h is-${hc}`}>{hl}</em></button>
         {meta ? <p className="hgoal-m">{meta}</p> : null}
         <p className="hgoal-next">{s.next ? `Next: ${s.next}` : "Pen will suggest a next step"}</p>
-        <footer>
-          <button type="button" className="hgo hgoal-work" onClick={work}><AgentIcon />Work on it with Pen</button>
-          <span><button type="button" className="hquiet" onClick={() => open("edit", g.id)}>Edit</button>
-            {move ? <button type="button" className="hquiet" onClick={move}>Move up</button> : null}
-            <button type="button" className="hquiet" onClick={drop}>Remove</button></span>
-        </footer>
       </div>
-    </article>
+      <button type="button" className="hgoal-work" title="Work on it with Pen" onClick={work}><AgentIcon />Work on it</button>
+      <div className="hmenu" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setMenu(false); }}>
+        <button type="button" className="hmenu-dots" aria-label="Goal options" aria-expanded={menu} onClick={() => setMenu(!menu)}>&hellip;</button>
+        {menu ? <div className="hmenu-pop" role="menu">{item("Edit", () => open("edit", g.id))}{move ? item("Move up", move) : null}{item("Remove from priorities", drop)}</div> : null}
+      </div>
+    </div>
   );
 }
 
@@ -77,11 +77,11 @@ export function GoalsView({ d, feed, open }: { d: FocusData; feed: FocusFeed; op
       <section className="hsec">
         <h4>Priority goals {pick ? <em className="t3pick" title="Pen picked these from your goals and activity">Pen&apos;s picks</em> : null}
           <button type="button" className="t3link hgoals-edit" onClick={() => open("edit")}>{three.length ? "Change" : "Pick your three"}</button></h4>
-        {three.map((g, i) => (
+        <div className="hgoals">{three.map((g, i) => (
           <GoalCard key={g.id} g={g} i={i} s={stats(g, three, tasks, feed)} open={open}
             move={i ? () => void save([...three.slice(0, i - 1), g, three[i - 1], ...three.slice(i + 1)]) : undefined}
             drop={() => void save(three.filter((x) => x.id !== g.id))} />
-        ))}
+        ))}</div>
         {three.length < 3 ? <p className="hgoals-empty">{three.length ? "Room for one more. Pick a goal below." : "No priority goals yet. Pick up to three and Pen ranks their work first."}</p> : null}
         {pct == null || !three.length ? null : (
           <p className="t3aligned"><span className="t3bar"><i style={{ width: `${Math.min(100, pct)}%` }} /></span><b>{pct}%</b> of this week&apos;s chat time went to these</p>
@@ -91,12 +91,12 @@ export function GoalsView({ d, feed, open }: { d: FocusData; feed: FocusFeed; op
         <section className="hsec">
           <h4>Other goals with open work <em>{active.length}</em></h4>
           {busyOther ? <p className="hpen hgoals-hint"><i className="hpen-mk"><AgentIcon /></i><span>{statLine(busyOther.s)} on {busyOther.g.title}, and it isn&apos;t a priority goal. Swap it in for {three[2].title}, or leave it: it still ranks below your priorities at equal urgency.</span></p> : null}
-          {active.map(({ g, s }) => (
+          <div className="hgoals">{active.map(({ g, s }) => (
             <div key={g.id} className="hrow hgoal-other">
               <div className="hrt"><b>{g.title}</b><span>{statLine(s)}</span></div>
               <button type="button" className="hquiet is-on" onClick={() => swap(g)}>{three.length < 3 ? "Make a priority" : "Swap in"}</button>
             </div>
-          ))}
+          ))}</div>
         </section>
       ) : null}
       {still.length ? (

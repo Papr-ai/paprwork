@@ -1110,3 +1110,18 @@
 .fpage-shell .hacts { margin-top: 6px; }
 @media (prefers-color-scheme: dark) { .fpage-shell .hdone { background: rgba(76,157,255,.06); box-shadow: inset 0 0 0 1px rgba(76,157,255,.18); } }
 @media (max-width: 640px) { .fpage-shell .hdone-row { grid-template-columns: 1fr auto; } .fpage-shell .hdone-row .hwait-who { display: none; } .fpage-shell .hdone-row em { grid-column: 1; } .fpage-shell .hdone-row .hquiet { grid-column: 2; } }
+
+/* Goals tab, like the mock: priority goals and other goals as rows inside one card. Work on it on the right, … for Edit / Move up / Remove. */
+.fpage-shell .hgoals { margin-top: 6px; padding: 2px 16px; border-radius: 16px; background: var(--body-bg); box-shadow: inset 0 0 0 1px var(--line); }
+.fpage-shell .hgoals .hgoal { display: grid; grid-template-columns: 24px minmax(0,1fr) auto auto; gap: 12px; align-items: center; margin: 0; padding: 12px 0; border-radius: 0; background: none; box-shadow: none; border-top: 1px solid var(--line); }
+.fpage-shell .hgoals .hgoal:first-child, .fpage-shell .hgoals .hgoal-other:first-child { border-top: 0; }
+.fpage-shell .hgoals .hgoal-n { align-self: start; margin-top: 1px; }
+.fpage-shell .hgoals .hgoal-b { gap: 2px; }
+.fpage-shell .hgoals .hgoal-t { font-size: 14px; }
+.fpage-shell .hgoals .hgoal-next { font-size: 12.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpage-shell .hgoals .hgoal-work { padding: 5px 11px 5px 8px; border-radius: 999px; border: 1px solid transparent; background: rgba(0,96,224,.08); color: var(--blue); font: 600 12.5px var(--font); cursor: pointer; white-space: nowrap; }
+.fpage-shell .hgoals .hgoal-work:hover { border-color: var(--blue); }
+.fpage-shell .hgoals .hmenu { margin-left: 0; }
+.fpage-shell .hgoals .hgoal-other { padding: 10px 0; border-top: 1px solid var(--line); }
+@media (prefers-color-scheme: dark) { .fpage-shell .hgoals { background: rgba(255,255,255,.02); } .fpage-shell .hgoals .hgoal-work { background: rgba(76,157,255,.14); color: #8ab8ff; } }
+@media (max-width: 640px) { .fpage-shell .hgoals .hgoal { grid-template-columns: 24px minmax(0,1fr) auto; } .fpage-shell .hgoals .hgoal-work { grid-column: 2; justify-self: start; } .fpage-shell .hgoals .hmenu { grid-row: 1; grid-column: 3; } }

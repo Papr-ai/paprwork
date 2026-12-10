@@ -13,10 +13,10 @@ import { useNeedsUi } from "./useNeedsUi";
 import { TodayView } from "./TodayView";
 import { TasksView, type TaskFilter } from "./TasksView";
 import { GoalsView } from "./GoalsView";
-import { GoalActionCards, goalActions } from "./GoalActions";
+import { goalActions } from "./GoalActions";
 import { focusEnv } from "./focusApi";
 import { useReviewDue } from "./WeekReview";
-import { useNewWeek } from "./WeekStory";
+import { useNewWeek, WeekBanner } from "./WeekStory";
 import { byRank } from "../../../../src/core/collab/rank";
 import { goalLabel } from "./fmt";
 import { AlsoNeeds, NeedHero, useMenu } from "./NeedsSection";
@@ -110,7 +110,9 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const notices = feed.needs.filter((n) => !n.mention);
   const reviewDue = useReviewDue(!!d.three.length);
   const newWeek = useNewWeek();
-  const acts = goalActions(d, focusEnv.web ? null : newWeek, reviewDue, open, () => setTab("goals"));
+  const acts = goalActions(d, open, () => setTab("goals"));
+  const week = !focusEnv.web || reviewDue
+    ? <WeekBanner w={focusEnv.web ? null : newWeek} reviewDue={reviewDue} onPlay={() => open("week", newWeek?.week)} onReview={() => open("review")} /> : null;
   // Goal / week cards aren't counted: the count matches Pen's rail badge everywhere.
   const needCount = feed.asks.length + notices.length;
   // One order everywhere: live > late > today > Jev today > later > this week; priority goals first inside a tier.
@@ -127,6 +129,9 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const restNotices = nNotices.filter((n) => n.key !== first?.key);
   const said = pick ? 0 : notes?.items?.filter((i) => !i._review).length ?? 0;
   const waitCount = splitWaiting(nf.waiting).live.length + (nf.theirTurn?.length ?? 0) + said;
+  // To do leaves out tasks already shown elsewhere: an ask, Waiting on, their turn, today's plan, a decision.
+  const skip = [...feed.asks, ...(feed.theirTurn ?? []), ...feed.waiting].map((x) => x.title)
+    .concat(latest ? pickPlan(latest.sections).priorities.map((p) => String(p.title ?? "")) : [], decisions.map((i) => String(i.title ?? ""))).filter(Boolean);
   const canPrev = b.idx < b.dates.length - 1, canNext = b.idx > 0;
   const peek = (i: number) => (b.dates[i] ? fmtDay(b.dates[i]) : "");
 
@@ -162,15 +167,14 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           <GoalsView d={d} feed={feed} open={open} />
         ) : tab === "tasks" ? (
           <div id="view-tasks"><TasksView decisions={decisions} onReview={(i, n) => void onReview(i, n)} data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
-            filter={filter} onFilter={setFilter} skip={[...feed.asks.map((a) => a.title), ...feed.waiting.map((w) => w.title)]} asks={nf.asks.length + nNotices.length} waits={waitCount}
+            filter={filter} onFilter={setFilter} skip={skip} hasActs={!pick && acts.length > 0} asks={nf.asks.length + nNotices.length} waits={waitCount}
             pick={<PickFilter feed={feed} value={pick} onChange={setPick} />}
             asked={<>{first ? <NeedHero i={first} feed={nf} ui={ui} goal={goalFor(first, d.three)} menu={menu} /> : null}
-              {pick ? null : <GoalActionCards acts={acts} />}
               <AskedOfYou feed={restAsks} ui={ui} planIds={planIds} ranked />
-              <AlsoNeeds title="From apps and Papr" items={restNotices} feed={nf} ui={ui} goalOf={(i) => goalFor(i, d.three)} menu={menu} /></>}
+              <AlsoNeeds title="From apps and Papr" extra={pick ? [] : acts} items={restNotices} feed={nf} ui={ui} goalOf={(i) => goalFor(i, d.three)} menu={menu} /></>}
             waiting={<WaitingSection feed={nf} ui={ui} notes={pick ? null : notes} onReview={(i, n) => void onReview(i, n)} />} /></div>
         ) : (
-          <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks} acts={acts}
+          <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks} acts={acts} week={week}
             openUpdates={() => { setTab("tasks"); setFilter("need"); setPick(null); }} openGoals={() => setTab("goals")} />
         )}
       </main>

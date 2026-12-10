@@ -1,17 +1,16 @@
 /**
- * Goal and review work that needs you, as Papr items: confirm Pen's priority goals, pick them, review
- * proposed goals, the week in review. They show on Today and in Tasks → Need you only when there's
- * something to do; the goals themselves live on the Goals tab.
+ * Goal work that needs you, as Papr items in Need you → From apps and Papr (same card as any other):
+ * confirm Pen's priority goals, pick them, set goals, review proposed goals. Only when there's something
+ * to do; the goals themselves live on the Goals tab. The week in review is the banner on Today.
  */
 import { focusApi } from "./focusApi";
 import { picksFrom } from "./EditThree";
 import type { FocusData } from "./useFocusData";
-import type { WeekSummary } from "./focusApi";
 
 export interface GoalAct { key: string; kind: string; title: string; body: string; go: [string, () => void]; alt?: [string, () => void] }
 type Open = (view: "goal" | "edit" | "review" | "week", id?: string) => void;
 
-export function goalActions(d: FocusData, week: WeekSummary | null, reviewDue: boolean, open: Open, toGoals: () => void): GoalAct[] {
+export function goalActions(d: FocusData, open: Open, toGoals: () => void): GoalAct[] {
   const out: GoalAct[] = [];
   const s = d.state, three = d.three;
   if (s && three.length && s.source === "pen" && !s.confirmed) {
@@ -25,28 +24,18 @@ export function goalActions(d: FocusData, week: WeekSummary | null, reviewDue: b
   }
   const proposed = d.goals?.proposedCount ?? 0;
   if (proposed) out.push({ key: "goals:proposed", kind: "Goals", title: `Review ${proposed} proposed ${proposed === 1 ? "goal" : "goals"}`, body: "Pen proposed these from your work. Keep or drop them.", go: ["Review", toGoals] });
-  if (week || reviewDue) {
-    out.push({ key: "week", kind: "Week in review", title: week ? week.headline || "Your week in review" : "Your weekly review",
-      body: week ? `${week.range} · then check your priority goals, 5 min` : "Check how your priority goals moved. 5 min.",
-      go: week ? ["Play", () => open("week", week.week)] : ["Start review", () => open("review")],
-      alt: week && reviewDue ? ["Review goals", () => open("review")] : undefined });
-  }
   return out;
 }
 
-export function GoalActionCards({ acts }: { acts: GoalAct[] }) {
-  if (!acts.length) return null;
+/** Same markup as an app's card in From apps and Papr. */
+export function GoalActCard({ a }: { a: GoalAct }) {
   return (
-    <section className="hsec halso hacts">
-      {acts.map((a) => (
-        <article key={a.key} className="hcard">
-          <div className="hcard-t"><span className="hcard-meta"><b>{a.kind}</b><span>Papr</span></span><h5>{a.title}</h5>{a.body ? <p className="hcard-body">{a.body}</p> : null}</div>
-          <div className="hcard-a">
-            <button type="button" className="hgo" onClick={a.go[1]}>{a.go[0]}</button>
-            {a.alt ? <button type="button" className="hquiet" onClick={a.alt[1]}>{a.alt[0]}</button> : null}
-          </div>
-        </article>
-      ))}
-    </section>
+    <article className="hcard">
+      <div className="hcard-t"><span className="hcard-meta"><b>{a.kind}</b><span>Papr</span></span><h5>{a.title}</h5>{a.body ? <p className="hcard-body">{a.body}</p> : null}</div>
+      <div className="hcard-a">
+        <button type="button" className="hgo" onClick={a.go[1]}>{a.go[0]}</button>
+        {a.alt ? <button type="button" className="hquiet" onClick={a.alt[1]}>{a.alt[0]}</button> : null}
+      </div>
+    </article>
   );
 }

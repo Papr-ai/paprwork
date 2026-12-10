@@ -52,14 +52,14 @@ describe("Focus page (apps.papr.ai)", () => {
     expect(screen.getByText("Close Tranche 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Today" }));
     expect(screen.getByText("Launch page waits on it")).toBeTruthy();
-    expect(screen.getByText(/1 ask not in today's plan/)).toBeTruthy();
+    expect(screen.getByText(/more need you/)).toBeTruthy();
     expect(screen.queryByText("Look at the logo")).toBeNull();
   });
 
   it("Tasks: Need you (asks, in plan first), then the Waiting on filter", async () => {
     const { container } = render(<FocusPage useFeed={useWebFeed} />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    fireEvent.click(screen.getByText(/1 ask not in today's plan/));
+    fireEvent.click(screen.getByText(/more need you/));
     await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
     // The most urgent ask leads as the Do this first card; the rest list under Asked of you.
     const hero = container.querySelector("#view-tasks .hneed-hero")!;
