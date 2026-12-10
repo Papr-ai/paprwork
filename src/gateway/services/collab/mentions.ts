@@ -138,7 +138,8 @@ export async function answerMention(
   const out = await call<{ mention: MentionItem }>(`/mentions/${encodeURIComponent(itemId)}/resolve`, "POST",
     { status, reply, ...(promised ? { promisedAt: promised.toISOString() } : {}), ...(needsReply && status === "open" ? { needsReply: true } : {}) });
   // "I'm on it" keeps it open: it stays on Focus (In progress) until you mark it done.
-  if (status !== "open") { tryResolve(mentionNoticeKey(itemId)); tryResolve(`mention.due:${itemId}`); }
+  // Done / Can't close it. A question back makes it their turn: it leaves Needs you (Waiting on shows it).
+  if (status !== "open" || (needsReply && reply)) { tryResolve(mentionNoticeKey(itemId)); tryResolve(`mention.due:${itemId}`); }
   await updateCard(itemId, { status: out.mention.status, ...(reply ? { sentReply: reply } : {}),
     ...(promised ? { promisedAt: promised.toISOString(), remindedAt: null } : {}) });
   return out.mention;

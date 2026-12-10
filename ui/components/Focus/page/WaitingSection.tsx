@@ -11,6 +11,7 @@ import { type OnReview } from "./BriefCards";
 import { itemTitle, type BriefItem, type Section } from "./brief";
 import { openChat } from "./focusApi";
 import { isQuiet, quietDays } from "../../../../src/core/collab/quiet";
+import type { FeedAsk } from "./asks";
 
 const first = (n: string) => String(n || "").split(/\s+/)[0] || n;
 const since = (iso?: string | null) => (iso ? (Date.now() - Date.parse(iso) < 60_000 ? "just now" : ago(iso)) : "");
@@ -62,6 +63,19 @@ export function splitWaiting(all: FeedWaiting[], now = Date.now()) {
   return { live: all.filter((w) => !quiet.includes(w)), quiet };
 }
 
+/** An ask to you where you asked them something back: their move now. Open chat to keep going. */
+function TheirTurn({ a, ui }: { a: FeedAsk; ui: NeedsUi }) {
+  const name = first(a.fromName);
+  return (
+    <div className="hwait-row">
+      <button type="button" className="hwait-line" onClick={() => void ui.run(a.key, "open", { key: a.key, chatId: a.chatId })}>
+        <span className="hwait-who">{name}</span><b>{a.title}</b>
+        <span>Your turn was: {a.reply ? `“${a.reply}”` : "a question back"} · waiting for {name}</span>
+      </button>
+    </div>
+  );
+}
+
 /** A promise Pen found outside Papr (a meeting, chat, email). Track it = Pen drafts a real ask you approve. */
 function Said({ i, onReview }: { i: BriefItem; onReview: OnReview }) {
   const what = i.message || itemTitle(i);
@@ -86,10 +100,12 @@ export function WaitingSection({ feed, ui, notes, onReview }: { feed: FocusFeed;
   const [showQuiet, setShowQuiet] = useState(false);
   const said = (notes?.items ?? []).filter((i) => !i._review);
   const { live, quiet } = splitWaiting(feed.waiting);
-  if (!feed.waiting.length && !said.length) return null;
+  const theirs = feed.theirTurn ?? [];
+  if (!feed.waiting.length && !said.length && !theirs.length) return null;
   return (
-    <section className="hsec hwait" id="waiting"><h4>You&apos;re waiting on <em>{live.length + said.length}</em></h4>
+    <section className="hsec hwait" id="waiting"><h4>You&apos;re waiting on <em>{live.length + theirs.length + said.length}</em></h4>
       {live.map((w) => <Row key={w.id} w={w} ui={ui} open={open === w.id} setOpen={setOpen} />)}
+      {theirs.map((a) => <TheirTurn key={a.id} a={a} ui={ui} />)}
       {quiet.length ? <>
         <button type="button" className="t3link hwait-notes hwait-quiet" aria-expanded={showQuiet} onClick={() => setShowQuiet(!showQuiet)}
           title="No word in 2 weeks. Not counted. Nudge or Close them.">Gone quiet {quiet.length} · {showQuiet ? "Hide" : "Show"}</button>
