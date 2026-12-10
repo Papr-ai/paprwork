@@ -17,3 +17,17 @@ describe("Waiting on: who you asked", () => {
     expect(toEmail({ toName: "Someone" }, team)).toBeNull();
   });
 });
+
+describe("Waiting on: names that count as the same first name", () => {
+  const org = [
+    { userId: "me", displayName: "Amir Kabbara", email: "amir@papr.ai" },
+    { userId: "p1", displayName: "amir+1", email: "amir+1@papr.ai" },
+    { userId: "c1", displayName: "Corey", email: "c@x.io" },
+  ];
+  it("an email-style name (amir+1) collides with Amir, you included", () => {
+    expect(toEmail({ toName: "amir+1", toUserId: "p1" }, org)).toBe("amir+1@papr.ai");
+  });
+  it("without you in the list there is no one to confuse them with", () => {
+    expect(toEmail({ toName: "amir+1", toUserId: "p1" }, org.filter((m) => m.userId !== "me"))).toBeNull();
+  });
+});
