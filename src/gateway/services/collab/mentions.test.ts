@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fullFromThread, isCollabEvent, mentionMessageText, parseSuggestion, type MentionCardData } from "./mentions";
-import { matchTeammate, mentionSummary, openAsksFrom } from "../../../core/tools/collab";
+import { matchTeammate, mentionSummary, openAsksFrom, sharesName } from "../../../core/tools/collab";
 
 const team = [
   { userId: "u1", displayName: "Shawkat Kabbara", email: "shawkat@papr.ai" },
@@ -28,6 +28,33 @@ describe("matchTeammate", () => {
   it("asks for an email when ambiguous, says so when unknown", () => {
     expect(matchTeammate("Kabbara", team)).toHaveProperty("error");
     expect((matchTeammate("Zed", team) as { error: string }).error).toMatch(/No one/);
+  });
+});
+
+describe("matchTeammate with two people called Amir", () => {
+  // The real case: a test account named just "Amir" next to "Amir Kabbara". Corey's asks went to the test account.
+  const two = [...team, { userId: "t1", displayName: "Amir", email: "amir+credits@papr.ai" }];
+  it("asks which one instead of taking the exact-name test account", () => {
+    const r = matchTeammate("Amir", two) as { error: string; candidates: unknown[] };
+    expect(r.error).toMatch(/could be/);
+    expect(r.error).toContain("amir@papr.ai");
+    expect(r.error).toContain("amir+credits@papr.ai");
+    expect(r.candidates).toHaveLength(2);
+  });
+  it("@Amir is ambiguous too", () => {
+    expect(matchTeammate("@amir", two)).toHaveProperty("error");
+  });
+  it("an email or user id picks exactly one", () => {
+    expect(matchTeammate("amir@papr.ai", two)).toMatchObject({ userId: "u2" });
+    expect(matchTeammate("amir+credits@papr.ai", two)).toMatchObject({ userId: "t1" });
+    expect(matchTeammate("t1", two)).toMatchObject({ userId: "t1" });
+  });
+  it("a full name picks the one person who has it", () => {
+    expect(matchTeammate("Amir Kabbara", two)).toMatchObject({ userId: "u2" });
+  });
+  it("flags shared first names so the card shows the email", () => {
+    expect(sharesName(two[1], two)).toBe(true);
+    expect(sharesName(two[0], two)).toBe(false);
   });
 });
 
