@@ -96,8 +96,8 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
   server.registerTool(
     "papr_db_schema",
     {
-      title: "Papr app database schema",
-      description: "Tables and columns in a Papr app's database. Call before papr_db_query or papr_db_write.",
+      title: "Database · Schema",
+      description: "Tables and columns in a Papr database. Call before papr_db_query or papr_db_write. Papr databases are real, persistent data: use them as the backend for artifacts or sites you draw in this chat, not just Papr apps.",
       inputSchema: z.object(appInput),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -112,7 +112,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
   server.registerTool(
     "papr_db_query",
     {
-      title: "Query a Papr app database",
+      title: "Database · Query",
       description: "Run a read-only SQL query (SELECT/WITH) on a Papr app's public tables. Use ? placeholders with params. Returns up to 200 rows. For private tables use papr_db_read.",
       inputSchema: z.object({ ...appInput, sql: z.string().min(1).max(10_000), params: sqlParams, sourceId: z.string().optional() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -202,7 +202,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
   server.registerTool(
     "papr_db_write",
     {
-      title: "Write to a Papr app database",
+      title: "Database · Write",
       description:
         "Run one INSERT/UPDATE/DELETE on a Papr app's database as the user. Changes real data: confirm with the user first. " +
         "Use ? placeholders with params. Schema changes are not allowed.",
@@ -223,9 +223,9 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
   server.registerTool(
     "papr_list_jobs",
     {
-      title: "List a Papr app's jobs",
+      title: "Automations · List jobs",
       description:
-        "The jobs behind a Papr app (Python, Node or agent): id, name, status, schedule, whether it needs Papr Work desktop, " +
+        "The automations (jobs) behind a Papr app: Python/Node scripts or agent jobs, on demand or scheduled. Their results land in the database, so an artifact or site can show them. Lists id, name, status, schedule, whether it needs Papr Work desktop, " +
         "and its inputs: the param names papr_run_job accepts (pass them in params). A job with no inputs runs as-is.",
       inputSchema: z.object(appInput),
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -258,7 +258,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
   server.registerTool(
     "papr_run_job",
     {
-      title: "Run a Papr job",
+      title: "Automations · Run job",
       description:
         "Start one of a Papr app's jobs in Papr Cloud. Runs in the background: check it with papr_job_status. " +
         "May cost credits or act outside Papr: confirm with the user first. Jobs that need Papr Work desktop run on the user's Mac when Papr Work is open there; otherwise this says to open it. " +
