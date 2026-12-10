@@ -8,12 +8,17 @@ Write-Host "Installer: $($exe.Name) $([math]::Round($exe.Length/1MB)) MB"
 $dir = "$env:RUNNER_TEMP\PaprWorkInstallTest"
 Start-Process -FilePath $exe.FullName -ArgumentList "/S","/D=$dir" -Wait
 # NSIS /S can hand off to a child process; wait for the install to really finish.
-for ($i = 0; $i -lt 90; $i++) {
+# 6 min: the 305 MB silent install sometimes takes >3 min on hosted runners (flaked
+# on master 12-07, release/v2.7.20, v2.7.21, development 12-10).
+for ($i = 0; $i -lt 180; $i++) {
   $busy = Get-Process | Where-Object { $_.Name -like "PaprWork-Setup*" -or $_.Name -like "Un_A*" }
   if (-not $busy -and (Test-Path "$dir\resources\git\usr\bin\sh.exe")) { break }
   Start-Sleep -Seconds 2
 }
-if (!(Test-Path "$dir\resources\git\usr\bin\sh.exe")) { throw "bundled Git Bash missing after install ($dir)" }
+if (!(Test-Path "$dir\resources\git\usr\bin\sh.exe")) {
+  $busy = (Get-Process | Where-Object { $_.Name -like "PaprWork-Setup*" -or $_.Name -like "Un_A*" } | ForEach-Object Name) -join ","
+  throw "bundled Git Bash missing after install ($dir); installer still running: [$busy]; contents: $((Get-ChildItem $dir -ErrorAction SilentlyContinue | ForEach-Object Name) -join ',')"
+}
 Write-Host "Installed to $dir"
 
 node scripts/ci/win-installed-e2e.mjs "$dir"
