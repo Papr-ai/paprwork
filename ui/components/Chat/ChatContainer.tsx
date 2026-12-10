@@ -309,8 +309,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     const p = selectedModel.provider;
     if (effectiveAuth === "oauth") return p === "anthropic" ? "anthropic" : "openai";
     if (effectiveAuth === "apiKey") return null;
-    if (p === "google" && authStatus.google.apiKey) return null;
-    if ((p === "anthropic" || p === "openai" || p === "openai-codex" || p === "google") && authStatus.paprProxy) return "credits";
+    if (p === "google" && authStatus.google?.apiKey) return null;
+    if ((p === "anthropic" || p === "openai" || p === "openai-codex" || p === "google") && authStatus?.paprProxy) return "credits";
     return null;
   }, [selectedModel.provider, effectiveAuth, authStatus]);
 
