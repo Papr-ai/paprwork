@@ -9,6 +9,7 @@ import { AgentIcon } from "./icons";
 import { Pill, type NeedsUi } from "./NeedsSection";
 import type { FocusFeed } from "../focusBridge";
 import { WHEN_LABEL, type FeedAsk } from "./asks";
+import { groupByTopic, type AskGroup } from "../../../../src/core/collab/askGroups";
 
 function Ask({ a, feed, ui, inPlan }: { a: FeedAsk; feed: FocusFeed; ui: NeedsUi; inPlan: boolean }) {
   const [open, setOpen] = useState(false);
@@ -38,11 +39,27 @@ function Ask({ a, feed, ui, inPlan }: { a: FeedAsk; feed: FocusFeed; ui: NeedsUi
   );
 }
 
+/** Jev's topic with 2+ asks: the top one, then "Show all N" (the rest are the same kind of thing). */
+function Group({ g, feed, ui, planIds }: { g: AskGroup<FeedAsk>; feed: FocusFeed; ui: NeedsUi; planIds: Set<string> }) {
+  const [all, setAll] = useState(false);
+  const [top, ...rest] = g.items;
+  const row = (a: FeedAsk) => <Ask key={a.id} a={a} feed={feed} ui={ui} inPlan={planIds.has(a.id)} />;
+  if (!g.topic || !rest.length) return <>{g.items.map(row)}</>;
+  return (
+    <div className="hgroup">
+      <small className="hgroup-name" title="Grouped by Jev">{g.name} <em>{g.items.length}</em></small>
+      {row(top)}
+      {all ? rest.map(row) : null}
+      <button type="button" className="t3link hneed-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : `Show all ${g.items.length}`}</button>
+    </div>
+  );
+}
+
 export function AskedOfYou({ feed, ui, planIds }: { feed: FocusFeed; ui: NeedsUi; planIds: Set<string> }) {
   if (!feed.asks.length) return null;
   return (
     <section className="hsec halso" id="asked"><h4>Asked of you <em>{feed.asks.length}</em></h4>
-      {feed.asks.map((a) => <Ask key={a.id} a={a} feed={feed} ui={ui} inPlan={planIds.has(a.id)} />)}
+      {groupByTopic(feed.asks).map((g, i) => <Group key={g.topic ?? g.items[0].id ?? i} g={g} feed={feed} ui={ui} planIds={planIds} />)}
     </section>
   );
 }
