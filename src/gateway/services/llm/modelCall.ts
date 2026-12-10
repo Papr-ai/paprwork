@@ -91,6 +91,9 @@ class CallError extends Error {
 
 async function classify(message: string): Promise<CallError> {
   if (RATE_LIMIT.test(message)) return new CallError(message, "rate_limit");
+  // ChatGPT plan refuses the model: same retry as chat (#c5f87db8): Platform key, then Papr proxy.
+  const { isChatGptModelUnsupported } = await import("../../utils/chatgptPlan.js");
+  if (isChatGptModelUnsupported(message)) return new CallError(message, "rate_limit");
   const { isProviderAuthError } = await import("../../utils/autoProviderHealth.js");
   return new CallError(message, isProviderAuthError(message) ? "auth" : "other");
 }

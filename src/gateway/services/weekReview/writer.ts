@@ -115,7 +115,7 @@ export function parseJson(text: string): unknown {
 
 export type CallFn = (input: { system: string; prompt: string; maxTokens: number }) => Promise<{ text: string; provider: string; model: string }>;
 
-/** Your default model first; if it can't take the call (wrong plan, unsupported model), the next one that can. */
+/** Your default model first (modelCall already retries a ChatGPT plan refusal on your API key / Papr proxy); then Claude, then GPT 5.5. */
 const FALLBACKS: { provider: string; model: string }[] = [
   { provider: "anthropic", model: "claude-sonnet-4-6" }, { provider: "openai", model: "gpt-5.5" },
 ];
