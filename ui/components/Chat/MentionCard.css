@@ -14,6 +14,9 @@
 .mention-card h3 { margin: 0; font-size: 17px; line-height: 1.3; letter-spacing: -.015em; font-weight: 600; color: var(--mc-ink); }
 .mention-chip { margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; font-style: normal; color: var(--mc-blue); background: var(--mc-soft); white-space: nowrap; }
 .mention-card__from { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; color: var(--mc-mid); }
+/* Two teammates share this first name: the email sits right after the pill so the user sees exactly who gets it. */
+.mention-card__to { display: inline-flex; align-items: center; gap: 4px; }
+.mention-card__to small { font-size: 11.5px; color: var(--mc-soft, var(--mc-mid)); }
 /* Person pills come from common/mentionPill.css only. A global .mention-pill here used --mc-* vars that
    exist only inside .mention-card, so once a card loaded every pill in chat lost its colours and alignment. */
 .mention-card .mention-pill { font-size: 12.5px; }
