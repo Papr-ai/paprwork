@@ -205,7 +205,7 @@ export function rankDiscover(
 
 /** What Claude reads when the host can't show cards. */
 export function discoverText(r: DiscoverResult): string {
-  if (!r.apps.length) return "Nothing in Papr Community right now. Use papr_build to make the app you need.";
+  if (!r.apps.length) return "Nothing in Papr Community right now. Use papr_build_app to make the app you need.";
   const lines = r.apps.slice(0, 12).map((a) => `- ${a.title}${a.headline ? `: ${a.headline}` : ""}${a.installs ? ` (${a.installs} teams)` : ""}${a.have ? " [you have it]" : ""} — ${a.url}`);
   return `Papr Community apps (the card shows all of them; ones the user already has say Open):\n${lines.join("\n")}`;
 }

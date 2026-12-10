@@ -1,5 +1,5 @@
 /**
- * The papr_build card: one card for the whole build. While Pen works it shows Pen's own words,
+ * The papr_build_app card: one card for the whole build. While Pen works it shows Pen's own words,
  * what it has made so far, the helper it handed part of the job to, and its questions. When the
  * build is published the same card becomes the app's card: the app's name, "Open", and "Open here"
  * (asks the host to open the app card below). "How Pen built it" flips to the receipt and back.

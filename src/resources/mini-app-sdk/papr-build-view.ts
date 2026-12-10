@@ -1,6 +1,6 @@
 /**
  * The build view: what Pen is doing on a cloud build, drawn the same way everywhere it shows up —
- * the papr_build card in Claude / ChatGPT / any MCP host, and the /build/{runId} page that Pen SMS
+ * the papr_build_app card in Claude / ChatGPT / any MCP host, and the /build/{runId} page that Pen SMS
  * links to. Input is memory's run record (GET /v1/cloud/agent-runs/{id}):
  *
  *   status   running | needs_input | done | failed

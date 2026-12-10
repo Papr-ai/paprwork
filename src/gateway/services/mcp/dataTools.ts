@@ -30,7 +30,8 @@ export interface DataToolDeps {
 }
 
 export function loopbackTunnel(port: number, caller: McpCaller): Tunnel {
-  return (req) => dispatchTunnel(port, caller, req);
+  // Papr's data tools, not card code: these may also reach tool-only routes (schema changes).
+  return (req) => dispatchTunnel(port, caller, req, fetch, { tools: true });
 }
 
 const appInput = {
@@ -205,7 +206,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       title: "Database · Write",
       description:
         "Run one INSERT/UPDATE/DELETE on a Papr app's database as the user. Changes real data: confirm with the user first. " +
-        "Use ? placeholders with params. Schema changes are not allowed.",
+        "Use ? placeholders with params. For schema changes use papr_db_migrate.",
       inputSchema: z.object({ ...appInput, sql: z.string().min(1).max(10_000), params: sqlParams, sourceId: z.string().optional() }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
@@ -217,6 +218,27 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       const n = body.rowsAffected ?? body.changes;
       if (r.ref) deps.changed?.(r.ref);
       return { ...text(`Done${typeof n === "number" ? `: ${n} row(s) changed` : ""}.`), structuredContent: r.out.body as Record<string, unknown> };
+    },
+  );
+
+  server.registerTool(
+    "papr_db_migrate",
+    {
+      title: "Database · Change schema",
+      description:
+        "Add to a Papr database's schema: one statement per call, CREATE TABLE, CREATE [UNIQUE] INDEX or ALTER TABLE … ADD COLUMN. " +
+        "Additive only (no DROP, RENAME or rewrites), so no rows are ever lost. Call papr_db_schema first; give every new table a PRIMARY KEY " +
+        "(e.g. id TEXT PRIMARY KEY). Use it to back an artifact or site you draw, or to extend any app's data, then use it right away. " +
+        "Only the app's owner, team or contributors can do this. Changes the database: confirm with the user first.",
+      inputSchema: z.object({ ...appInput, sql: z.string().min(1).max(10_000), sourceId: z.string().optional() }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (args) => {
+      const r = await call(args, { method: "POST", path: "/api/db/migrate", body: { sql: args.sql, ...(args.sourceId ? { sourceId: args.sourceId } : {}) } });
+      if (r.error) return r.error;
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
+      if (r.ref) deps.changed?.(r.ref);
+      return { ...text("Schema updated. Check it with papr_db_schema."), structuredContent: (r.out.body ?? { ok: true }) as Record<string, unknown> };
     },
   );
 

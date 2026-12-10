@@ -34,6 +34,8 @@ import {
 } from "../../utils/publishJobRunEvents.js";
 import {
   assertExecSql,
+  assertMigrateSql,
+  canMigrateSchema,
   assertReadOnlySql,
   assertWriteSql,
 } from "./sqlValidation.js";
@@ -543,6 +545,7 @@ export class CloudAppHostService {
     app.post("/api/db/write", (req, res) => this.handleWrite(req, res));
     app.post("/api/db/write-batch", (req, res) => this.handleWriteBatch(req, res));
     app.post("/api/db/exec", (req, res) => this.handleExec(req, res));
+    app.post("/api/db/migrate", (req, res) => void this.handleMigrate(req, res));
     app.post("/api/bash/run", (req, res) => void this.handleBashRun(req, res));
     app.post("/api/app/backend/:action", (req, res) =>
       void this.handleBackendAction(req, res),
@@ -2179,6 +2182,46 @@ export class CloudAppHostService {
         ...(e.code ? { code: e.code } : {}),
         ...(e.table ? { table: e.table } : {}),
       });
+    }
+  }
+
+  /** Additive schema change (MCP papr_db_migrate). Publisher, team or contributor+ only; never a share link. */
+  private async handleMigrate(req: Request, res: Response): Promise<void> {
+    try {
+      const { appId: requestedAppId, sourceId, sql } = req.body as { appId?: string; sourceId?: string; sql?: string };
+      if (!sql) {
+        res.status(400).json({ error: "sql is required" });
+        return;
+      }
+      assertMigrateSql(sql);
+      if (!this.enforceDbRateLimit(req, res, "write")) return;
+      const ctx = await this.resolveDbAppContext(req, res, requestedAppId);
+      if (!ctx) return;
+      const { runtimeAuth, access, appId } = ctx;
+      if (!canMigrateSchema(access)) {
+        if (!access.canRead) await this.respondAccessDenied(req, res, runtimeAuth);
+        else res.status(403).json({ error: "Only the app's owner, team or contributors can change its schema.", code: "role_cannot_migrate" });
+        return;
+      }
+      const config = await this.loadDataSources(runtimeAuth);
+      const result = await this.turso.exec({
+        orgId: access.orgId,
+        namespaceId: access.namespaceId,
+        ...this.tursoDbRequest(access, runtimeAuth),
+        clientScope: "ddl",
+        runtimeAuth,
+        config,
+        appId,
+        sourceId,
+        sql,
+      });
+      console.info(JSON.stringify({ message: "[CloudAppHost] schema migrate", namespaceId: runtimeAuth.namespaceId, slug: runtimeAuth.slug, sourceId: sourceId ?? null, sql: sql.slice(0, 300) }));
+      invalidateDbCacheForApp(runtimeAuth.namespaceId, runtimeAuth.slug);
+      this.publishDbChangedForSource(config, sourceId, appId, runtimeAuth);
+      res.json({ ok: true, ...(result as object) });
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      res.status(e.status ?? 500).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
     }
   }
 

@@ -1,6 +1,6 @@
 /**
  * apps.papr.ai/build/{runId}: watch Pen build an app, live (the link Pen SMS texts, and the
- * "watch on the web" link from the papr_build card). Same view as the card (papr-build-view.ts).
+ * "watch on the web" link from the papr_build_app card). Same view as the card (papr-build-view.ts).
  *
  *   GET /build/:runId       the page (sign-in required; redirects to /auth/login)
  *   GET /build/:runId?t=…   the texted link: a 24h watch token from memory, no sign-in (progress only)
