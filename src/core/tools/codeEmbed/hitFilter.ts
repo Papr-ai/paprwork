@@ -26,6 +26,23 @@ const BUILD = [
   /(^|\/)assets\/[^/]*-[A-Za-z0-9_-]{6,}\.(js|css)$/,
 ];
 
+/**
+ * Generated data that shares words with any query (eval results, training candidates, benchmark reports):
+ * .jsonl/.csv/.parquet anywhere, and .json under results/data/report folders. Config JSON (package.json,
+ * tsconfig, schemas) stays.
+ */
+const DATA = [
+  /\.(jsonl|ndjson|csv|tsv|parquet)$/i,
+  /(^|\/)(mteb_results|results|eval_results|benchmarks?|reports?|candidates|fixtures|data|data_v\d+|datasets?|outputs?|runs|checkpoints)\/(.*\/)?[^/]+\.json$/i,
+  /(^|\/)training\/(.*\/)?[^/]+\.json$/i,
+  /(^|\/|_)(report|results|metrics|candidates)\.json$/i,
+];
+
+export function isDataFile(p: string): boolean {
+  const n = p.replace(/\\/g, "/");
+  return DATA.some((r) => r.test(n));
+}
+
 export function isBuildOutput(p: string): boolean {
   const n = p.replace(/\\/g, "/");
   return BUILD.some((r) => r.test(n));
@@ -64,11 +81,36 @@ export function isSingleFileGrep(grepPath: string, cwd?: string): boolean {
   }
 }
 
-export function shownHits<T extends { path: string; score: number }>(
+/** Jev probability below which a reranked hit is not shown (Jev said "not the file"). */
+export const MIN_JEV = 0.15;
+
+export function shownHits<T extends { path: string; score: number; jev?: number }>(
   hits: T[],
   opts: { grepStdout?: string; env?: NodeJS.ProcessEnv } = {},
 ): T[] {
   const floor = minScore(opts.env);
   const matched = opts.grepStdout ? grepMatchedFiles(opts.grepStdout) : [];
-  return hits.filter((h) => h.score >= floor && !isBuildOutput(h.path) && !sameFile(h.path, matched));
+  return hits.filter(
+    (h) =>
+      h.score >= floor &&
+      (typeof h.jev !== "number" || h.jev >= MIN_JEV) &&
+      !isBuildOutput(h.path) &&
+      !isDataFile(h.path) &&
+      !sameFile(h.path, matched),
+  );
+}
+
+/**
+ * The grep looked up one exact name or string and found it: the semantic block adds nothing (the agent already has
+ * the definition/usages). True for a distinctive identifier (`handleLogin`, `MAX_FILE_BYTES`, `foo.bar`) or a plain
+ * literal phrase with no regex syntax, when grep printed at least one match.
+ */
+export function isExactLookupHit(pattern: string, grepStdout: string): boolean {
+  if (!grepStdout.trim()) return false;
+  const p = pattern.trim().replace(/^(["'])(.*)\1$/, "$2");
+  if (!p || p.length > 80) return false;
+  if (/[|*+?()[\]{}^$\\]/.test(p)) return false; // regex / alternation: the agent is exploring
+  if (/^[A-Za-z_$][\w$]*(?:[.:]{1,2}[A-Za-z_$][\w$]*)*$/.test(p)) return /[_.:]|[a-z][A-Z]|^[A-Z]{2,}/.test(p) || p.length >= 12;
+  // A literal phrase (an error message, a log line) found verbatim.
+  return /\s/.test(p) && p.length >= 16;
 }
