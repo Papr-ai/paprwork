@@ -3,7 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { classifyGoogleDataRoute } from "./policy.js";
-import { checkTrainingCached, setTrainingCheckFetchForTests } from "./trainingCheck.js";
+import {
+  checkTrainingCached,
+  clearTrainingCheckCache,
+  setTrainingCheckCacheFileForTests,
+  setTrainingCheckFetchForTests,
+} from "./trainingCheck.js";
 import { chatHasGoogleData, markChatHasGoogleData, setGoogleDataChatsFileForTests } from "./googleDataChats.js";
 import { decideGoogleDataAccess } from "./index.js";
 
@@ -25,6 +30,9 @@ function chatgptToken(plan: string): string {
   return `${b64({ alg: "none" })}.${b64({ "https://api.openai.com/auth": { chatgpt_plan_type: plan, chatgpt_account_id: "acct_1" } })}.sig`;
 }
 
+beforeEach(() => {
+  setTrainingCheckCacheFileForTests(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gtc-")), "c.json"));
+});
 afterEach(() => setTrainingCheckFetchForTests(null));
 
 describe("classifyGoogleDataRoute", () => {
@@ -111,6 +119,26 @@ describe("training checks", () => {
     expect((await checkTrainingCached("claude", "t-x")).state).toBe("unknown");
     await checkTrainingCached("claude", "t-x");
     expect(calls).toBe(2);
+  });
+
+  it("training off is cached 90 days per account (token rotation doesn't recheck); Recheck clears it", async () => {
+    let calls = 0;
+    const off = fakeFetch({
+      "/oauth/profile": { body: { organization: { organization_type: "claude_max" } } },
+      "/oauth/account/settings": { body: { grove_enabled: false } },
+    });
+    setTrainingCheckFetchForTests((async (...a: Parameters<typeof fetch>) => { calls++; return off(...a); }) as typeof fetch);
+    const t0 = 1_000_000;
+    await checkTrainingCached("claude", "tok-a", {}, t0);
+    const n = calls;
+    expect((await checkTrainingCached("claude", "tok-b-refreshed", {}, t0 + 89 * 86_400_000)).state).toBe("off");
+    expect(calls).toBe(n);
+    await checkTrainingCached("claude", "tok-b", {}, t0 + 91 * 86_400_000);
+    expect(calls).toBeGreaterThan(n);
+    const m = calls;
+    clearTrainingCheckCache();
+    await checkTrainingCached("claude", "tok-b", {}, t0 + 91 * 86_400_000);
+    expect(calls).toBeGreaterThan(m);
   });
 
   it("no route context (mini-app / Python job) is allowed", async () => {

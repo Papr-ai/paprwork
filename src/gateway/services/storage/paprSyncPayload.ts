@@ -300,17 +300,11 @@ export {
 } from "./jobSessionProcessThrottle.js";
 
 import { shouldEnableJobSessionProcessMessages } from "./jobSessionProcessThrottle.js";
-import { chatHasGoogleData } from "../googleDataGuard/googleDataChats.js";
 
 function resolveProcessMessages(
   chatId: string,
   processMessages?: boolean,
 ): boolean {
-  // Gmail/Drive content: kept as the user's chat history, but never mined
-  // into memories (Google Limited Use).
-  if (chatHasGoogleData(chatId)) {
-    return false;
-  }
   if (processMessages !== undefined) {
     return processMessages;
   }

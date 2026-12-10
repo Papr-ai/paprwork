@@ -6,6 +6,9 @@
  * use. Anything unexpected is "unknown", and unknown blocks Google data: we
  * never send it on a guess.
  */
+import fs from "node:fs";
+import path from "node:path";
+import { resolvePaprUserDataPath } from "../../../core/utils/paprWorkspace.js";
 import { isChatGptBusinessPlan, isClaudeBusinessOrg } from "./policy.js";
 
 export type TrainingStatus =
@@ -14,20 +17,52 @@ export type TrainingStatus =
   | { state: "unknown"; detail: string; needsSignIn?: boolean };
 
 const TIMEOUT_MS = 10_000;
-const CACHE_MS = 5 * 60_000;
+/** "Training off" is trusted for 90 days; Recheck clears it sooner. */
+const OFF_CACHE_MS = 90 * 24 * 60 * 60_000;
+/** "Training on" is re-read soon so turning it off takes effect without Recheck. */
+const ON_CACHE_MS = 5 * 60_000;
 
 type Fetch = typeof fetch;
 let fetchImpl: Fetch = (...a) => fetch(...a);
 export function setTrainingCheckFetchForTests(f: Fetch | null): void {
   fetchImpl = f ?? ((...a) => fetch(...a));
-  cache.clear();
+  cache = new Map();
 }
 
-const cache = new Map<string, { at: number; status: TrainingStatus }>();
+type Entry = { at: number; status: TrainingStatus };
+// Persisted so the 90-day answer survives restarts. Holds only on/off + plan, no tokens.
+let cacheFile: string | null = null;
+let cache: Map<string, Entry> | null = null;
+
+function file(): string {
+  return (cacheFile ??= path.join(resolvePaprUserDataPath(), "google-data-training-checks.json"));
+}
+function load(): Map<string, Entry> {
+  if (cache) return cache;
+  try {
+    cache = new Map(Object.entries(JSON.parse(fs.readFileSync(file(), "utf8")) as Record<string, Entry>));
+  } catch {
+    cache = new Map();
+  }
+  return cache;
+}
+function save(): void {
+  try {
+    fs.mkdirSync(path.dirname(file()), { recursive: true });
+    fs.writeFileSync(file(), JSON.stringify(Object.fromEntries(load())));
+  } catch {
+    /* in-memory cache still works */
+  }
+}
+export function setTrainingCheckCacheFileForTests(p: string | null): void {
+  cacheFile = p;
+  cache = p ? null : new Map();
+}
 
 /** Forget cached answers (Recheck button, sign-in changes). */
 export function clearTrainingCheckCache(): void {
-  cache.clear();
+  load().clear();
+  save();
 }
 
 async function getJson(url: string, headers: Record<string, string>): Promise<{ status: number; body: unknown }> {
@@ -98,19 +133,26 @@ export async function checkChatGptTraining(
   }
 }
 
-/** Cached by token so a chat calling several Gmail tools checks once per window. */
+/**
+ * Cached per account, not per token: OAuth tokens rotate on refresh. Claude has no
+ * account id in its opaque token, and users have one Claude sign-in, so it's "claude".
+ */
 export async function checkTrainingCached(
   account: "claude" | "chatgpt",
   accessToken: string,
   opts: { accountId?: string; plan?: string | null } = {},
   now = Date.now(),
 ): Promise<TrainingStatus> {
-  const key = `${account}:${accessToken.slice(-24)}`;
-  const hit = cache.get(key);
-  if (hit && now - hit.at < CACHE_MS) return hit.status;
+  const key = account === "chatgpt" && opts.accountId ? `chatgpt:${opts.accountId}` : account;
+  const hit = load().get(key);
+  const ttl = hit?.status.state === "off" ? OFF_CACHE_MS : ON_CACHE_MS;
+  if (hit && now - hit.at < ttl) return hit.status;
   const status =
     account === "claude" ? await checkClaudeTraining(accessToken) : await checkChatGptTraining(accessToken, opts);
   // Never cache a failure: the next tool call should try again.
-  if (status.state !== "unknown") cache.set(key, { at: now, status });
+  if (status.state !== "unknown") {
+    load().set(key, { at: now, status });
+    save();
+  }
   return status;
 }

@@ -12,7 +12,6 @@ import {
 } from "./evaluation.js";
 import type { ToolCaptureRow } from "./ToolCaptureLedger.js";
 import { getToolCaptureLedger } from "./ToolCaptureLedger.js";
-import { chatHasGoogleData } from "../googleDataGuard/googleDataChats.js";
 
 function parseKeysUsed(keysUsedJson: string): string[] {
   try {
@@ -47,12 +46,6 @@ function extractMemoryId(response: unknown): string | undefined {
 }
 
 export async function syncToolCaptureToMemory(row: ToolCaptureRow): Promise<void> {
-  // A chat that pulled Gmail/Drive data may echo it through other tools; keep
-  // all of that chat's captures out of memory (Google Limited Use).
-  if (chatHasGoogleData(row.chat_id)) {
-    getToolCaptureLedger().markFailed(row.id, "google_data");
-    return;
-  }
   const apiKey = await getApiKey("PAPR_API_KEY");
   if (!apiKey) {
     getToolCaptureLedger().markFailed(row.id, "no_api_key");
