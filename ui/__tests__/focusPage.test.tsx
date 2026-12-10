@@ -118,7 +118,11 @@ describe("Week in review", () => {
     expect(screen.getByRole("heading", { name: "The week Tranche 1 moved." })).toBeTruthy();
     expect([...container.querySelectorAll(".wks-weeks button")].map((b) => b.textContent)).toEqual(["Nov 23–29", "Nov 16–22"]);
     expect(calls).toContain("POST /api/focus/weeks/2026-11-23/seen");
+    // No timer: it stays on the card until you click ›.
     await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(screen.queryByText("Send the term sheet")).toBeNull();
+    expect(container.querySelector(".wks-nav.prev")).toBeNull();
+    for (let k = 0; k < 10 && container.querySelector(".wks-nav.next"); k++) fireEvent.click(screen.getByRole("button", { name: "Next card" }));
     expect(screen.getByText("Send the term sheet")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Keep these" })).toBeTruthy();
   });
