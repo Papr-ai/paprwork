@@ -417,7 +417,7 @@ async function deviceQuery(pattern: string): Promise<string> {
 }
 
 /** Earlier-context block for a chat/doc grep: the user's request is the question when there is one. "" on any miss. */
-async function earlierContextBlock(pattern: string, kind: "chat" | "doc"): Promise<string> {
+async function earlierContextBlock(pattern: string, kind: "chat" | "doc", titlePrefix?: string): Promise<string> {
   try {
     const [{ getContextSearchRuntime }, { contextBlock }, { getUserMessageForTools }, { patternWords }] = await Promise.all([
       import("./contextSearch/runtime.js"),
@@ -429,7 +429,7 @@ async function earlierContextBlock(pattern: string, kind: "chat" | "doc"): Promi
     if (!rt) return "";
     const req = getUserMessageForTools()?.trim();
     const q = [patternWords(pattern), req ? req.slice(0, 600) : ""].filter(Boolean).join("\n");
-    const r = await rt.search(q, { k: 3, kind });
+    const r = await rt.search(q, { k: 3, kind, ...(titlePrefix ? { titlePrefix } : {}) });
     return contextBlock(r);
   } catch {
     return "";
@@ -1002,6 +1002,12 @@ async function executeBashCommandInner(
 
     // The user's own git repos (~/Developer/…): on-device hits once they allowed the repo; asked once otherwise.
     const repoGrep = grepInfo || contextGrep || chatGrep ? null : detectRepoGrepCommand(command);
+    // A plain folder the user allowed (notes vault, ~/Documents/contracts): keyword + papr-embed + Jev over its documents.
+    if (repoGrep && !contextPromise) {
+      const [{ folderForGrep }, roots] = await Promise.all([import("./contextSearch/folders.js"), import("../utils/paprRoot.js")]);
+      const folder = folderForGrep(process.env.PAPR_CODE_EMBED_DATA_DIR || roots.getPaprDataDir(), repoGrep.path, cwd ? cwd.replace(/^~(?=\/|$)/, os.homedir()) : undefined);
+      if (folder) contextPromise = earlierContextBlock(repoGrep.pattern, "doc", `${folder.split(/[\\/]/).filter(Boolean).pop()}/`);
+    }
     let repoAsk: string | undefined;
     if (repoGrep) {
       devicePromise = import("./codeEmbed/repoGrep.js").then(async (m) => {

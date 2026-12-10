@@ -90,11 +90,11 @@ export async function jevOrder(
   }
 }
 
-export async function searchContext(query: string, d: SearchDeps, opts: { k?: number; jev?: boolean; kind?: "chat" | "doc"; chatId?: string } = {}): Promise<ContextSearchResult> {
+export async function searchContext(query: string, d: SearchDeps, opts: { k?: number; jev?: boolean; kind?: "chat" | "doc"; chatId?: string; titlePrefix?: string } = {}): Promise<ContextSearchResult> {
   const t0 = Date.now();
   const k = opts.k ?? 5;
-  const keep = (u: UnitRow | undefined) => !!u && (!opts.kind || u.kind === opts.kind) && (!opts.chatId || u.chatId === opts.chatId);
-  const filtered = opts.kind || opts.chatId;
+  const keep = (u: UnitRow | undefined) => !!u && (!opts.kind || u.kind === opts.kind) && (!opts.chatId || u.chatId === opts.chatId) && (!opts.titlePrefix || !!u.title?.startsWith(opts.titlePrefix));
+  const filtered = opts.kind || opts.chatId || opts.titlePrefix;
   const pool = filtered ? POOL * 4 : POOL;
 
   const lex = d.store.bm25(query, pool);
