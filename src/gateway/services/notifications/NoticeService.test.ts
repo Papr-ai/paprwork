@@ -234,7 +234,7 @@ describe("NoticeService settings + clicks", () => {
     it("Close resolves it everywhere and Undo (reopen) brings the same notice back", () => {
       svc.notify(needsKey("a"));
       const k = "key.request:a:GITHUB_TOKEN";
-      expect(svc.close(k)).toBe(true);
+      expect(svc.closeNotice(k)).toBe(true);
       expect(svc.listOpen()).toHaveLength(0);
       expect(svc.reopen(k)).toBe(true);
       expect(svc.listOpen().map((n) => n.key)).toEqual([k]);

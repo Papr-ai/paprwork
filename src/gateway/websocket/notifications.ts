@@ -57,7 +57,7 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
       case "notifications:close":
       case "notifications:reopen": {
         if (typeof p.key !== "string" || !p.key) throw new Error("key required");
-        const ok = message.type === "notifications:close" ? service.close(p.key) : service.reopen(p.key);
+        const ok = message.type === "notifications:close" ? service.closeNotice(p.key) : service.reopen(p.key);
         sendResponse(ws, { id: message.id, success: true, data: { ok } });
         return;
       }

@@ -244,7 +244,8 @@ export class NoticeService {
   }
 
   /** Close (from Focus): you're done with it or don't need it. Leaves Needs you on every device; Undo reopens it. */
-  close(key: string): boolean {
+  // Not "close": that name is the DB shutdown below, and the later one wins at runtime.
+  closeNotice(key: string): boolean {
     return this.resolve(key);
   }
 
