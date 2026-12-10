@@ -47,7 +47,10 @@ describe("Focus page (apps.papr.ai)", () => {
     expect(screen.queryByText("Pen drafted your reply")).toBeNull();
     expect(screen.queryByRole("button", { name: "Later" })).toBeNull();
     expect(container.querySelector(".hmenu")).toBeNull();
+    expect(screen.queryByText("Close Tranche 2")).toBeNull(); // confirmed goals live on the Goals tab, not Today
+    fireEvent.click(screen.getByRole("tab", { name: "Goals" }));
     expect(screen.getByText("Close Tranche 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Today" }));
     expect(screen.getByText("Launch page waits on it")).toBeTruthy();
     expect(screen.getByText(/1 ask not in today's plan/)).toBeTruthy();
     expect(screen.queryByText("Look at the logo")).toBeNull();

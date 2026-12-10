@@ -57,12 +57,12 @@ function Group({ g, feed, ui, planIds }: { g: AskGroup<FeedAsk>; feed: FocusFeed
   );
 }
 
-export function AskedOfYou({ feed, ui, planIds }: { feed: FocusFeed; ui: NeedsUi; planIds: Set<string> }) {
+export function AskedOfYou({ feed, ui, planIds, ranked }: { feed: FocusFeed; ui: NeedsUi; planIds: Set<string>; ranked?: boolean }) {
   if (!feed.asks.length) return null;
   return (
     <section className="hsec halso" id="asked"><h4>Asked of you <em>{feed.asks.length}</em></h4>
       {/* A real date sets the order (late, then soonest); undated keep Pen + Jev's order. Then Jev's topics fold. */}
-      {groupByTopic([...feed.asks].sort((x, y) => dueRank(x.due) - dueRank(y.due))).map((g, i) => <Group key={g.topic ?? g.items[0].id ?? i} g={g} feed={feed} ui={ui} planIds={planIds} />)}
+      {groupByTopic(ranked ? feed.asks : [...feed.asks].sort((x, y) => dueRank(x.due) - dueRank(y.due))).map((g, i) => <Group key={g.topic ?? g.items[0].id ?? i} g={g} feed={feed} ui={ui} planIds={planIds} />)}
     </section>
   );
 }

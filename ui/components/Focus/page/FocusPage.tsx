@@ -13,10 +13,15 @@ import { useNeedsUi } from "./useNeedsUi";
 import { TodayView } from "./TodayView";
 import { TasksView, type TaskFilter } from "./TasksView";
 import { GoalsView } from "./GoalsView";
+import { GoalActionCards, goalActions } from "./GoalActions";
+import { focusEnv } from "./focusApi";
+import { useReviewDue } from "./WeekReview";
+import { useNewWeek } from "./WeekStory";
+import { byRank } from "../../../../src/core/collab/rank";
+import { goalLabel } from "./fmt";
 import { AlsoNeeds, NeedHero, useMenu } from "./NeedsSection";
 import { askItem } from "./PlanSection";
 import { narrow, TaskFilter as PickFilter, type Pick } from "./TaskFilter";
-import { dueRank } from "../../../../src/core/collab/dueTag";
 import { goalFor } from "./useNeedsUi";
 import { GoalDetail } from "./GoalDetail";
 import { EditThree } from "./EditThree";
@@ -103,15 +108,22 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
     .flatMap((p) => (p.kind === "ask" ? [p.ask.id] : [])));
   // Need you: teammates' asks plus notices from apps and Papr (an ask's own notice is the ask, not counted twice).
   const notices = feed.needs.filter((n) => !n.mention);
+  const reviewDue = useReviewDue(!!d.three.length);
+  const newWeek = useNewWeek();
+  const acts = goalActions(d, focusEnv.web ? null : newWeek, reviewDue, open, () => setTab("goals"));
+  // Goal / week cards aren't counted: the count matches Pen's rail badge everywhere.
   const needCount = feed.asks.length + notices.length;
+  // One order everywhere: live > late > today > Jev today > later > this week; priority goals first inside a tier.
+  const labels = new Set(d.three.map((g) => goalLabel(d.three, g.id)).filter(Boolean));
+  const askRank = (a: (typeof feed.asks)[number]) => ({ due: a.due, when: a.when, priority: !!a.goal && [...labels].some((l) => a.goal!.includes(String(l)) || String(l).includes(a.goal!)) });
   // Tasks lists, narrowed by the People / Apps dropdown. The tab badge and Today keep the full count.
   const nf = narrow(feed, pick);
   const nNotices = nf.needs.filter((n) => !n.mention);
   // Need you leads with one card: a blocker, else the most urgent ask (late first), else the first notice.
-  const asksByDue = [...nf.asks].sort((x, y) => dueRank(x.due) - dueRank(y.due));
+  const asksByDue = byRank(nf.asks, askRank);
   const blocker = nNotices.find((n) => n.urgent);
   const first = blocker ?? (asksByDue[0] ? askItem(asksByDue[0], nf) : nNotices[0]);
-  const restAsks = { ...nf, asks: blocker ? nf.asks : nf.asks.filter((a) => a.id !== asksByDue[0]?.id) };
+  const restAsks = { ...nf, asks: blocker ? asksByDue : asksByDue.filter((a) => a.id !== asksByDue[0]?.id) };
   const restNotices = nNotices.filter((n) => n.key !== first?.key);
   const said = pick ? 0 : notes?.items?.filter((i) => !i._review).length ?? 0;
   const waitCount = splitWaiting(nf.waiting).live.length + (nf.theirTurn?.length ?? 0) + said;
@@ -153,11 +165,12 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
             filter={filter} onFilter={setFilter} skip={[...feed.asks.map((a) => a.title), ...feed.waiting.map((w) => w.title)]} asks={nf.asks.length + nNotices.length} waits={waitCount}
             pick={<PickFilter feed={feed} value={pick} onChange={setPick} />}
             asked={<>{first ? <NeedHero i={first} feed={nf} ui={ui} goal={goalFor(first, d.three)} menu={menu} /> : null}
-              <AskedOfYou feed={restAsks} ui={ui} planIds={planIds} />
+              {pick ? null : <GoalActionCards acts={acts} />}
+              <AskedOfYou feed={restAsks} ui={ui} planIds={planIds} ranked />
               <AlsoNeeds title="From apps and Papr" items={restNotices} feed={nf} ui={ui} goalOf={(i) => goalFor(i, d.three)} menu={menu} /></>}
             waiting={<WaitingSection feed={nf} ui={ui} notes={pick ? null : notes} onReview={(i, n) => void onReview(i, n)} />} /></div>
         ) : (
-          <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks}
+          <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks} acts={acts}
             openUpdates={() => { setTab("tasks"); setFilter("need"); setPick(null); }} openGoals={() => setTab("goals")} />
         )}
       </main>

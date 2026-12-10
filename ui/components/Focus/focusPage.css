@@ -1094,3 +1094,19 @@
   .fpage-shell .hfold > summary:hover { background: rgba(255,255,255,.04); }
 }
 @media (max-width: 640px) { .fpage-shell .hgoal footer { flex-wrap: wrap; } .fpage-shell .htodo { flex-wrap: wrap; } }
+
+/* Waiting on → Pen thinks these are done (under the open ones). Goals tab extras. Today's goal-work cards. */
+.fpage-shell .hdone { margin: 16px 0 4px; padding: 12px 14px; border-radius: 14px; background: rgba(0,96,224,.04); box-shadow: inset 0 0 0 1px rgba(0,96,224,.12); }
+.fpage-shell .hdone header { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.fpage-shell .hdone header > span { font-size: 11.5px; color: var(--soft); }
+.fpage-shell .hdone header .hgo { margin-left: auto; padding: 6px 14px; }
+.fpage-shell .hdone-row { display: grid; grid-template-columns: 96px minmax(0,1fr) auto; gap: 2px 12px; align-items: center; padding: 8px 0 0; font-size: 13px; }
+.fpage-shell .hdone-row b { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpage-shell .hdone-row em { grid-column: 2; font-style: normal; font-size: 12.5px; color: var(--mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpage-shell .hdone-row .hquiet { grid-row: 1; grid-column: 3; }
+.fpage-shell .hgoal-other { align-items: center; }
+.fpage-shell .hgoals-hint { margin: 0 0 8px; }
+.fpage-shell #view-goals.is-busy { opacity: .6; pointer-events: none; }
+.fpage-shell .hacts { margin-top: 6px; }
+@media (prefers-color-scheme: dark) { .fpage-shell .hdone { background: rgba(76,157,255,.06); box-shadow: inset 0 0 0 1px rgba(76,157,255,.18); } }
+@media (max-width: 640px) { .fpage-shell .hdone-row { grid-template-columns: 1fr auto; } .fpage-shell .hdone-row .hwait-who { display: none; } .fpage-shell .hdone-row em { grid-column: 1; } .fpage-shell .hdone-row .hquiet { grid-column: 2; } }
