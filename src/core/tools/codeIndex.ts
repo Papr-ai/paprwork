@@ -151,14 +151,14 @@ export const listFileCodeSummariesTool = createTool({
 });
 
 const codeIndexRepoSchema = z.object({
-  path: z.string().min(1).describe("Any path inside the git repo"),
+  path: z.string().min(1).describe("Any path inside the git repo, or a plain folder (notes, docs)"),
   allow: z.boolean().describe("true = index on this Mac; false = never ask again"),
 });
 
 export const codeIndexRepoTool = createTool({
   id: "code_index_repo",
   description:
-    "Save the user's answer to the grep prompt about on-device code search for one of their git repos. " +
+    "Save the user's answer to the grep prompt about on-device search for one of their git repos or plain folders (.md/.txt/.docx). " +
     "allow: true indexes it on this Mac; false stops asking.",
   inputSchema: codeIndexRepoSchema,
   execute: async (input) => {
@@ -167,6 +167,16 @@ export const codeIndexRepoTool = createTool({
     const rt = await getCodeEmbedRuntime();
     if (!rt) return { success: false, error: "On-device code search is off on this machine (PAPR_CODE_EMBED=0 or no Papr workspace)." };
     const r = rt.setRepoConsent(args.path, args.allow);
+    if (!r) {
+      // Not in a git repo: a plain folder (notes vault, ~/Documents/contracts) is indexed as documents.
+      const [{ FolderConsentStore, foldersEnabled }, roots, fs, os] = await Promise.all([import("./contextSearch/folders.js"), import("../utils/paprRoot.js"), import("fs"), import("os")]);
+      const abs = args.path.replace(/^~(?=\/|$)/, os.homedir());
+      if (foldersEnabled() && fs.existsSync(abs) && fs.statSync(abs).isDirectory()) {
+        const folder = new FolderConsentStore(process.env.PAPR_CODE_EMBED_DATA_DIR || roots.getPaprDataDir()).set(abs, args.allow);
+        (await (await import("./contextSearch/runtime.js")).getContextSearchRuntime())?.sync(true);
+        return { success: true, data: { folder, allowed: args.allow, note: args.allow ? "Indexing in the background; grep in this folder returns the best passages as files finish." : "Removed; its documents leave the index on the next sync." } };
+      }
+    }
     if (!r) return { success: false, error: `${args.path} is not inside a git repo outside the Papr folder.` };
     return {
       success: true,
@@ -184,39 +194,9 @@ export const codeIndexRepoTool = createTool({
   },
 });
 
-const codeIndexFolderSchema = z.object({
-  path: z.string().min(1).describe("A plain folder (not a git repo), e.g. ~/Documents/contracts or a notes vault"),
-  allow: z.boolean().describe("true = index its .md/.txt/.docx on this Mac; false = never"),
-});
-
-export const codeIndexFolderTool = createTool({
-  id: "code_index_folder",
-  description:
-    "Let on-device search cover a plain folder outside the Papr Work folder (notes, contracts, docs: .md, .txt, .docx). " +
-    "Ask the user first. Text is read on this Mac and only vectors are kept; grep in that folder then also returns the best " +
-    "passages (keyword + papr-embed + Jev). allow: false removes it.",
-  inputSchema: codeIndexFolderSchema,
-  execute: async (input) => {
-    const args = (input as { context?: z.infer<typeof codeIndexFolderSchema> }).context ?? input;
-    const [{ FolderConsentStore, foldersEnabled }, roots, { getContextSearchRuntime }] = await Promise.all([
-      import("./contextSearch/folders.js"),
-      import("../utils/paprRoot.js"),
-      import("./contextSearch/runtime.js"),
-    ]);
-    if (!foldersEnabled()) return { success: false, error: "Folder search is off on this machine (PAPR_CONTEXT_FOLDERS=0)." };
-    const fs = await import("fs");
-    const abs = args.path.replace(/^~(?=\/|$)/, (await import("os")).homedir());
-    if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) return { success: false, error: `${args.path} is not a folder.` };
-    const key = new FolderConsentStore(process.env.PAPR_CODE_EMBED_DATA_DIR || roots.getPaprDataDir()).set(abs, args.allow);
-    (await getContextSearchRuntime())?.sync(true);
-    return { success: true, data: { folder: key, allowed: args.allow, note: args.allow ? "Indexing in the background; grep in this folder returns on-device passages as files finish." : "Removed; its documents leave the index on the next sync." } };
-  },
-});
-
 export const codeIndexTools = [
   getProjectCodeOverviewTool,
   getFileCodeSummaryTool,
   listFileCodeSummariesTool,
   codeIndexRepoTool,
-  codeIndexFolderTool,
 ];
