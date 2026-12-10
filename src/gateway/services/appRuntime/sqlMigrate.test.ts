@@ -27,10 +27,11 @@ describe("assertMigrateSql", () => {
 });
 
 describe("canMigrateSchema", () => {
-  it("publisher and team yes; contributor+ yes; viewer and anonymous links no", () => {
+  it("publisher and writing team yes; contributors propose; viewer and anonymous links no", () => {
     expect(canMigrateSchema({ mode: "owner", canWrite: true })).toBe(true);
     expect(canMigrateSchema({ mode: "team", canWrite: true })).toBe(true);
-    expect(canMigrateSchema({ mode: "link_read_write", role: "contributor", canWrite: true })).toBe(true);
+    expect(canMigrateSchema({ mode: "team", canWrite: false })).toBe(false);
+    expect(canMigrateSchema({ mode: "link_read_write", role: "contributor", canWrite: true })).toBe(false);
     expect(canMigrateSchema({ mode: "link_read_write", role: "viewer", canWrite: true })).toBe(false);
     expect(canMigrateSchema({ mode: "link_read_write", canWrite: true })).toBe(false);
     expect(canMigrateSchema({ mode: "owner", canWrite: false })).toBe(false);

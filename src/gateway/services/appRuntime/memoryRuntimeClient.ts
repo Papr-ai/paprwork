@@ -776,6 +776,18 @@ export function saveRuntimeJob(auth: AppRuntimeRouteAuth, jobId: string | undefi
   return jobAuthoringPost(auth, "job-save", { ...spec, ...(jobId ? { jobId } : {}) });
 }
 
+/**
+ * Additive schema change as a migration file on main + its ledger row on the
+ * database (memory db-migrate): the same shape as papr_db_create_migration, so
+ * desktops pull the file already applied and fresh installs replay it.
+ */
+export function migrateRuntimeDb(
+  auth: AppRuntimeRouteAuth,
+  input: { dbId: string; sql: string; name?: string },
+): Promise<Record<string, unknown>> {
+  return jobAuthoringPost(auth, "db-migrate", { dbId: input.dbId, sql: input.sql, ...(input.name ? { name: input.name } : {}) });
+}
+
 /** Desktop gateway alive ping — cloud scheduler defers when heartbeat is fresh. */
 export async function sendDesktopHeartbeat(): Promise<void> {
   const { buildDesktopHeartbeatBody } = await import("../syncV3/buildDesktopHeartbeatBody.js");

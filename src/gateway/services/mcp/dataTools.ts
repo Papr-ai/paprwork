@@ -229,16 +229,28 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
         "Add to a Papr database's schema: one statement per call, CREATE TABLE, CREATE [UNIQUE] INDEX or ALTER TABLE … ADD COLUMN. " +
         "Additive only (no DROP, RENAME or rewrites), so no rows are ever lost. Call papr_db_schema first; give every new table a PRIMARY KEY " +
         "(e.g. id TEXT PRIMARY KEY). Use it to back an artifact or site you draw, or to extend any app's data, then use it right away. " +
-        "Only the app's owner, team or contributors can do this. Changes the database: confirm with the user first.",
-      inputSchema: z.object({ ...appInput, sql: z.string().min(1).max(10_000), sourceId: z.string().optional() }),
+        "Saved as a migration in the app (like a change made in Papr Work), so every copy of the database gets it. " +
+        "Only the app's owner or team can do this. Changes the database: confirm with the user first.",
+      inputSchema: z.object({
+        ...appInput,
+        sql: z.string().min(1).max(10_000),
+        name: z.string().max(80).optional().describe("Short name for the change, e.g. add_score_to_leads (optional)"),
+        sourceId: z.string().optional(),
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (args) => {
-      const r = await call(args, { method: "POST", path: "/api/db/migrate", body: { sql: args.sql, ...(args.sourceId ? { sourceId: args.sourceId } : {}) } });
+      const r = await call(args, {
+        method: "POST",
+        path: "/api/db/migrate",
+        body: { sql: args.sql, ...(args.name ? { name: args.name } : {}), ...(args.sourceId ? { sourceId: args.sourceId } : {}) },
+      });
       if (r.error) return r.error;
       if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
       if (r.ref) deps.changed?.(r.ref);
-      return { ...text("Schema updated. Check it with papr_db_schema."), structuredContent: (r.out.body ?? { ok: true }) as Record<string, unknown> };
+      const body = (r.out.body ?? { ok: true }) as Record<string, unknown>;
+      const id = typeof body.migrationId === "string" ? ` (${body.migrationId})` : "";
+      return { ...text(`Schema updated${id}. Check it with papr_db_schema.`), structuredContent: body };
     },
   );
 
@@ -392,8 +404,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     {
       title: "Automations · Get job",
       description:
-        "A Papr job's full definition and code (files in its folder), so you can read or fix it. Owner or team only. " +
-        "editable says whether papr_update_job can change it (jobs made in Papr Work change there or via papr_ask_pen).",
+        "A Papr job's full definition and code (files in its folder), so you can read or fix it with papr_update_job. Owner or team only.",
       inputSchema: z.object({ ...appInput, jobId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -447,7 +458,8 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     {
       title: "Automations · Update job",
       description:
-        "Change a job made with papr_create_job: only the fields you pass change. files: path → new text, or null to delete. " +
+        "Change any job of the app (made here or in Papr Work): only the fields you pass change, everything else is kept. " +
+        "files: path → new text, or null to delete. Saved like a change in Papr Work, so the owner's Mac picks it up. " +
         "Call papr_get_job first. Owner or team only. Confirm with the user first.",
       inputSchema: z.object({
         ...appInput,

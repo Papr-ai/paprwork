@@ -83,10 +83,13 @@ export function assertMigrateSql(sql: string): void {
  * the app is shared with as contributor or above (role is server-resolved). An anonymous share link
  * has no role, so it never can, even with write access.
  */
+/**
+ * Who may change a database's schema from the host: the same people who may
+ * change its jobs (owner, writing teammate). It becomes a migration file on main,
+ * so contributors and links propose instead (their migrations run on Accept).
+ */
 export function canMigrateSchema(access: { mode: string; role?: string; canWrite: boolean }): boolean {
-  if (!access.canWrite) return false;
-  if (access.mode === "owner" || access.mode === "team") return true;
-  return ["contributor", "maintainer", "admin"].includes(String(access.role ?? "").toLowerCase());
+  return canAuthorJobs(access);
 }
 
 /** Who may read a job's code or create / change jobs: owner, or a workspace teammate with write. Never contributors or links (jobs run with the publisher's keys). */
