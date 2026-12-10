@@ -112,7 +112,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const newWeek = useNewWeek();
   const acts = goalActions(d, open, () => setTab("goals"));
   const week = !focusEnv.web || reviewDue
-    ? <WeekBanner w={focusEnv.web ? null : newWeek} reviewDue={reviewDue} onPlay={() => open("week", newWeek?.week)} onReview={() => open("review")} /> : null;
+    ? <WeekBanner w={focusEnv.web ? null : newWeek} reviewDue={reviewDue} onPlay={() => (focusEnv.web ? open("review") : open("week", newWeek?.week))} onReview={() => open("review")} /> : null;
   // Goal / week cards aren't counted: the count matches Pen's rail badge everywhere.
   const needCount = feed.asks.length + notices.length;
   // One order everywhere: live > late > today > Jev today > later > this week; priority goals first inside a tier.

@@ -1125,3 +1125,10 @@
 .fpage-shell .hgoals .hgoal-other { padding: 10px 0; border-top: 1px solid var(--line); }
 @media (prefers-color-scheme: dark) { .fpage-shell .hgoals { background: rgba(255,255,255,.02); } .fpage-shell .hgoals .hgoal-work { background: rgba(76,157,255,.14); color: #8ab8ff; } }
 @media (max-width: 640px) { .fpage-shell .hgoals .hgoal { grid-template-columns: 24px minmax(0,1fr) auto; } .fpage-shell .hgoals .hgoal-work { grid-column: 2; justify-self: start; } .fpage-shell .hgoals .hmenu { grid-row: 1; grid-column: 3; } }
+
+/* Waiting on rows: the line, then Nudge and "…" on the right. */
+.fpage-shell .hwait-top { display: flex; align-items: center; gap: 6px; }
+.fpage-shell .hwait-top .hwait-line { flex: 1; min-width: 0; }
+.fpage-shell .hwait-btns { display: flex; align-items: center; gap: 2px; flex: none; }
+.fpage-shell .hwait-btns .hmenu, .fpage-shell .hcard-a .hmenu { margin-left: 0; }
+@media (max-width: 640px) { .fpage-shell .hwait-top { align-items: flex-start; } .fpage-shell .hwait-btns { padding-top: 8px; } }

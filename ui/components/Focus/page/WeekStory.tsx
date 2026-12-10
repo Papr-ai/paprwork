@@ -179,15 +179,15 @@ export function useNewWeek(): WeekSummary | null {
 
 /** The one Week in review banner: Play the story when a new week is ready (Review goals next to it when the
  *  weekly review is due too), Start review when only the review is due, else your past weeks. */
+/** The one Week in review banner, as before: the orb, Play opens the animated story. When the weekly
+ *  goal review is due too, "Review goals" sits beside Play (one banner, not two). */
 export function WeekBanner({ w, reviewDue, onPlay, onReview }: { w: WeekSummary | null; reviewDue?: boolean; onPlay: () => void; onReview: () => void }) {
-  const review = reviewDue && !w;
-  const go = review ? onReview : onPlay;
   return (
-    <div role="button" tabIndex={0} className="wks-banner" onClick={go} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }}>
+    <div role="button" tabIndex={0} className="wks-banner" onClick={onPlay} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPlay(); } }}>
       <span className="wks-dot" aria-hidden="true" />
-      <span><b>Week in review</b><small>{w ? `${w.range} · ${w.headline}` : review ? "Check how your priority goals moved · 5 min" : "Your weeks, as short stories"}</small></span>
-      {w && reviewDue ? <button type="button" className="wks-also" onClick={(e) => { e.stopPropagation(); onReview(); }}>Review goals</button> : null}
-      <em>{review ? "Start review" : "Play"}</em>
+      <span><b>Week in review</b><small>{w ? `${w.range} · ${w.headline}` : reviewDue ? "Your weeks as short stories · goal review due" : "Your weeks, as short stories"}</small></span>
+      {reviewDue ? <button type="button" className="wks-also" onClick={(e) => { e.stopPropagation(); onReview(); }}>Review goals</button> : null}
+      <em>Play</em>
     </div>
   );
 }
