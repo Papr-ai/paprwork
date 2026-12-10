@@ -319,6 +319,8 @@ async function getDirSize(dirPath: string): Promise<number> {
 const JOB_JSON_KEEP_FIELDS = new Set([
   "id",
   "name",
+  "description",
+  "inputs",
   "type",
   "folder",
   "command",

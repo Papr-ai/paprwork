@@ -25,9 +25,28 @@ export interface ActiveJobSummary {
   status: JobStatus;
 }
 
+/**
+ * One run input of a job: a param callers pass to run it (papr_run_job params,
+ * runJob params, run_job params). Delivered to the job as an env var.
+ */
+export interface JobInputSpec {
+  /** Env var name, e.g. COMPANY. */
+  name: string;
+  /** One plain sentence: what to pass. */
+  description?: string;
+  /** false when the job runs fine without it. Default true. */
+  required?: boolean;
+  /** Example value, e.g. "acme.com". */
+  example?: string;
+}
+
 export interface JobRecord {
   id: string;
   name: string;
+  /** One line: what the job does and what it produces. Shown to agents and MCP clients (Claude, ChatGPT). */
+  description?: string;
+  /** Run inputs callers pass as params. Script jobs read them with os.environ / process.env. */
+  inputs?: JobInputSpec[];
   type: JobType;
   status: JobStatus;
   /** Mini-app UUIDs this job belongs to (from list_apps). At least one required on create. */
@@ -110,6 +129,8 @@ export interface JobRecord {
 
 export interface CreateJobInput {
   name: string;
+  description?: string;
+  inputs?: JobInputSpec[];
   type: JobType;
   /** Mini-app UUID(s) this job belongs to. Required — use ['__standalone__'] for orphan jobs. */
   appIds: string[];

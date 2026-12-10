@@ -112,6 +112,16 @@ describe("data and job tools", () => {
     expect(txt(r)).toBe("- Scout (scout): idle · Find companies\n  inputs: ICP, LIMIT");
   });
 
+  it("list jobs explains declared inputs: what to pass, optional, example", async () => {
+    const c = await connect(async () => ({
+      status: 200,
+      body: { jobs: [{ id: "b", name: "Brief", status: "idle", inputs: ["COMPANY", "TONE", "X"],
+        inputSpecs: [{ name: "COMPANY", description: "Company domain", example: "acme.com" }, { name: "TONE", required: false }] }] },
+    }));
+    const r = await c.callTool({ name: "papr_list_jobs", arguments: { slug: "crm" } });
+    expect(txt(r)).toBe("- Brief (b): idle\n  inputs: COMPANY (Company domain; e.g. acme.com), TONE (optional), X");
+  });
+
   it("list jobs names the keys a job uses, never values", async () => {
     const c = await connect(async () => ({ status: 200, body: { jobs: [{ id: "s", name: "Scout", status: "idle", inputs: [], keys: ["EXA_API_KEY"] }] } }));
     const r = await c.callTool({ name: "papr_list_jobs", arguments: { slug: "crm" } });
