@@ -208,7 +208,14 @@ async function callPiAi(input: ModelCallInput, auth: Auth): Promise<Partial_> {
   const isOpenAI = auth.provider === "openai" || auth.provider === "openai-codex";
   const piProvider = isOpenAI ? "openai-codex" : "anthropic";
   const { normalizeOpenAIModelId } = await import("../../utils/modelNormalizer.js");
-  const modelId = isOpenAI ? normalizeOpenAIModelId(auth.model) : auth.model;
+  let modelId = isOpenAI ? normalizeOpenAIModelId(auth.model) : auth.model;
+  // Same plan routing as chat (AgentService): Free / Go ChatGPT sign-ins only get Luna through Codex.
+  if (isOpenAI && auth.authType === "oauth" && !auth.usePaprProxy) {
+    const { readChatGptPlanType, resolveChatGptPlanModel } = await import("../../utils/chatgptPlan.js");
+    const route = resolveChatGptPlanModel(modelId, readChatGptPlanType(auth.apiKey));
+    if (route.downgraded) console.log(`[modelCall] ChatGPT plan restricted: ${modelId} → ${route.model}`);
+    modelId = route.model;
+  }
   const lookup = getModel as (p: string, m: string) => any;
   // pi-ai's registry lags new models: reuse a listed one with the id swapped,
   // the same way AgentService builds unlisted models.
