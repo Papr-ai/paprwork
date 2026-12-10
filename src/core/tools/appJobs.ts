@@ -605,23 +605,20 @@ const jobDescriptionSchema = z
   .string()
   .max(300)
   .describe(
-    "One line, outcome first: what the job does and what it produces (e.g. 'Researches a company and writes a 1-page brief to the briefs table'). " +
-      "Shown to Claude/ChatGPT via MCP and to other agents choosing which job to run. Always set it.",
+    "One line: what it does and produces. Shown to Claude/ChatGPT via MCP. Always set.",
   );
 const jobInputsSchema = z
   .array(
     z.object({
-      name: z.string().min(1).max(64).describe("Env var name the job reads, e.g. COMPANY"),
-      description: z.string().max(300).optional().describe("One plain sentence: what to pass"),
-      required: z.boolean().optional().describe("false when the job runs fine without it (default true)"),
-      example: z.string().max(200).optional().describe("Example value, e.g. 'acme.com'"),
+      name: z.string().min(1).max(64).describe("Env var name, e.g. COMPANY"),
+      description: z.string().max(300).optional(),
+      required: z.boolean().optional(),
+      example: z.string().max(200).optional(),
     }),
   )
   .max(20)
   .describe(
-    "Run inputs callers pass as params (mini-app runJob params, run_job params, MCP papr_run_job params). Each arrives as an env var: " +
-      "python os.environ.get('COMPANY'), node process.env.COMPANY, agent prompts ${COMPANY}. Declare every one the job reads — " +
-      "without this list, external agents can't know what to pass. Not for secrets (use requiredKeys). Omit or [] when the job takes no inputs.",
+    "Params callers pass (runJob/run_job/MCP), read as env vars. Declare every one the job reads; [] if none. Not secrets.",
   );
 
 const createJobSchemaCore = z
