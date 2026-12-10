@@ -6,6 +6,8 @@ import type { JobRecord, JobStatus } from "./types.js";
 export const JOB_CONFIG_FIELD_KEYS = [
   "id",
   "name",
+  "description",
+  "inputs",
   "type",
   "appIds",
   "writeDbIds",

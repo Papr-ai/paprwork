@@ -94,6 +94,7 @@ import type {
   JobStatus,
   JobType,
 } from "./jobs/types.js";
+import { normalizeJobInputs } from "./jobs/jobInputs.js";
 import {
   assertCreateAppIds,
   jobBelongsToApp,
@@ -1941,6 +1942,8 @@ export class JobsService {
     const job: JobRecord = {
       id,
       name: input.name,
+      ...(input.description?.trim() ? { description: input.description.trim() } : {}),
+      ...(input.inputs?.length ? { inputs: normalizeJobInputs(input.inputs) } : {}),
       type: input.type,
       status: "pending",
       appIds,
@@ -3607,6 +3610,8 @@ export class JobsService {
       Pick<
         import("./jobs/types.js").JobRecord,
         | "name"
+        | "description"
+        | "inputs"
         | "appIds"
         | "writeDbIds"
         | "folder"
@@ -3648,6 +3653,8 @@ export class JobsService {
       await validateWriteDbIdsExist(updates.writeDbIds);
     }
 
+    if (updates.inputs !== undefined) updates.inputs = normalizeJobInputs(updates.inputs);
+    if (updates.description !== undefined) updates.description = updates.description.trim() || undefined;
     const candidate = { ...job, ...updates };
     if (updates.executionCapability !== undefined) {
       // A placement passed here was chosen (UI or update_job) — never auto-revert it.
