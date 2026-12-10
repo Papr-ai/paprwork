@@ -25,6 +25,8 @@ export interface DataToolDeps {
   actionsOf?: (ref: AppRef) => Array<{ name: string; description?: string; effect?: string }> | undefined;
   /** Claude changed this app's data (write, job, write action): open cards refresh. */
   changed?: (ref: AppRef) => void;
+  /** https://apps.papr.ai — builds the "add your keys" link Claude hands the user. */
+  appsBaseUrl?: string;
 }
 
 export function loopbackTunnel(port: number, caller: McpCaller): Tunnel {
@@ -41,8 +43,16 @@ const sqlParams = z.array(z.union([z.string(), z.number(), z.boolean(), z.null()
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const fail = (t: string, extra?: Record<string, unknown>) => ({ isError: true, ...text(t), ...(extra ? { structuredContent: extra } : {}) });
 
-function errorText(out: TunnelResponse): string {
-  const b = (out.body ?? {}) as { error?: unknown; message?: unknown; code?: unknown };
+function absoluteUrl(base: string | undefined, url: string): string {
+  return /^https?:/i.test(url) || !base ? url : `${base}${url.startsWith("/") ? "" : "/"}${url}`;
+}
+
+function errorText(out: TunnelResponse, appsBaseUrl?: string): string {
+  const b = (out.body ?? {}) as { error?: unknown; message?: unknown; code?: unknown; missing?: unknown; setupUrl?: unknown };
+  if (b.error === "credentials_required" && typeof b.setupUrl === "string") {
+    const missing = Array.isArray(b.missing) ? b.missing.join(", ") : "some keys";
+    return `This app needs the user's own ${missing} first. Give them this link to add it (keys are stored in their Papr vault, never in chat): ${absoluteUrl(appsBaseUrl, b.setupUrl)}`;
+  }
   const msg = typeof b.message === "string" ? b.message : typeof b.error === "string" ? b.error : `HTTP ${out.status}`;
   if (b.code === "table_private") return `${msg} From here, read it with papr_db_read (rows the user may see) or one of the app's read actions.`;
   if (out.status === 401 || out.status === 403) return `Papr refused: ${msg}`;
@@ -94,7 +104,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     async (args) => {
       const r = await call(args, { method: "GET", path: "/api/db/schema" });
       if (r.error) return r.error;
-      if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
       return { ...text(JSON.stringify(r.out.body).slice(0, 20_000)), structuredContent: r.out.body as Record<string, unknown> };
     },
   );
@@ -110,7 +120,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     async (args) => {
       const r = await call(args, { method: "POST", path: "/api/db/query", body: { sql: args.sql, params: args.params ?? [], ...(args.sourceId ? { sourceId: args.sourceId } : {}) } });
       if (r.error) return r.error;
-      if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
       return rowsResult(r.out.body);
     },
   );
@@ -147,7 +157,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       const { table, columns, where, orderBy, limit, sourceId } = args;
       const r = await call(args, { method: "POST", path: "/api/db/acl-read", body: { table, columns, where, orderBy, limit, sourceId } });
       if (r.error) return r.error;
-      if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
       const filtered = (r.out.body as { filtered?: boolean } | null)?.filtered;
       return rowsResult(r.out.body, filtered ? " (only rows shared with the user)" : "");
     },
@@ -184,7 +194,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       const params = Object.fromEntries(Object.entries(args.params ?? {}).map(([k, v]) => [k, String(v)]));
       const r = await call(args, { method: "POST", path: `/api/app/backend/${args.action}`, body: { params } });
       if (r.error) return r.error;
-      if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
       return { ...text(JSON.stringify(r.out.body).slice(0, 40_000)), structuredContent: { result: r.out.body as unknown } };
     },
   );
@@ -202,7 +212,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     async (args) => {
       const r = await call(args, { method: "POST", path: "/api/db/write", body: { sql: args.sql, params: args.params ?? [], ...(args.sourceId ? { sourceId: args.sourceId } : {}) } });
       if (r.error) return r.error;
-      if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
       const body = (r.out.body ?? {}) as { rowsAffected?: number; changes?: number };
       const n = body.rowsAffected ?? body.changes;
       if (r.ref) deps.changed?.(r.ref);
@@ -214,17 +224,34 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     "papr_list_jobs",
     {
       title: "List a Papr app's jobs",
-      description: "The jobs behind a Papr app (Python, Node or agent): id, name, status, schedule, and whether it needs Papr Work desktop.",
+      description:
+        "The jobs behind a Papr app (Python, Node or agent): id, name, status, schedule, whether it needs Papr Work desktop, " +
+        "and its inputs: the param names papr_run_job accepts (pass them in params). A job with no inputs runs as-is.",
       inputSchema: z.object(appInput),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async (args) => {
       const r = await call(args, { method: "GET", path: "/api/jobs/list" });
       if (r.error) return r.error;
-      if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
       const jobs = ((r.out.body ?? {}) as { jobs?: Array<Record<string, unknown>> }).jobs ?? [];
-      const lines = jobs.map((j) => `- ${j.name ?? j.id} (${j.id}): ${j.status ?? "idle"}${j.executionCapability === "local-only" ? " · needs Papr Work desktop" : ""}`);
-      return { ...text(lines.join("\n") || "This app has no jobs."), structuredContent: { jobs } };
+      const ref = r.ref;
+      const keysUrl = ref && deps.appsBaseUrl ? `${deps.appsBaseUrl}/${ref.namespaceId}/${ref.slug}/credentials/setup` : "";
+      const lines = jobs.map((j) => {
+        const keys = Array.isArray(j.keys) ? (j.keys as unknown[]).filter((n): n is string => typeof n === "string") : [];
+        const inputs = Array.isArray(j.inputs) ? (j.inputs as unknown[]).filter((n): n is string => typeof n === "string") : [];
+        const what = typeof j.description === "string" && j.description.trim() ? ` · ${j.description.trim().slice(0, 160)}` : "";
+        return (
+          `- ${j.name ?? j.id} (${j.id}): ${j.status ?? "idle"}` +
+          (j.executionCapability === "local-only" ? " · needs Papr Work desktop" : "") +
+          what +
+          `\n  inputs: ${inputs.length ? inputs.join(", ") : "none (runs as-is)"}` +
+          (keys.length ? `\n  keys: ${keys.join(", ")} (from the user's Papr vault, never pass them in params)` : "")
+        );
+      });
+      const anyKeys = jobs.some((j) => Array.isArray(j.keys) && j.keys.length > 0);
+      const note = anyKeys && keysUrl ? `\n\nIf a run fails for a missing key, the user adds it here: ${keysUrl}` : "";
+      return { ...text((lines.join("\n") || "This app has no jobs.") + note), structuredContent: { jobs, ...(anyKeys && keysUrl ? { keysUrl } : {}) } };
     },
   );
 
@@ -234,8 +261,10 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       title: "Run a Papr job",
       description:
         "Start one of a Papr app's jobs in Papr Cloud. Runs in the background: check it with papr_job_status. " +
-        "May cost credits or act outside Papr: confirm with the user first. Jobs that need Papr Work desktop run on the user's Mac when Papr Work is open there; otherwise this says to open it.",
-      inputSchema: z.object({ ...appInput, jobId: z.string().min(1).max(64), params: z.record(z.string(), z.string()).optional().describe("Passed to the job as env vars") }),
+        "May cost credits or act outside Papr: confirm with the user first. Jobs that need Papr Work desktop run on the user's Mac when Papr Work is open there; otherwise this says to open it. " +
+        "Call papr_list_jobs first: it says what each job does, its inputs (pass in params) and the keys it uses. " +
+        "Keys come from the user's Papr vault: if one is missing you get a link where the user adds it. Never ask for a key in chat.",
+      inputSchema: z.object({ ...appInput, jobId: z.string().min(1).max(64), params: z.record(z.string(), z.string()).optional().describe("Job inputs by name, from papr_list_jobs `inputs` (e.g. { COMPANY: \"Acme\" }). Passed to the job as env vars. Omit when the job has no inputs.") }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     },
     async (args) => {
@@ -245,7 +274,14 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       if (r.out.status === 409 && body.error === "desktop_required") {
         return { ...text(`${body.message} Get it at ${body.downloadUrl ?? "https://papr.ai/download"}`), structuredContent: body };
       }
-      if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.out.status >= 400) {
+        const msg = errorText(r.out, deps.appsBaseUrl);
+        const m = /Missing vault keys?(?: for job)?:\s*([A-Z0-9_, ]+)/.exec(msg);
+        if (m && r.ref && deps.appsBaseUrl) {
+          return fail(`Missing ${m[1].trim()}. The user adds it here (stored in their Papr vault, never in chat), then run again: ${deps.appsBaseUrl}/${r.ref.namespaceId}/${r.ref.slug}/credentials/setup`);
+        }
+        return fail(msg);
+      }
       if (r.ref) deps.changed?.(r.ref);
       if (body.status === "queued_on_desktop") {
         return { ...text(`${String(body.lastOutput ?? "It's running in Papr Work on the user's Mac.")} Check it with papr_job_status.`), structuredContent: body };
@@ -266,7 +302,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(args.jobId)) return fail("Invalid job id.");
       const r = await call(args, { method: "GET", path: `/api/jobs/status/${args.jobId}` });
       if (r.error) return r.error;
-      if (r.out.status >= 400) return fail(errorText(r.out));
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
       const j = (r.out.body ?? {}) as Record<string, unknown>;
       const output = String(j.lastOutput ?? j.stdout ?? "").slice(-4_000);
       // A finished run has usually written new rows: let open cards catch up.

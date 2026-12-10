@@ -106,6 +106,9 @@ export const MiniAppJobsListResponseSchema = z.object({
       status: z.string().optional(),
       lastRunAt: z.string().optional(),
       completedAt: z.string().optional(),
+      description: z.string().optional(),
+      /** Param names the job reads (${NAME} in its command/prompt, minus secrets). Pass them to /api/jobs/run params. */
+      inputs: z.array(z.string()).optional(),
     }),
   ),
   count: z.number(),

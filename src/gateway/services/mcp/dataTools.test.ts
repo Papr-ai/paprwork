@@ -100,7 +100,30 @@ describe("data and job tools", () => {
   it("list jobs flags desktop-only ones", async () => {
     const c = await connect(async () => ({ status: 200, body: { jobs: [{ id: "j1", name: "Sync", status: "completed", executionCapability: "local-only" }] } }));
     const r = await c.callTool({ name: "papr_list_jobs", arguments: { slug: "crm" } });
-    expect(txt(r)).toBe("- Sync (j1): completed · needs Papr Work desktop");
+    expect(txt(r)).toBe("- Sync (j1): completed · needs Papr Work desktop\n  inputs: none (runs as-is)");
+  });
+
+  it("list jobs shows the inputs papr_run_job takes", async () => {
+    const c = await connect(async () => ({
+      status: 200,
+      body: { jobs: [{ id: "scout", name: "Scout", status: "idle", description: "Find companies", inputs: ["ICP", "LIMIT"] }] },
+    }));
+    const r = await c.callTool({ name: "papr_list_jobs", arguments: { slug: "crm" } });
+    expect(txt(r)).toBe("- Scout (scout): idle · Find companies\n  inputs: ICP, LIMIT");
+  });
+
+  it("list jobs names the keys a job uses, never values", async () => {
+    const c = await connect(async () => ({ status: 200, body: { jobs: [{ id: "s", name: "Scout", status: "idle", inputs: [], keys: ["EXA_API_KEY"] }] } }));
+    const r = await c.callTool({ name: "papr_list_jobs", arguments: { slug: "crm" } });
+    expect(txt(r)).toContain("keys: EXA_API_KEY (from the user's Papr vault");
+  });
+
+  it("run job turns credentials_required into the setup link", async () => {
+    const c = await connect(async () => ({ status: 422, body: { error: "credentials_required", missing: ["LINKEDIN_LI_AT"], setupUrl: "/ns/crm/credentials/setup?returnTo=x" } }));
+    const r = await c.callTool({ name: "papr_run_job", arguments: { slug: "crm", jobId: "j1" } });
+    expect(r.isError).toBe(true);
+    expect(txt(r)).toMatch(/LINKEDIN_LI_AT/);
+    expect(txt(r)).toMatch(/credentials\/setup/);
   });
 
   it("blocks apps this connector doesn't show", async () => {

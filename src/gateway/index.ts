@@ -19,6 +19,7 @@ import { recordGatewayHealthEvent } from "./services/gatewayHealthEvents.js";
 // because dotenv never overwrites an already-set variable, so the first file
 // to define a key wins. Both are gitignored and absent in packaged/cloud
 // builds, where dotenv no-ops and the platform supplies the environment.
+import { jobInputNames } from "./utils/normalizeRuntimeParams.js";
 import dotenv from "dotenv";
 import { resolve } from "path";
 dotenv.config({ path: resolve(process.cwd(), ".env.local") });
@@ -2197,6 +2198,7 @@ async function startGateway(): Promise<void> {
           status: j.status,
           lastRunAt: j.lastRunAt,
           completedAt: j.completedAt,
+          inputs: jobInputNames(j as Parameters<typeof jobInputNames>[0]),
         }));
         res.json({ jobs: summary, count: summary.length });
       } catch (err) {

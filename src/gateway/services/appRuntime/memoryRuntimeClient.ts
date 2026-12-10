@@ -569,6 +569,9 @@ export interface RuntimeJobSummary {
   lastRunAt?: string;
   completedAt?: string;
   lastOutput?: string;
+  description?: string;
+  /** Param names the job reads; pass them to a run as params. */
+  inputs?: string[];
   /** "local-only" → the cloud refuses to run it; show "Open in Papr Work". */
   executionCapability?: string | null;
   localOnlyReason?: string | null;
