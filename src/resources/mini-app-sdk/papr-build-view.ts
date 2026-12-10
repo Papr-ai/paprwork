@@ -99,6 +99,8 @@ function bvTile(el, app) {
   const ic = String(app.icon || "");
   const src = /^data:image\/(png|jpeg|webp);base64,/.test(ic) ? ic : /^\s*<svg[\s>]/i.test(ic)
     ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(/\bxmlns=/.test(ic) ? ic : ic.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"')) : "";
+  // A raster icon (the brand droplet) fills the tile as-is; a line SVG sits inside it and follows the theme.
+  el.classList.toggle("pt-photo", /^data:image\/(png|jpeg|webp)/.test(src));
   if (src) { if (el.dataset.src !== src) { el.dataset.src = src; el.innerHTML = '<img alt="" src="' + bvEsc(src) + '">'; } }
   else if (app.title) el.textContent = app.title.trim().charAt(0).toUpperCase();
 }

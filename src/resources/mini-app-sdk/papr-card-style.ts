@@ -38,10 +38,12 @@ background:linear-gradient(160deg,#fff 0%,#eef3fa 100%);box-shadow:inset 0 1px 0
 .pt::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.38),rgba(255,255,255,0) 50%)}
 .pt-ic{position:relative;z-index:1;display:grid;place-items:center;width:62%;height:62%;font:700 12px/1 inherit;color:var(--pc-ac)}
 .pt-ic img{width:100%;height:100%;display:block}
+.pt-ic.pt-photo{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;overflow:hidden}
+.pt-ic.pt-photo img{object-fit:cover}
 .pt-seal{position:absolute;z-index:2;right:-24%;bottom:-24%;width:62%;height:62%;display:grid;place-items:center}
 .seal-mk{display:block}.pt-seal .seal-mk{width:100%;height:100%;filter:drop-shadow(0 1px 1.5px rgba(1,40,110,.35))}
 [data-theme=dark] .pt{color:#f2f5fa;background:linear-gradient(160deg,#2a3140,#1b2130);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 0 0 1px rgba(255,255,255,.08),0 4px 12px rgba(0,0,0,.3)}
-[data-theme=dark] .pt-ic img{filter:invert(1)}
+[data-theme=dark] .pt-ic:not(.pt-photo) img{filter:invert(1)}
 .pc-id{display:grid;gap:2px;line-height:1.2;min-width:0}
 .pc-id b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pc-id em{font-style:normal;font-size:11.5px;color:var(--pc-mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
