@@ -27,9 +27,12 @@ let fetchImpl: Fetch = (...a) => fetch(...a);
 export function setTrainingCheckFetchForTests(f: Fetch | null): void {
   fetchImpl = f ?? ((...a) => fetch(...a));
   cache = new Map();
+  claudeAccountByToken.clear();
 }
 
 type Entry = { at: number; status: TrainingStatus };
+/** Claude tokens are opaque: account id comes from the profile, once per token. */
+const claudeAccountByToken = new Map<string, string>();
 // Persisted so the 90-day answer survives restarts. Holds only on/off + plan, no tokens.
 let cacheFile: string | null = null;
 let cache: Map<string, Entry> | null = null;
@@ -61,6 +64,7 @@ export function setTrainingCheckCacheFileForTests(p: string | null): void {
 
 /** Forget cached answers (Recheck button, sign-in changes). */
 export function clearTrainingCheckCache(): void {
+  claudeAccountByToken.clear();
   load().clear();
   save();
 }
@@ -133,9 +137,30 @@ export async function checkChatGptTraining(
   }
 }
 
+
+async function claudeAccountId(accessToken: string): Promise<string | null> {
+  const memo = claudeAccountByToken.get(accessToken);
+  if (memo) return memo;
+  try {
+    const r = await getJson("https://api.anthropic.com/api/oauth/profile", {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: "application/json",
+      "anthropic-version": "2023-06-01",
+      "anthropic-beta": "oauth-2025-04-20",
+    });
+    const id = obj(obj(r.body)?.account)?.uuid;
+    if (typeof id !== "string" || !id) return null;
+    if (claudeAccountByToken.size > 50) claudeAccountByToken.clear();
+    claudeAccountByToken.set(accessToken, id);
+    return id;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Cached per account, not per token: OAuth tokens rotate on refresh. Claude has no
- * account id in its opaque token, and users have one Claude sign-in, so it's "claude".
+ * Cached per account, not per token (OAuth tokens rotate on refresh), so a new
+ * token for the same account reuses the answer and a different account never does.
  */
 export async function checkTrainingCached(
   account: "claude" | "chatgpt",
@@ -143,14 +168,16 @@ export async function checkTrainingCached(
   opts: { accountId?: string; plan?: string | null } = {},
   now = Date.now(),
 ): Promise<TrainingStatus> {
-  const key = account === "chatgpt" && opts.accountId ? `chatgpt:${opts.accountId}` : account;
-  const hit = load().get(key);
+  const id = account === "chatgpt" ? opts.accountId : await claudeAccountId(accessToken);
+  // No account id: can't safely reuse a cached answer, so read the setting directly.
+  const key = id ? `${account}:${id}` : null;
+  const hit = key ? load().get(key) : undefined;
   const ttl = hit?.status.state === "off" ? OFF_CACHE_MS : ON_CACHE_MS;
   if (hit && now - hit.at < ttl) return hit.status;
   const status =
     account === "claude" ? await checkClaudeTraining(accessToken) : await checkChatGptTraining(accessToken, opts);
   // Never cache a failure: the next tool call should try again.
-  if (status.state !== "unknown") {
+  if (key && status.state !== "unknown") {
     load().set(key, { at: now, status });
     save();
   }
