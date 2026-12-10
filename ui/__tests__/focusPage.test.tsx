@@ -45,7 +45,9 @@ describe("Focus page (native)", () => {
     expect(screen.getByRole("heading", { name: "Send metrics to Dale" })).toBeTruthy();
     expect(container.querySelector(".hplan")?.textContent).toContain("Book the review");
     expect(screen.queryByText("Next actions")).toBeNull();
-    expect(container.querySelector(".hthree .t3row")?.textContent).toContain("Close Tranche 2");
+    // Goals live on the Goals tab; Today only asks you to confirm Pen's picks.
+    expect(container.querySelector(".hthree")).toBeNull();
+    expect(screen.getByText("Confirm your priority goals")).toBeTruthy();
     expect(calls.some((c) => c.includes("/api/db/"))).toBe(false);
   });
 
@@ -66,13 +68,14 @@ describe("Focus page (native)", () => {
     expect(container.querySelector(".reviewed-card")).toBeTruthy();
   });
 
-  it("a row of Your three opens its goal page, and back returns to Today", async () => {
+  it("Goals tab: a priority goal card opens its goal page, and back returns", async () => {
     const { container } = render(<FocusPage />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    fireEvent.click(container.querySelector(".t3row")!);
+    fireEvent.click(screen.getByRole("tab", { name: "Goals" }));
+    fireEvent.click(container.querySelector(".hgoal-t")!);
     expect(screen.getByRole("heading", { name: "Close Tranche 2" })).toBeTruthy();
     fireEvent.click(container.querySelector(".t3back")!);
-    expect(container.querySelector(".hthree")).toBeTruthy();
+    expect(container.querySelector(".hgoal")).toBeTruthy();
   });
 
   it("\"N need you\" is the same number as Pen's count, including Updates (an app's action item)", async () => {
@@ -104,7 +107,8 @@ describe("Week in review", () => {
     routes["/api/focus/weeks/2026-11-23"] = story;
     const { container } = render(<FocusPage />);
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
-    fireEvent.click(container.querySelector(".wks-banner")!);
+    expect(container.querySelector(".wks-banner, .wrbanner")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(screen.getByTestId("week-story")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "The week Tranche 1 moved." })).toBeTruthy();

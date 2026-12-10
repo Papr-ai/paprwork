@@ -8,17 +8,18 @@ import { useState } from "react";
 import { focusApi, openChat, type FocusGoal, type Task } from "./focusApi";
 import { agentPrompt, itemTitle, type BriefItem } from "./brief";
 import { type OnReview } from "./BriefCards";
-import { dueRank } from "../../../../src/core/collab/dueTag";
+import { byRank } from "../../../../src/core/collab/rank";
 import { DueChip } from "./DueChip";
 import { goalLabel } from "./fmt";
 import { TaskCheckIcon } from "./icons";
 
 type Todo = { kind: "task"; t: Task; due: string | null } | { kind: "decide"; i: BriefItem; due: string | null };
 
-export function rankTodos(tasks: Task[], decisions: BriefItem[]): Todo[] {
+export function rankTodos(tasks: Task[], decisions: BriefItem[], three: FocusGoal[] = []): Todo[] {
   const all: Todo[] = [...decisions.map((i) => ({ kind: "decide" as const, i, due: null })), ...tasks.map((t) => ({ kind: "task" as const, t, due: t.due }))];
-  // Same date tier: a decision first (someone usually waits on it), then input order.
-  return all.map((x, k) => ({ x, k })).sort((a, b) => dueRank(a.x.due) - dueRank(b.x.due) || Number(b.x.kind === "decide") - Number(a.x.kind === "decide") || a.k - b.k).map(({ x }) => x);
+  const ids = new Set(three.map((g) => g.id));
+  // Late > today > later > undated; inside a tier priority-goal work, then decisions, then input order.
+  return byRank(all, (x) => ({ due: x.due, decide: x.kind === "decide", priority: x.kind === "task" && !!x.t.goal_id && ids.has(x.t.goal_id) }));
 }
 
 /** Agent- or app-owned tasks: Pen is on them, you don't do them. */
@@ -72,7 +73,7 @@ function NextCard({ x, three, onChanged, onReview }: { x: Todo; three: FocusGoal
 export function TodoSection({ tasks, decisions, agents = [], three, onChanged, onReview }: {
   tasks: Task[]; decisions: BriefItem[]; agents?: Task[]; three: FocusGoal[]; onChanged: () => void; onReview: OnReview;
 }) {
-  const [first, ...rest] = rankTodos(tasks, decisions);
+  const [first, ...rest] = rankTodos(tasks, decisions, three);
   const dec = rest.filter((x): x is Extract<Todo, { kind: "decide" }> => x.kind === "decide");
   const mine = rest.filter((x): x is Extract<Todo, { kind: "task" }> => x.kind === "task");
   if (!first && !agents.length) return null;
