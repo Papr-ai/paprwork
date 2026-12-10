@@ -54,6 +54,7 @@ import { registerAppFilesRoutes } from "./services/appFiles/appFilesRoutes.js";
 import { registerAppSearchRoutes } from "./services/appSearch/appSearchRoutes.js";
 import { registerChatgptHistoryRoutes } from "./services/chatgptHistoryRoutes.js";
 import { registerMcpRoutes } from "./services/mcp/mcpRoutes.js";
+import { registerLocalMcpRoutes } from "./services/mcp/localCodeSearch.js";
 import {
   getPaprAppsRoot,
   getPaprRoot,
@@ -2081,6 +2082,8 @@ async function startGateway(): Promise<void> {
     // ─────────────────────────────────────────────────────────────────────────
     registerChatgptHistoryRoutes(app);
     registerMcpRoutes(app);
+    // code_search for Claude Code / Cursor: on-device papr-embed-code + Jev over allowed repos and folders (loopback only).
+    registerLocalMcpRoutes(app);
     // App search: a mini-app's items in Papr Memory, found by meaning (papr.search.*).
     registerAppSearchRoutes(app, { resolveAppId: (req, appId) => resolveRequestAppId(req, appId) });
     registerAppFilesRoutes(app, {
