@@ -76,3 +76,36 @@ export function withGitPath(base: Env, bash: WindowsBash): Record<string, string
   const current = base[key] ?? "";
   return { [key]: [...bash.pathPrefix, current].filter(Boolean).join(";") };
 }
+
+/**
+ * Dirs that hold git.exe (cmd/, then mingw64|ucrt64/bin). Never usr/bin: that
+ * would shadow Windows' own find/sort/timeout for every gateway spawn.
+ */
+export function gitExeDirs(bash: WindowsBash, exists: (p: string) => boolean = fs.existsSync): string[] {
+  return bash.pathPrefix.filter((d) => !/[\\/]usr[\\/]bin$/i.test(d) && exists(path.win32.join(d, "git.exe")));
+}
+
+/**
+ * PATH with Git's git.exe dirs APPENDED (a user's own git, if any, still wins).
+ * The gateway runs `git` directly for cloud installs/sync; without this, Windows
+ * users with no Git on PATH get `spawn git ENOENT` even though we ship MinGit.
+ * Returns null when nothing needs to change.
+ */
+export function withGitAppended(base: Env, dirs: string[]): Record<string, string> | null {
+  const key = Object.keys(base).find((k) => k.toUpperCase() === "PATH") ?? "Path";
+  const current = base[key] ?? "";
+  const have = new Set(current.split(";").map((p) => p.trim().replace(/[\\/]+$/, "").toLowerCase()));
+  const add = dirs.filter((d) => !have.has(d.replace(/[\\/]+$/, "").toLowerCase()));
+  if (add.length === 0) return null;
+  return { [key]: [current, ...add].filter(Boolean).join(";") };
+}
+
+/** Call once at gateway startup. No-op off Windows or when no Git is found. */
+export function ensureGitOnProcessPath(): string[] {
+  const bash = getWindowsBash();
+  if (!bash) return [];
+  const dirs = gitExeDirs(bash);
+  const next = withGitAppended(process.env, dirs);
+  if (next) Object.assign(process.env, next);
+  return dirs;
+}

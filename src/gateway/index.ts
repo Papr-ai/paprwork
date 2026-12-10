@@ -1,5 +1,7 @@
 // Must stay first: prefer post-quantum TLS before any connection opens.
 import "./utils/postQuantumTls.js";
+// Windows: bundled Git on PATH before anything spawns `git` (spawn git ENOENT).
+import "./utils/windowsGitPath.js";
 import { recordGatewayHealthEvent } from "./services/gatewayHealthEvents.js";
 /**
  * Gateway Process Entry Point
