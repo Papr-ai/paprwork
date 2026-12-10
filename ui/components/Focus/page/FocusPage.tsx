@@ -111,7 +111,8 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const reviewDue = useReviewDue(!!d.three.length);
   const newWeek = useNewWeek();
   const acts = goalActions(d, focusEnv.web ? null : newWeek, reviewDue, open, () => setTab("goals"));
-  const needCount = feed.asks.length + notices.length + acts.length;
+  // Goal / week cards aren't counted: the count matches Pen's rail badge everywhere.
+  const needCount = feed.asks.length + notices.length;
   // One order everywhere: live > late > today > Jev today > later > this week; priority goals first inside a tier.
   const labels = new Set(d.three.map((g) => goalLabel(d.three, g.id)).filter(Boolean));
   const askRank = (a: (typeof feed.asks)[number]) => ({ due: a.due, when: a.when, priority: !!a.goal && [...labels].some((l) => a.goal!.includes(String(l)) || String(l).includes(a.goal!)) });
@@ -161,7 +162,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           <GoalsView d={d} feed={feed} open={open} />
         ) : tab === "tasks" ? (
           <div id="view-tasks"><TasksView decisions={decisions} onReview={(i, n) => void onReview(i, n)} data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
-            filter={filter} onFilter={setFilter} skip={[...feed.asks.map((a) => a.title), ...feed.waiting.map((w) => w.title)]} asks={nf.asks.length + nNotices.length + (pick ? 0 : acts.length)} waits={waitCount}
+            filter={filter} onFilter={setFilter} skip={[...feed.asks.map((a) => a.title), ...feed.waiting.map((w) => w.title)]} asks={nf.asks.length + nNotices.length} waits={waitCount}
             pick={<PickFilter feed={feed} value={pick} onChange={setPick} />}
             asked={<>{first ? <NeedHero i={first} feed={nf} ui={ui} goal={goalFor(first, d.three)} menu={menu} /> : null}
               {pick ? null : <GoalActionCards acts={acts} />}

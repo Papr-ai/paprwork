@@ -55,7 +55,7 @@ export function TodayView({ b, d, feed, ui, onReview, openAsks, openUpdates = ()
         {b.error ? <LoadErrorBanner message={b.error} />
           : b.isSample ? <SampleBanner busy={b.generating} onGenerate={() => void b.generate()} />
           : brief?.stale && today ? <StaleBanner date={brief.date} busy={b.generating} onGenerate={() => void b.generate()} /> : null}
-        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.asks.length + feed.needs.filter((n) => !n.mention).length + acts.length, waiting: splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0), later: feed.later.length } : null} /> : null}
+        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.asks.length + feed.needs.filter((n) => !n.mention).length, waiting: splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0), later: feed.later.length } : null} /> : null}
       </header>
       {today && !b.isSample ? <ReadoutsDue /> : null}
       {blockers.map((i) => <NeedHero key={i.key} i={i} feed={feed} ui={ui} goal={goalFor(i, d.three)} menu={menu} />)}
