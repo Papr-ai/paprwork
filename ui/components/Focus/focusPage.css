@@ -942,6 +942,10 @@
 .fpage-shell .hdue { padding: 1px 8px; border-radius: 999px; font: normal 600 11.5px var(--font); color: var(--mid); background: rgba(10,16,32,.05); white-space: nowrap; }
 .fpage-shell .hdue.is-late { color: #c0262d; background: rgba(192,38,45,.09); }
 .fpage-shell .hdue.is-today { color: #a15c00; background: rgba(232,145,0,.12); }
+/* To do: the first item is a "Next for you" card; decisions carry a Decide tag. */
+.fpage-shell .htodo-next { margin: 4px 0 10px; }
+.fpage-shell .htodo-next header { display: flex; gap: 8px; align-items: center; }
+.fpage-shell .htag { padding: 1px 7px; border-radius: 6px; font: normal 600 11px var(--font); color: #6a3fc9; background: rgba(106,63,201,.1); margin-right: 6px; }
 .fpage-shell .hneed-hero .hmenu { margin-left: 4px; }
 .fpage-shell .hneed-hero .hchip + .hmenu { margin-left: 4px; }
 .fpage-shell .hneed-hero header > small + .hmenu { margin-left: auto; }
