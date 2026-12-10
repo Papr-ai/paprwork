@@ -938,6 +938,10 @@
 /* Do this first, when a need takes the slot: the brief's own hero card (.hfocus) + who and the goal chip. */
 .fpage-shell .hneed-hero header { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .fpage-shell .hneed-hero .hchip { margin-left: auto; }
+/* Due tag: only from a real date. Late red, today amber, soon/later quiet. */
+.fpage-shell .hdue { padding: 1px 8px; border-radius: 999px; font: normal 600 11.5px var(--font); color: var(--mid); background: rgba(10,16,32,.05); white-space: nowrap; }
+.fpage-shell .hdue.is-late { color: #c0262d; background: rgba(192,38,45,.09); }
+.fpage-shell .hdue.is-today { color: #a15c00; background: rgba(232,145,0,.12); }
 .fpage-shell .hneed-hero .hmenu { margin-left: 4px; }
 .fpage-shell .hneed-hero .hchip + .hmenu { margin-left: 4px; }
 .fpage-shell .hneed-hero header > small + .hmenu { margin-left: auto; }

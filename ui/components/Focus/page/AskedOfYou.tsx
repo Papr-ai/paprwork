@@ -10,6 +10,8 @@ import { Pill, type NeedsUi } from "./NeedsSection";
 import type { FocusFeed } from "../focusBridge";
 import { WHEN_LABEL, type FeedAsk } from "./asks";
 import { groupByTopic, type AskGroup } from "../../../../src/core/collab/askGroups";
+import { DueChip } from "./DueChip";
+import { dueRank } from "../../../../src/core/collab/dueTag";
 
 function Ask({ a, feed, ui, inPlan }: { a: FeedAsk; feed: FocusFeed; ui: NeedsUi; inPlan: boolean }) {
   const [open, setOpen] = useState(false);
@@ -21,7 +23,7 @@ function Ask({ a, feed, ui, inPlan }: { a: FeedAsk; feed: FocusFeed; ui: NeedsUi
       <div className="hcard-t" role="button" tabIndex={0} aria-expanded={open}
         onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, textarea")) setOpen(!open); }}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open); } }}>
-        <span className="hcard-meta"><b className={`hask-when is-${a.when ?? "new"}`}>{tag}</b><Pill name={a.fromName} feed={feed} />
+        <span className="hcard-meta"><b className={`hask-when is-${a.when ?? "new"}`}>{tag}</b><Pill name={a.fromName} feed={feed} /><DueChip due={a.due} from={`${a.fromName} asked`} />
           {a.took ? <span>you&apos;re on it</span> : null}{a.goal ? <em className="hchip" title={`Moves ${a.goal}`}>{a.goal}</em> : null}</span>
         <h5>{a.title}</h5>
         {a.why ? <p className="hcard-body">{a.why}</p> : null}
@@ -59,7 +61,8 @@ export function AskedOfYou({ feed, ui, planIds }: { feed: FocusFeed; ui: NeedsUi
   if (!feed.asks.length) return null;
   return (
     <section className="hsec halso" id="asked"><h4>Asked of you <em>{feed.asks.length}</em></h4>
-      {groupByTopic(feed.asks).map((g, i) => <Group key={g.topic ?? g.items[0].id ?? i} g={g} feed={feed} ui={ui} planIds={planIds} />)}
+      {/* A real date sets the order (late, then soonest); undated keep Pen + Jev's order. Then Jev's topics fold. */}
+      {groupByTopic([...feed.asks].sort((x, y) => dueRank(x.due) - dueRank(y.due))).map((g, i) => <Group key={g.topic ?? g.items[0].id ?? i} g={g} feed={feed} ui={ui} planIds={planIds} />)}
     </section>
   );
 }
