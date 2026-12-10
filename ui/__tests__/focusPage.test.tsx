@@ -47,7 +47,10 @@ describe("Focus page (native)", () => {
     expect(screen.queryByText("Next actions")).toBeNull();
     // Goals live on the Goals tab; Today only asks you to confirm Pen's picks.
     expect(container.querySelector(".hthree")).toBeNull();
+    expect(screen.getByText(/more need you/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Tasks/ }));
     expect(screen.getByText("Confirm your priority goals")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Today" }));
     expect(calls.some((c) => c.includes("/api/db/"))).toBe(false);
   });
 
@@ -90,7 +93,7 @@ describe("Focus page (native)", () => {
     const { container } = render(<FocusPage />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     const need = [...container.querySelectorAll(".hero-stats .stat")].find((s) => s.textContent?.includes("need you"));
-    expect(container.textContent).toContain("1 update from apps and Papr");
+    expect(container.textContent).toMatch(/more need you.*from apps and Papr/);
     expect(need?.querySelector(".stat-num")?.textContent).toBe("1");
     act(() => useNoticeStore.getState().setNotices([], DEFAULT_NOTICE_PREFS));
   });
@@ -107,8 +110,9 @@ describe("Week in review", () => {
     routes["/api/focus/weeks/2026-11-23"] = story;
     const { container } = render(<FocusPage />);
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
-    expect(container.querySelector(".wks-banner, .wrbanner")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    expect(container.querySelectorAll(".wks-banner").length).toBe(1);
+    expect(container.querySelector(".wrbanner")).toBeNull();
+    fireEvent.click(container.querySelector(".wks-banner")!);
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(screen.getByTestId("week-story")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "The week Tranche 1 moved." })).toBeTruthy();

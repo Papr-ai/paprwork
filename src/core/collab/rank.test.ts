@@ -37,3 +37,15 @@ describe("looksDone", () => {
     expect(looksDone({ reply: "Done", replyAt: "2026-12-01T10:00:00Z", mine: { at: "2026-12-02T10:00:00Z" } })).toBe(false);
   });
 });
+
+import { dedupeItems, sameItem } from "./sameItem";
+describe("sameItem", () => {
+  it("same work, said differently", () => {
+    expect(sameItem("Send the Techstars team the Papr OAuth approval request", "Send the Techstars team the Papr OAuth client and callback approval request")).toBe(true);
+    expect(sameItem("Confirm or revise the Q3 Plan goal proposals in Home", "Confirm or revise the four Q3 Plan goal proposals in Home")).toBe(true);
+    expect(sameItem("Write the pricing page FAQ", "Own and complete pricing page copy by Thursday")).toBe(false);
+  });
+  it("dedupe keeps the first and drops what shows elsewhere", () => {
+    expect(dedupeItems(["Review the Q4 pricing doc", "Alpha", "alpha"], (x) => x, ["Review the Q4 pricing doc"])).toEqual(["Alpha"]);
+  });
+});

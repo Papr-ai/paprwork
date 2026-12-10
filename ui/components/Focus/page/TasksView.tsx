@@ -4,6 +4,7 @@
  * One filter at a time. Plus the task row the goal page reuses. Checking a box edits the source
  * markdown through the done endpoint, so every agent sees it.
  */
+import { dedupeItems } from "../../../../src/core/collab/sameItem";
 import { useEffect, useState, type ReactNode } from "react";
 import { focusApi, type FocusGoal, type Task, type TasksResult } from "./focusApi";
 import { goalLabel, taskDue } from "./fmt";
@@ -43,12 +44,11 @@ export function TaskRow({ t, three, onToggled }: { t: Task; three: FocusGoal[]; 
   );
 }
 
-const norm = (s: string) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 export type TaskFilter = "need" | "wait" | "todo";
 const LABEL: Record<TaskFilter, string> = { need: "Need you", wait: "Waiting on", todo: "To do" };
 
-export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, waits = 0, scrollTo, decisions = [], onReview = () => undefined, filter = "need", onFilter, pick, skip = [] }: {
+export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, waits = 0, scrollTo, decisions = [], onReview = () => undefined, filter = "need", onFilter, pick, skip = [], hasActs = false }: {
   data: TasksResult | null; three: FocusGoal[]; onChanged: () => void; decisions?: BriefItem[]; onReview?: OnReview;
   /** Need you / Waiting on lists (rendered by the page, which has the feed) and their counts. */
   asked?: ReactNode; waiting?: ReactNode; asks?: number; waits?: number; scrollTo?: string | null;
@@ -57,10 +57,12 @@ export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, wa
   pick?: ReactNode;
   /** Titles already shown as an ask or a Waiting on: those tasks aren't repeated in To do. */
   skip?: string[];
+  /** Goal work (confirm goals, review proposed) shows in Need you but isn't counted. */
+  hasActs?: boolean;
 }) {
   const tasks = data?.tasks ?? [];
-  const seen = new Set(skip.map(norm));
-  const live = tasks.filter((t) => t.status === "open" && !seen.has(norm(t.title)));
+  // Same work said differently counts once: shown as an ask / Waiting on / plan item, or another task.
+  const live = dedupeItems(tasks.filter((t) => t.status === "open"), (t) => t.title, skip);
   const open = live.filter((t) => !isAgentTask(t)), agents = live.filter(isAgentTask);
   const done = tasks.filter((t) => t.status === "done").slice(0, 10);
   useEffect(() => { if (scrollTo) document.getElementById(scrollTo)?.scrollIntoView?.({ block: "start" }); }, [scrollTo]);
@@ -85,7 +87,7 @@ export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, wa
         </div>
         {filter === "todo" ? null : pick}
       </div>
-      {filter === "need" ? (asks ? asked : empty("Nothing needs you right now."))
+      {filter === "need" ? (asks || hasActs ? asked : empty("Nothing needs you right now."))
         : filter === "wait" ? (waits ? waiting : empty("You're not waiting on anyone."))
         : open.length || done.length || decisions.length ? <><TodoSection tasks={open} decisions={decisions} agents={agents} three={three} onChanged={onChanged} onReview={onReview} />{group("Recently done", done)}</> : (
         <section className="hempty">
