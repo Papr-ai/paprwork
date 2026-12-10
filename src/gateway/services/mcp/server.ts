@@ -137,14 +137,15 @@ export const MCP_INSTRUCTIONS =
   "3. Database: real, persistent data in Papr. papr_db_schema first, then papr_db_query (papr_db_read for private tables) and papr_run_read_action; " +
   "papr_db_write to change rows; papr_db_migrate to add tables, columns or indexes (additive only).\n" +
   "4. Automations: jobs that do the work. Python/Node scripts or agent jobs (an LLM with tools), on demand or on a schedule. " +
-  "papr_list_jobs shows what each does and which inputs to pass; papr_run_job runs one, papr_job_status checks it.\n" +
+  "papr_list_jobs shows what each does and which inputs to pass; papr_run_job runs one, papr_job_status checks it. " +
+  "papr_create_job adds one (a script or an agent prompt), papr_get_job reads its code, papr_update_job changes it.\n" +
   "5. Ask Pen: papr_ask_pen for research, the user's memory, or multi-step work no single tool covers; papr_continue_on_mac when it needs the user's Mac.\n" +
   "6. Account: who the user is, usage, credits, plan and workspaces.\n" +
   "Artifacts and sites: you draw the UI (a Claude artifact, a ChatGPT site or canvas); Papr is its backend. Database and Automations make them far more powerful: " +
   "real data that persists across chats, and jobs that fetch, enrich, research or write on a schedule, with results shown in your artifact or site. " +
   "Use an existing app's database and jobs, or add to them, and use them right away. Do small, exact steps (a table, a column, a query, a job run) " +
   "yourself with these tools; hand work that needs judgment, a Papr UI, browsing or many steps to Pen.\n" +
-  "Confirm with the user before papr_build_app, papr_ask_pen, papr_db_write, papr_db_migrate, papr_run_job or anything that spends money.";
+  "Confirm with the user before papr_build_app, papr_ask_pen, papr_db_write, papr_db_migrate, papr_create_job, papr_update_job, papr_run_job or anything that spends money.";
 
 /** papr_open_app's reply to Claude. The card is drawn for the user only, so say how to read the data. */
 export function openText(title: string, view: string | undefined, slug: string): string {
@@ -223,7 +224,7 @@ export type Toolset = "all" | "database";
 export const DATABASE_TOOLSET = new Set([
   "papr_find_tools", "papr_search", "papr_list_apps", "papr_whoami",
   "papr_db_schema", "papr_db_query", "papr_db_read", "papr_db_write", "papr_db_migrate", "papr_run_read_action",
-  "papr_list_jobs", "papr_run_job", "papr_job_status",
+  "papr_list_jobs", "papr_run_job", "papr_job_status", "papr_get_job", "papr_create_job", "papr_update_job",
 ]);
 
 export const DATABASE_TOOLSET_INSTRUCTIONS =
@@ -231,8 +232,8 @@ export const DATABASE_TOOLSET_INSTRUCTIONS =
   "and automations (Python/Node or agent jobs, on demand or scheduled) that fetch, enrich, research or write, with results you show in the UI.\n" +
   "Find: papr_find_tools / papr_search / papr_list_apps to find the app whose database and jobs to use.\n" +
   "Database: papr_db_schema first, then papr_db_query / papr_db_read; papr_db_write to change rows; papr_db_migrate to add tables, columns or indexes.\n" +
-  "Automations: papr_list_jobs (what each does, which inputs), papr_run_job, papr_job_status.\n" +
-  "Confirm with the user before papr_db_write, papr_db_migrate or papr_run_job.";
+  "Automations: papr_list_jobs (what each does, which inputs), papr_run_job, papr_job_status; papr_create_job / papr_get_job / papr_update_job to add or fix one.\n" +
+  "Confirm with the user before papr_db_write, papr_db_migrate, papr_create_job, papr_update_job or papr_run_job.";
 
 export function parseToolset(raw: unknown): Toolset {
   return String(Array.isArray(raw) ? raw[0] : raw ?? "").trim().toLowerCase() === "database" ? "database" : "all";

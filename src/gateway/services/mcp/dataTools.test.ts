@@ -31,7 +31,7 @@ describe("data and job tools", () => {
   it("registers the data tools with read-only vs destructive hints", async () => {
     const c = await connect(async () => ({ status: 200, body: {} }));
     const tools = (await c.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toEqual(["papr_db_migrate", "papr_db_query", "papr_db_read", "papr_db_schema", "papr_db_write", "papr_job_status", "papr_list_jobs", "papr_run_job", "papr_run_read_action"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["papr_create_job", "papr_db_migrate", "papr_db_query", "papr_db_read", "papr_db_schema", "papr_db_write", "papr_get_job", "papr_job_status", "papr_list_jobs", "papr_run_job", "papr_run_read_action", "papr_update_job"]);
     const hint = (n: string) => tools.find((t) => t.name === n)!.annotations;
     expect(hint("papr_db_query")?.readOnlyHint).toBe(true);
     expect(hint("papr_db_write")?.destructiveHint).toBe(true);
@@ -71,6 +71,43 @@ describe("data and job tools", () => {
     const d = await denied.callTool({ name: "papr_db_migrate", arguments: { slug: "crm", sql: "CREATE TABLE t (id TEXT PRIMARY KEY)" } });
     expect(d.isError).toBe(true);
     expect(txt(d)).toMatch(/owner, team or contributors/);
+  });
+
+  it("create job sends the spec (not the app ref) to /api/jobs/save and says how to run it", async () => {
+    const seen: TunnelRequest[] = [];
+    const c = await connect(async (req) => (seen.push(req), { status: 200, body: { job: { id: "j9", name: "Enrich" }, created: true } }));
+    const r = await c.callTool({
+      name: "papr_create_job",
+      arguments: { slug: "crm", type: "python", name: "Enrich", command: "python3 main.py", files: { "main.py": "print(1)" }, inputs: [{ name: "LIMIT" }] },
+    });
+    expect(seen[0]).toMatchObject({ ...REF, method: "POST", path: "/api/jobs/save" });
+    expect(seen[0].body).toEqual({ type: "python", name: "Enrich", command: "python3 main.py", files: { "main.py": "print(1)" }, inputs: [{ name: "LIMIT" }] });
+    expect(txt(r)).toBe("Created Enrich (j9). Run it with papr_run_job, then papr_job_status.");
+  });
+
+  it("update job passes jobId, null deletes, and the desktop-job refusal", async () => {
+    const seen: TunnelRequest[] = [];
+    const ok = await connect(async (req) => (seen.push(req), { status: 200, body: { job: { id: "j9", name: "Enrich" }, created: false } }));
+    await ok.callTool({ name: "papr_update_job", arguments: { slug: "crm", jobId: "j9", files: { "old.py": null }, schedule: null } });
+    expect(seen[0].body).toEqual({ jobId: "j9", files: { "old.py": null }, schedule: null });
+    const desktop = await connect(async () => ({ status: 409, body: { error: "This job was made in Papr Work, so change it there or with papr_ask_pen; changes made here would be overwritten." } }));
+    const d = await desktop.callTool({ name: "papr_update_job", arguments: { slug: "crm", jobId: "j1", description: "x" } });
+    expect(d.isError).toBe(true);
+    expect(txt(d)).toMatch(/papr_ask_pen/);
+  });
+
+  it("get job reads /api/jobs/get/:id; role refusal is plain", async () => {
+    const c = await connect(async (req) => {
+      expect(req).toMatchObject({ method: "GET", path: "/api/jobs/get/j9" });
+      return { status: 200, body: { job: { id: "j9" }, files: { "main.py": "x" }, editable: true } };
+    });
+    const r = await c.callTool({ name: "papr_get_job", arguments: { slug: "crm", jobId: "j9" } });
+    expect(r.structuredContent).toEqual({ job: { id: "j9" }, files: { "main.py": "x" }, editable: true });
+    const denied = await connect(async () => ({ status: 403, body: { error: "Only the app's owner or team can see job code or create and change jobs." } }));
+    const d = await denied.callTool({ name: "papr_get_job", arguments: { slug: "crm", jobId: "j9" } });
+    expect(txt(d)).toMatch(/^Papr refused: Only the app's owner or team/);
+    const bad = await c.callTool({ name: "papr_get_job", arguments: { slug: "crm", jobId: "../x" } });
+    expect(bad.isError).toBe(true);
   });
 
   it("write denied for view-only users says so", async () => {

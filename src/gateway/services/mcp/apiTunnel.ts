@@ -43,8 +43,12 @@ const ALLOWED: Array<[TunnelMethod, RegExp]> = [
   ["POST", /^\/api\/files\/url$/],
 ];
 
-/** Only Papr's own MCP tools (papr_db_migrate) reach these; papr_api, i.e. card code, never does. */
-const TOOL_ONLY: Array<[TunnelMethod, RegExp]> = [["POST", /^\/api\/db\/migrate$/]];
+/** Only Papr's own MCP tools (papr_db_migrate, papr_get_job, papr_create_job, papr_update_job) reach these; papr_api, i.e. card code, never does. */
+const TOOL_ONLY: Array<[TunnelMethod, RegExp]> = [
+  ["POST", /^\/api\/db\/migrate$/],
+  ["GET", /^\/api\/jobs\/get\/[A-Za-z0-9_-]{1,64}$/],
+  ["POST", /^\/api\/jobs\/save$/],
+];
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const MAX_BODY_BYTES = 1_000_000;
