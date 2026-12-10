@@ -22,8 +22,10 @@ const ICON: Record<string, string> = {
 
 export const BUILD_CSS = `
 .bv{display:grid;gap:12px;min-width:0;font-size:13px;line-height:1.45}
-.bv-now{display:flex;align-items:center;gap:9px;min-width:0}
-.bv-now .bv-say{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bv-now{display:flex;align-items:flex-start;gap:9px;min-width:0}
+.bv-now .bv-say{flex:1;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal;text-overflow:ellipsis}
+.bv-now .bv-say .bv-flip{display:inline}
+.bv-now .bv-pen{margin-top:1px}.bv-now .bv-time{margin-top:2px}
 .bv-time{flex:none;font-size:12px;color:var(--pc-mu);font-variant-numeric:tabular-nums}
 .bv-pen{flex:none;width:18px;height:20px;display:inline-grid;place-items:center}.bv-pen svg{width:100%;height:100%;overflow:visible}
 .bv-pen .b{opacity:.26}.bv-pen .tr{filter:drop-shadow(0 0 1.6px #00ACFA)}
@@ -106,7 +108,7 @@ function buildTitle(run) {
   if (run.status === "failed") return app ? "Couldn't finish " + app : "The build didn't finish";
   if (run.status === "needs_input") return "Pen has a question";
   if (run.status === "answered") return "Pen is carrying on";
-  return app ? "Building " + app : "Pen is working";
+  return app || "Pen is working";
 }
 function bvItems(items, limit) {
   const list = limit ? items.slice(-limit) : items;

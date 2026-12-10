@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import vm from "node:vm";
 import { renderBuildCardHtml } from "./buildCard.js";
-import { BUILD_VIEW_JS } from "../../../resources/mini-app-sdk/papr-build-view.js";
+import { BUILD_VIEW_JS, BUILD_CSS } from "../../../resources/mini-app-sdk/papr-build-view.js";
 
 const view = () => {
   const ctx: Record<string, unknown> = {};
@@ -26,7 +26,7 @@ describe("build view", () => {
     expect(html).toContain("Product Architect");
     expect(html).toContain("Leads table");
     expect(html).toContain("1:3"); // elapsed 1:35
-    expect(view().buildTitle(run)).toBe("Building Leads CRM");
+    expect(view().buildTitle(run)).toBe("Leads CRM");
   });
 
   it("escapes everything Pen wrote", () => {
@@ -73,6 +73,14 @@ describe("build view", () => {
     expect(h).toContain("+3 done");
     expect(h).not.toContain(">Step 0<");
     expect(h).toContain(">Step 3<");
+  });
+
+  it("live line wraps to two lines and ends in an ellipsis instead of one clipped line", () => {
+    const css = BUILD_CSS;
+    expect(css).toMatch(/\.bv-now \.bv-say\{[^}]*-webkit-line-clamp:2/);
+    expect(css).not.toMatch(/\.bv-now \.bv-say\{[^}]*white-space:nowrap/);
+    expect(view().buildTitle({ status: "running", progress: { app: { title: "Client Tier Tracker" } } })).toBe("Client Tier Tracker");
+    expect(view().buildTitle({ status: "running", progress: {} })).toBe("Pen is working");
   });
 
   it("receipt tallies what was made", () => {
