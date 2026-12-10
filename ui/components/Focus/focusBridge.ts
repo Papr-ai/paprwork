@@ -15,7 +15,7 @@ import { appKeyOf, deliverAppNoticeAction } from "../../utils/deliverAppNoticeAc
 import { ensureSettingsTab } from "../../lib/ensureSettingsTab";
 import { useTabStore } from "../../stores/tabStore";
 import { toFeedAsk, type FeedAsk } from "./page/asks";
-import { bringBack, muteSource, putOff, setFocusMode, turnOffType, unmuteSource, useNeedsYou } from "../../stores/useNeedsYou";
+import { bringBack, closeNotice, muteSource, putOff, reopenNotice, setFocusMode, turnOffType, unmuteSource, useNeedsYou } from "../../stores/useNeedsYou";
 
 interface Card { itemId: string; fromName: string; text: string; suggestedReply: string; action: { title: string; due?: string | null } | null; status: string; sentReply?: string; promisedAt?: string | null }
 interface Waiting { id: string; toName: string; title: string; due: string | null; blocks?: string | null; state: "asked" | "in_progress"; reply: string | null; replyAt: string | null; promisedAt: string | null; mine: { text: string; at: string } | null; nudgedAt: string | null; chatId: string | null; chatTitle: string | null; at: string }
@@ -146,6 +146,9 @@ export function useFocusFeed() {
         }
         case "later": if (!n) break; await putOff(n.key); return { ok: true, toast: { text: `Back ${whenLabel(laterUntil())}`, undo: { op: "unlater", args: { key: n.key } } } };
         case "unlater": await bringBack(String(a.key)); return { ok: true };
+        // Close: done or not needed. Gone from Focus on every device; Undo brings it back.
+        case "close": if (!n || isUrgent(n)) break; await closeNotice(n.key); return { ok: true, toast: { text: "Closed", undo: { op: "reopen", args: { key: n.key } } } };
+        case "reopen": await reopenNotice(String(a.key)); return { ok: true };
         case "mute": { if (!l) break; const r = await muteSource(l.sourceId);
           return { ok: true, toast: { text: `${l.source} muted until ${r?.until ? muteEndLabel(r.until) : "in an hour"}`, undo: { op: "unmute", args: { sourceId: l.sourceId } } } }; }
         case "unmute": await unmuteSource(String(a.sourceId)); return { ok: true };

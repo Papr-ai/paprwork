@@ -231,6 +231,15 @@ describe("NoticeService settings + clicks", () => {
       expect(svc.unlater("key.request:a:GITHUB_TOKEN")).toBe(true);
       expect(svc.listOpen()[0].laterUntil).toBeUndefined();
     });
+    it("Close resolves it everywhere and Undo (reopen) brings the same notice back", () => {
+      svc.notify(needsKey("a"));
+      const k = "key.request:a:GITHUB_TOKEN";
+      expect(svc.close(k)).toBe(true);
+      expect(svc.listOpen()).toHaveLength(0);
+      expect(svc.reopen(k)).toBe(true);
+      expect(svc.listOpen().map((n) => n.key)).toEqual([k]);
+      expect(svc.reopen(k)).toBe(false); // already open
+    });
     it("Urgent can't be put off", () => {
       svc.notify({ ...needsKey("a"), key: "billing.out", kind: "billing.out", level: "urgent", source: { type: "billing", id: "credits", name: "Billing" } });
       expect(svc.later("billing.out")).toBeNull();

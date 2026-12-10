@@ -108,7 +108,7 @@ export function NeedHero({ i, feed, ui, goal, menu, why }: { i: FeedItem; feed: 
           : m ? <>{P(busy ? "Sending…" : "I'm on it", () => answer("open"), busy || !m.ready)}{Q("Can't", () => answer("dismissed"), busy || !m.ready)}{web ? null : Q("Later", later)}</>
           : i.app ? <>{i.app.buttons.length ? i.app.buttons.map((b, k) => (k === 0 ? P : Q)(b.label, () => void ui.run(i.key, "app-action", { key: i.key, action: b.id }), busy))
               : P("Open", open)}{Q("Done", () => void ui.run(i.key, "app-action", { key: i.key, action: "done" }), busy)}{web ? null : Q("Later", later)}</>
-          : <>{P(i.action, open)}{i.urgent || web ? null : Q("Later", later)}</>}
+          : <>{P(i.action, open)}{i.urgent || web ? null : <>{Q("Later", later)}{Q("Close", () => void ui.run(i.key, "close", { key: i.key }), busy)}</>}</>}
         {m ? Q("Open chat", open) : null}
       </div>
     </section>
@@ -147,6 +147,7 @@ export function AlsoNeeds({ items, feed, ui, goalOf, menu }: { items: FeedItem[]
                     : <button type="button" className="hgo" onClick={() => void ui.run(i.key, "open", { key: i.key })}>{m ? "Reply" : i.action}</button>}
                   {i.app ? <button type="button" className="hquiet" onClick={() => void ui.run(i.key, "app-action", { key: i.key, action: "done" })}>Done</button> : null}
                   {i.urgent || focusEnv.web ? null : <button type="button" className="hquiet" onClick={() => void ui.run(i.key, "later", { key: i.key })}>Later</button>}
+                  {i.urgent || focusEnv.web || m || i.app ? null : <button type="button" className="hquiet" title="Done or not needed" onClick={() => void ui.run(i.key, "close", { key: i.key })}>Close</button>}
                   {focusEnv.web ? null : <Menu i={i} run={ui.run} openKey={menu.openKey} setOpen={menu.setOpen} />}
                 </div>
               </article>
