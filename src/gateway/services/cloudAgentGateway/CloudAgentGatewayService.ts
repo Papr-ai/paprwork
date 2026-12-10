@@ -317,10 +317,11 @@ export class CloudAgentGatewayService {
           }
           if (chunk.type === "tool-call") {
             // Build card: name + icon of an existing app Pen is working on.
-            for (const id of appIdsInArgs((chunk.payload as { args?: unknown } | undefined)?.args)) {
+            const args = (chunk.payload as { args?: unknown } | undefined)?.args;
+            for (const id of appIdsInArgs(args)) {
               if (metaSent.has(id)) continue;
-              metaSent.add(id);
-              const meta = await readAppMeta(paprHome, id);
+              const meta = await readAppMeta(paprHome, id, args);
+              if (meta) metaSent.add(id);
               if (meta) yield { ...meta, timestamp: chunk.timestamp, chatId: chunk.chatId };
             }
           }
