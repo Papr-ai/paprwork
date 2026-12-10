@@ -248,7 +248,6 @@ export const MODEL_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
   "deepseek/deepseek-v4-pro": 1_048_576,
   "deepseek/deepseek-v4.1-flash-1017": 1_048_576,
   "qwen/qwen3.8-flash": 1_000_000,
-  "qwen/qwen3.7-plus": 1_000_000,
   "minimax/minimax-m3": 1_048_576,
   "mistralai/mistral-large-4-0": 1_048_576,
   "nvidia/nemotron-3.5-lightning": 1_048_576,

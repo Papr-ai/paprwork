@@ -9,6 +9,7 @@
 
 import { AsyncLocalStorage } from "async_hooks";
 import type { TurnMetrics } from "../../gateway/services/agent/turnMetrics.js";
+import type { GoogleDataRouteContext } from "../../gateway/services/googleDataGuard/index.js";
 
 interface ToolContext {
   chatId: string;
@@ -28,9 +29,12 @@ interface ToolContext {
   userMessage?: string;
   /** Stable id of the assistant row this turn writes; joins searches to the stored message. */
   assistantMessageId?: string;
+  /** The model route this turn runs on. Gmail/Drive tools check it (Google Limited Use). */
+  googleDataRoute?: GoogleDataRouteContext;
 }
 
 interface ToolContextOptions {
+  googleDataRoute?: GoogleDataRouteContext;
   userMessage?: string;
   assistantMessageId?: string;
   activeAppId?: string;
@@ -59,6 +63,7 @@ export function runWithToolContext<T>(
       turnMetrics: options?.turnMetrics,
       userMessage: options?.userMessage,
       assistantMessageId: options?.assistantMessageId,
+      googleDataRoute: options?.googleDataRoute,
     },
     fn,
   );
@@ -80,6 +85,7 @@ export function setToolContext(
     turnMetrics: options?.turnMetrics,
     userMessage: options?.userMessage,
     assistantMessageId: options?.assistantMessageId,
+    googleDataRoute: options?.googleDataRoute,
   });
 }
 
@@ -97,6 +103,11 @@ export function getAssistantMessageIdForTools(): string | undefined {
 export function toolCallIdFromExecuteContext(ctx: unknown): string | undefined {
   const id = (ctx as { agent?: { toolCallId?: unknown } } | undefined)?.agent?.toolCallId;
   return typeof id === "string" && id ? id : undefined;
+}
+
+/** Model route of the current turn, when a model turn is running. */
+export function getGoogleDataRouteForTools(): GoogleDataRouteContext | undefined {
+  return asyncLocalStorage.getStore()?.googleDataRoute;
 }
 
 /** Mini-app id from the open app tab (UI focus), when available. */

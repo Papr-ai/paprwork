@@ -181,15 +181,7 @@ export class ChatSessionManager {
         break;
       }
 
-      case "moonshot": {
-        const { createMoonshotChatModel } = await import("../utils/moonshotProvider.js");
-        const { normalizeMoonshotModelId } = await import("../utils/moonshotModel.js");
-        model = await createMoonshotChatModel(normalizeMoonshotModelId(config.model), {
-          apiKey: config.apiKey,
-        });
-        break;
-      }
-
+      case "moonshot":
       case "openrouter":
         throw new Error(
           "OpenRouter models run through Papr. Sign in to Papr to use them.",
