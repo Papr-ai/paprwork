@@ -10,8 +10,11 @@ import { dueLabel } from "../../../../src/core/collab/promised";
 import { type OnReview } from "./BriefCards";
 import { itemTitle, type BriefItem, type Section } from "./brief";
 import { openChat } from "./focusApi";
+import { AgentIcon } from "./icons";
 import { isQuiet, quietDays } from "../../../../src/core/collab/quiet";
 import type { FeedAsk } from "./asks";
+import { looksDone } from "../../../../src/core/collab/looksDone";
+import { byRank } from "../../../../src/core/collab/rank";
 
 const first = (n: string) => String(n || "").split(/\s+/)[0] || n;
 const since = (iso?: string | null) => (iso ? (Date.now() - Date.parse(iso) < 60_000 ? "just now" : ago(iso)) : "");
@@ -59,8 +62,28 @@ function Row({ w, ui, open, setOpen, quiet }: { w: FeedWaiting; ui: NeedsUi; ope
 
 /** Waiting on vs Gone quiet (no word in 2 weeks: folded, not counted). */
 export function splitWaiting(all: FeedWaiting[], now = Date.now()) {
-  const quiet = all.filter((w) => isQuiet(w, now));
-  return { live: all.filter((w) => !quiet.includes(w)), quiet };
+  const done = all.filter((w) => looksDone(w));
+  const quiet = all.filter((w) => !done.includes(w) && isQuiet(w, now));
+  const live = byRank(all.filter((w) => !done.includes(w) && !quiet.includes(w)), (w) => ({ due: w.due ?? w.promisedAt?.slice(0, 10) }));
+  return { live, quiet, done };
+}
+
+/** Their latest word says it's finished: one tap closes them all. Not counted. */
+function LooksDone({ items, ui }: { items: FeedWaiting[]; ui: NeedsUi }) {
+  if (!items.length) return null;
+  const close = (w: FeedWaiting) => void ui.run(w.id, "followup", { itemId: w.id, kind: "close" });
+  return (
+    <section className="hdone">
+      <header><i className="hpen-mk"><AgentIcon /></i><b>Pen thinks {items.length === 1 ? "this one is" : `these ${items.length} are`} done</b><span>Not counted</span>
+        <button type="button" className="hgo" onClick={() => items.forEach(close)}>{items.length === 1 ? "Close it" : "Close all"}</button></header>
+      {items.map((w) => (
+        <div key={w.id} className="hdone-row">
+          <span className="hwait-who">{first(w.toName)}</span><b>{w.title}</b><em>“{w.reply}”</em>
+          <button type="button" className="hquiet" onClick={() => close(w)}>Close</button>
+        </div>
+      ))}
+    </section>
+  );
 }
 
 /** An ask to you where you asked them something back: their move now. Open chat to keep going. */
@@ -99,13 +122,14 @@ export function WaitingSection({ feed, ui, notes, onReview }: { feed: FocusFeed;
   const [open, setOpen] = useState<string | null>(null);
   const [showQuiet, setShowQuiet] = useState(false);
   const said = (notes?.items ?? []).filter((i) => !i._review);
-  const { live, quiet } = splitWaiting(feed.waiting);
+  const { live, quiet, done } = splitWaiting(feed.waiting);
   const theirs = feed.theirTurn ?? [];
   if (!feed.waiting.length && !said.length && !theirs.length) return null;
   return (
     <section className="hsec hwait" id="waiting">
       {live.map((w) => <Row key={w.id} w={w} ui={ui} open={open === w.id} setOpen={setOpen} />)}
       {theirs.map((a) => <TheirTurn key={a.id} a={a} ui={ui} />)}
+      <LooksDone items={done} ui={ui} />
       {quiet.length ? <>
         <button type="button" className="t3link hwait-notes hwait-quiet" aria-expanded={showQuiet} onClick={() => setShowQuiet(!showQuiet)}
           title="No word in 2 weeks. Not counted. Nudge or Close them.">Gone quiet {quiet.length} · {showQuiet ? "Hide" : "Show"}</button>
