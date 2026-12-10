@@ -12,7 +12,10 @@ import type { FocusAck, FocusFeed } from "../focusBridge";
 import { useNeedsUi } from "./useNeedsUi";
 import { TodayView } from "./TodayView";
 import { TasksView, type TaskFilter } from "./TasksView";
-import { AlsoNeeds, useMenu } from "./NeedsSection";
+import { AlsoNeeds, NeedHero, useMenu } from "./NeedsSection";
+import { askItem } from "./PlanSection";
+import { narrow, TaskFilter as PickFilter, type Pick } from "./TaskFilter";
+import { dueRank } from "../../../../src/core/collab/dueTag";
 import { goalFor } from "./useNeedsUi";
 import { GoalDetail } from "./GoalDetail";
 import { EditThree } from "./EditThree";
@@ -40,6 +43,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const [tab, setTab] = useState<"today" | "tasks">(() => (takePendingFocusAsks() ? "tasks" : "today"));
   const [scrollTo, setScrollTo] = useState<string | null>(null);
   const [filter, setFilter] = useState<TaskFilter>("need");
+  const [pick, setPick] = useState<Pick>(null);
   const menu = useMenu();
   const openAsks = useCallback(() => { setSub(null); setTab("tasks"); setFilter("need"); setScrollTo(null); setTimeout(() => setScrollTo("asked"), 0); }, []);
   // The Pen count on the rail opens All tasks at Asked of you.
@@ -99,7 +103,17 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   // Need you: teammates' asks plus notices from apps and Papr (an ask's own notice is the ask, not counted twice).
   const notices = feed.needs.filter((n) => !n.mention);
   const needCount = feed.asks.length + notices.length;
-  const waitCount = splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0) + (notes?.items?.filter((i) => !i._review).length ?? 0);
+  // Tasks lists, narrowed by the People / Apps dropdown. The tab badge and Today keep the full count.
+  const nf = narrow(feed, pick);
+  const nNotices = nf.needs.filter((n) => !n.mention);
+  // Need you leads with one card: a blocker, else the most urgent ask (late first), else the first notice.
+  const asksByDue = [...nf.asks].sort((x, y) => dueRank(x.due) - dueRank(y.due));
+  const blocker = nNotices.find((n) => n.urgent);
+  const first = blocker ?? (asksByDue[0] ? askItem(asksByDue[0], nf) : nNotices[0]);
+  const restAsks = { ...nf, asks: blocker ? nf.asks : nf.asks.filter((a) => a.id !== asksByDue[0]?.id) };
+  const restNotices = nNotices.filter((n) => n.key !== first?.key);
+  const said = pick ? 0 : notes?.items?.filter((i) => !i._review).length ?? 0;
+  const waitCount = splitWaiting(nf.waiting).live.length + (nf.theirTurn?.length ?? 0) + said;
   const canPrev = b.idx < b.dates.length - 1, canNext = b.idx > 0;
   const peek = (i: number) => (b.dates[i] ? fmtDay(b.dates[i]) : "");
 
@@ -132,10 +146,12 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
         ) : tab === "tasks" ? (
           <div id="view-tasks"><TasksView decisions={decisions} onReview={(i, n) => void onReview(i, n)} data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
-            filter={filter} onFilter={setFilter} asks={needCount} waits={waitCount}
-            asked={<><AskedOfYou feed={feed} ui={ui} planIds={planIds} />
-              <AlsoNeeds title="From apps and Papr" items={notices} feed={feed} ui={ui} goalOf={(i) => goalFor(i, d.three)} menu={menu} /></>}
-            waiting={<WaitingSection feed={feed} ui={ui} notes={notes} onReview={(i, n) => void onReview(i, n)} />} /></div>
+            filter={filter} onFilter={setFilter} asks={nf.asks.length + nNotices.length} waits={waitCount}
+            pick={<PickFilter feed={feed} value={pick} onChange={setPick} />}
+            asked={<>{first ? <NeedHero i={first} feed={nf} ui={ui} goal={goalFor(first, d.three)} menu={menu} /> : null}
+              <AskedOfYou feed={restAsks} ui={ui} planIds={planIds} />
+              <AlsoNeeds title="From apps and Papr" items={restNotices} feed={nf} ui={ui} goalOf={(i) => goalFor(i, d.three)} menu={menu} /></>}
+            waiting={<WaitingSection feed={nf} ui={ui} notes={pick ? null : notes} onReview={(i, n) => void onReview(i, n)} />} /></div>
         ) : (
           <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks} />
         )}
