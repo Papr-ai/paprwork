@@ -31,6 +31,7 @@ import {
 } from "../../utils/subscriptionPlanUsage";
 import { ContextMeteredCostHero } from "./ContextMeteredCostHero";
 import { ContextPlanUsageHero } from "./ContextPlanUsageHero";
+import { payerLabel, payerTitle, type ChatPayer } from "./ChatPayer";
 import "./ContextMeter.css";
 
 interface ContextUsagePanelProps {
@@ -45,6 +46,8 @@ interface ContextUsagePanelProps {
   /** Whose allowance `planUsage` describes, or null on an API key. */
   planProvider: PlanProvider | null;
   chatModelId: string;
+  /** Who pays for this chat; null = your own key or a local model (nothing shown). */
+  payer?: ChatPayer;
   onRetryBreakdown: () => void;
   onClose: () => void;
   /** A segment id opens the inspector already on that section. */
@@ -86,6 +89,7 @@ export const ContextUsagePanel: React.FC<ContextUsagePanelProps> = ({
   planUsage,
   planProvider,
   chatModelId,
+  payer = null,
   onRetryBreakdown,
   onClose,
   onOpenFullInspector,
@@ -113,7 +117,13 @@ export const ContextUsagePanel: React.FC<ContextUsagePanelProps> = ({
         <header className="ctx-panel__head">
           <span className="ctx-panel__title">Context</span>
           {live ? <span className="ctx-panel__live">Live</span> : null}
-          <span className="ctx-panel__model">{meter.model}</span>
+          <span
+            className="ctx-panel__model"
+            title={payer ? payerTitle(payer) : undefined}
+          >
+            {meter.model}
+            {payer ? ` · ${payerLabel(payer)}` : ""}
+          </span>
           <button
             type="button"
             className="ctx-panel__close"

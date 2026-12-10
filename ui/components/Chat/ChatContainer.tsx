@@ -303,7 +303,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
   /**
    * Who pays for this chat, shown on the model pill (provider mark = your plan) and next to the
-   * context circle ("Subscription" / "Papr credits"). null = your own key or a local model.
+   * context card ("Subscription" / "Papr credits"). null = your own key or a local model.
    */
   const payer = useMemo<ChatPayer>(() => {
     const p = selectedModel.provider;

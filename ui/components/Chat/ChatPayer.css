@@ -13,17 +13,3 @@
   -webkit-mask-size: contain;
   mask-size: contain;
 }
-
-.ctx-meter__payer {
-  margin-left: 2px;
-  padding-right: 2px;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  color: var(--text-secondary);
-}
-
-@media (max-width: 520px) {
-  .ctx-meter__payer { display: none; }
-}
