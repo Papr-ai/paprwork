@@ -1,3 +1,4 @@
+import { CARD_CSS } from "../../../resources/mini-app-sdk/papr-card-style.js";
 import { describe, expect, it } from "vitest";
 import vm from "node:vm";
 import { renderBuildCardHtml } from "./buildCard.js";
@@ -73,6 +74,11 @@ describe("build view", () => {
     expect(h).toContain("+3 done");
     expect(h).not.toContain(">Step 0<");
     expect(h).toContain(">Step 3<");
+  });
+
+  it("raster icons fill the tile and are never inverted in dark mode", () => {
+    expect(CARD_CSS).toMatch(/\[data-theme=dark\] \.pt-ic:not\(\.pt-photo\) img\{filter:invert\(1\)\}/);
+    expect(CARD_CSS).toMatch(/\.pt-ic\.pt-photo\{[^}]*inset:0/);
   });
 
   it("live line wraps to two lines and ends in an ellipsis instead of one clipped line", () => {
