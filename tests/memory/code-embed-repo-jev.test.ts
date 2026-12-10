@@ -97,3 +97,28 @@ describe("grep target that does not exist yet", () => {
     expect(r.askRepo).toBeUndefined();
   });
 });
+
+import { isExactLookupHit } from "../../src/core/tools/codeEmbed/hitFilter.js";
+import { gitListFiles, MAX_REPO_JSON_BYTES } from "../../src/core/tools/codeEmbed/repos.js";
+
+describe("exact lookup hit -> no semantic block", () => {
+  const out = "src/a.ts:12: export const MAX_FILE_BYTES = 1\n";
+  test.each(["MAX_FILE_BYTES", "handleLogin", "codeEmbed.repoGrep", "\"Groq returned empty — falling\""])("exact: %s", (p) =>
+    expect(isExactLookupHit(p, out)).toBe(true));
+  test.each(["login|auth", "llama-3.3.*", "foo", "def \\w+"])("exploring: %s", (p) => expect(isExactLookupHit(p, out)).toBe(false));
+  test("no grep output -> keep the block", () => expect(isExactLookupHit("handleLogin", "")).toBe(false));
+});
+
+describe("repo index skips data", () => {
+  test("data paths and big JSON never indexed; config JSON and code kept", () => {
+    const root = repo({
+      "src/a.ts": "export const a = 1\n",
+      "package.json": "{}",
+      "mteb_results/x/model_meta.json": "{}",
+      "training/data_v2/c.json": "{}",
+      "big.json": "x".repeat(MAX_REPO_JSON_BYTES + 1),
+    });
+    const files = gitListFiles(root, () => ["src/a.ts", "package.json", "mteb_results/x/model_meta.json", "training/data_v2/c.json", "big.json"].join("\0"));
+    expect(files.map((f) => f.rel).sort()).toEqual(["package.json", "src/a.ts"]);
+  });
+});

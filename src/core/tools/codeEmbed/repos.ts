@@ -14,6 +14,10 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { isIndexable, SKIP_DIRS } from "./codeIndexer.js";
+import { isDataFile } from "./hitFilter.js";
+
+/** JSON over this size in a repo is data (eval dumps, fixtures, lockfile-like manifests), not code: never indexed. */
+export const MAX_REPO_JSON_BYTES = 200_000;
 
 export const MAX_REPO_FILES = 15_000;
 
@@ -160,6 +164,8 @@ export function gitListFiles(
       continue;
     }
     if (!st.isFile() || isDataless(st) || !isIndexable(rel, st.size)) continue;
+    // Generated data shares words with every query and crowds real code out of the top hits.
+    if (isDataFile(rel) || (/\.json$/i.test(rel) && st.size > MAX_REPO_JSON_BYTES)) continue;
     files.push({ rel, abs, mtimeMs: st.mtimeMs, size: st.size });
   }
   return files;

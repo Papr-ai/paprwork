@@ -1190,7 +1190,10 @@ async function executeBashCommandInner(
         const { isSingleFileGrep, shownHits } = await import("./codeEmbed/hitFilter.js");
         const target = (grepInfo ?? contextGrep ?? repoGrep)!.path;
         const workDir = cwd ? cwd.replace(/^~(?=\/|$)/, os.homedir()) : undefined;
-        const shown = isSingleFileGrep(target, workDir) ? [] : shownHits(dev.hits, { grepStdout: stdout || "" });
+        const { isExactLookupHit } = await import("./codeEmbed/hitFilter.js");
+        // A repo grep that found the exact name/string it asked for: the semantic block only adds noise.
+        const exact = !!repoGrep && isExactLookupHit(repoGrep.pattern, stdout || "");
+        const shown = isSingleFileGrep(target, workDir) || exact ? [] : shownHits(dev.hits, { grepStdout: stdout || "" });
         if (shown.length) {
           const block = deviceHitsBlock({ ...dev, hits: shown });
           memoryResults = memoryResults ? `${block}\n${memoryResults}` : block;

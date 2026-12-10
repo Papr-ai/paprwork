@@ -99,3 +99,18 @@ export function shownHits<T extends { path: string; score: number; jev?: number 
       !sameFile(h.path, matched),
   );
 }
+
+/**
+ * The grep looked up one exact name or string and found it: the semantic block adds nothing (the agent already has
+ * the definition/usages). True for a distinctive identifier (`handleLogin`, `MAX_FILE_BYTES`, `foo.bar`) or a plain
+ * literal phrase with no regex syntax, when grep printed at least one match.
+ */
+export function isExactLookupHit(pattern: string, grepStdout: string): boolean {
+  if (!grepStdout.trim()) return false;
+  const p = pattern.trim().replace(/^(["'])(.*)\1$/, "$2");
+  if (!p || p.length > 80) return false;
+  if (/[|*+?()[\]{}^$\\]/.test(p)) return false; // regex / alternation: the agent is exploring
+  if (/^[A-Za-z_$][\w$]*(?:[.:]{1,2}[A-Za-z_$][\w$]*)*$/.test(p)) return /[_.:]|[a-z][A-Z]|^[A-Z]{2,}/.test(p) || p.length >= 12;
+  // A literal phrase (an error message, a log line) found verbatim.
+  return /\s/.test(p) && p.length >= 16;
+}
