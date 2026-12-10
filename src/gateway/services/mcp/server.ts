@@ -139,8 +139,8 @@ export const MCP_INSTRUCTIONS =
   "papr_list_jobs shows what each does and which inputs to pass; papr_run_job runs one.\n" +
   "5. Ask Pen: Papr's agent, for research, the user's memory, or multi-step work no single tool covers.\n" +
   "6. Account: who the user is, usage, credits, plan and workspaces.\n" +
-  "Artifacts: Database and Automations make artifacts you draw in this chat far more powerful. Give an artifact real data that persists " +
-  "across chats, and jobs that fetch, enrich, research or write on a schedule, then show the results in the artifact. " +
+  "Artifacts and sites: you draw the UI (a Claude artifact, a ChatGPT site or canvas); Papr is its backend. Database and Automations make them far more powerful: " +
+  "real data that persists across chats, and jobs that fetch, enrich, research or write on a schedule, with results shown in your artifact or site. " +
   "Use an existing app's database and jobs, or add to them, and use them right away.\n" +
   "Confirm with the user before papr_build, papr_db_write, papr_run_job or anything that spends money.";
 

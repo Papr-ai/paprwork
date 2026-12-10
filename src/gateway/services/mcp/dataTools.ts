@@ -97,7 +97,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     "papr_db_schema",
     {
       title: "Database · Schema",
-      description: "Tables and columns in a Papr database. Call before papr_db_query or papr_db_write. Papr databases are real, persistent data: use them to back artifacts you draw in this chat, not just Papr apps.",
+      description: "Tables and columns in a Papr database. Call before papr_db_query or papr_db_write. Papr databases are real, persistent data: use them as the backend for artifacts or sites you draw in this chat, not just Papr apps.",
       inputSchema: z.object(appInput),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -225,7 +225,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     {
       title: "Automations · List jobs",
       description:
-        "The automations (jobs) behind a Papr app: Python/Node scripts or agent jobs, on demand or scheduled. Their results land in the database, so an artifact can show them. Lists id, name, status, schedule, whether it needs Papr Work desktop, " +
+        "The automations (jobs) behind a Papr app: Python/Node scripts or agent jobs, on demand or scheduled. Their results land in the database, so an artifact or site can show them. Lists id, name, status, schedule, whether it needs Papr Work desktop, " +
         "and its inputs: the param names papr_run_job accepts (pass them in params). A job with no inputs runs as-is.",
       inputSchema: z.object(appInput),
       annotations: { readOnlyHint: true, openWorldHint: false },
