@@ -34,9 +34,10 @@ export async function setupCollabHandlers(ws: WebSocket, message: WSMessage): Pr
         if (typeof p.itemId !== "string" || !p.itemId) throw new Error("itemId required");
         const reply = typeof p.reply === "string" && p.reply.trim() ? p.reply.trim().slice(0, 4000) : undefined;
         const { answerMention } = await import("../services/collab/mentions.js");
-        const { asksBack } = await import("../../core/collab/replyMove.js");
-        const theirs = status === "open" && (p.needsReply === true || asksBack(reply));
-        const m = await answerMention(p.itemId, status, reply, theirs);
+        const { answerOutcome } = await import("../../core/collab/replyMove.js");
+        // A question back stays open as their turn (Waiting on), even from Send, which says done.
+        const out = answerOutcome(status, reply, p.needsReply === true);
+        const m = await answerMention(p.itemId, out.status, reply, out.theirs);
         sendResponse(ws, { id: message.id, success: true, data: { status: m.status, progress: m.progress ?? null } });
         return;
       }
