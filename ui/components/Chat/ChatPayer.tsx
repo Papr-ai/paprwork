@@ -1,7 +1,7 @@
 /**
  * Who pays for a chat turn, shown in the composer:
  *   - model pill: a small Claude/ChatGPT mark when it runs on your subscription
- *   - next to the context circle: "Subscription" or "Papr credits", in words, no hover needed
+ *   - context card header, after the model: "Subscription" or "Papr credits"
  * Your own API key or a local model shows nothing (you already know you set that up).
  *
  * The mark is one color (currentColor via CSS mask), so it follows dark/light mode and stays quiet.
