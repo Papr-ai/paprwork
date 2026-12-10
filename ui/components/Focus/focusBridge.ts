@@ -50,8 +50,10 @@ function buildFeed(needs: Notice[], reasons: Record<string, string>, later: Noti
   cards: Record<string, Card>, waiting: Waiting[], goals: Record<string, string | null>, team: Teammate[], asks: FeedAsk[] = []) {
   const people = [...new Set([...peopleOf(waiting, cards), ...asks.map((a) => a.fromName)].filter(Boolean))];
   return {
-    /** Every open ask to you, ranked by Pen + Jev (the server's order). */
-    asks,
+    /** Every open ask to you where the move is yours, ranked by Pen + Jev (the server's order). */
+    asks: asks.filter((a) => !a.theirs),
+    /** Asks to you where you asked them something back: their turn, shown under Waiting on. */
+    theirTurn: asks.filter((a) => a.theirs),
     needs: needs.map((n) => item(n, reasons[n.key] ?? "", cards[mentionId(n) ?? ""], goals[n.key])),
     later: later.map((n) => ({ key: n.key, title: n.title, when: whenLabel(n.laterUntil!) })),
     muted: muted.map((m) => ({ id: m.id, name: sourceDef(m.id)?.name ?? "This source", until: muteEndLabel(m.until as string) })),
