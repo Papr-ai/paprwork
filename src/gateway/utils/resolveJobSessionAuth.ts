@@ -163,6 +163,11 @@ export async function resolveAuthRefusalRetry(
   const { findReachableProvider } = await import("./reachableProvider.js");
   const next = await findReachableProvider(autoRefusedProviders());
   if (!next) return null;
+  if (next.creds.usePaprProxy) {
+    const { proxyFallbackAllowed } = await import("../services/notifications/proxyConsent.js");
+    const name = refusedProvider === "anthropic" ? "Claude" : "ChatGPT";
+    if (!(await proxyFallbackAllowed(`Your ${name} sign-in was refused.`))) return null;
+  }
   return keepOAuthOnSupportedModel({
     provider: next.provider,
     model: next.model,

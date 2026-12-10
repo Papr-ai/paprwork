@@ -3093,7 +3093,11 @@ export class AgentService {
             if (isProviderAuthError(errorText)) {
               markAutoProviderRefused(config.provider);
               const { findReachableProvider } = await import("../utils/reachableProvider.js");
-              const next = await findReachableProvider(autoRefusedProviders());
+              let next = await findReachableProvider(autoRefusedProviders());
+              if (next?.creds.usePaprProxy) {
+                const { proxyFallbackAllowed } = await import("./notifications/proxyConsent.js");
+                if (!(await proxyFallbackAllowed(`Your ${config.provider === "anthropic" ? "Claude" : "ChatGPT"} sign-in was refused.`))) next = null;
+              }
               if (next) {
                 console.warn(
                   `[AgentService] Auto: ${config.provider} refused its credential — retrying on ${next.provider}. chatId=${chatId}`,
