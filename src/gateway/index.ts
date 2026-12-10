@@ -1,5 +1,7 @@
 // Must stay first: prefer post-quantum TLS before any connection opens.
 import "./utils/postQuantumTls.js";
+// Windows: bundled Git on PATH before anything spawns `git` (spawn git ENOENT).
+import { gatewayGitAvailable } from "./utils/windowsGitPath.js";
 import { recordGatewayHealthEvent } from "./services/gatewayHealthEvents.js";
 /**
  * Gateway Process Entry Point
@@ -619,6 +621,7 @@ async function startGateway(): Promise<void> {
       const eventLoopLagMs = Math.round(sampleEventLoopLagMs(false));
       res.json({
         status: gatewayReady ? "ok" : "starting",
+        git: gatewayGitAvailable(),
         timestamp: Date.now(),
         ...(syncBusy ? { syncBusy: true } : {}),
         ...(eventLoopLagMs >= 200 ? { eventLoopLagMs } : {}),

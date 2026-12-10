@@ -26,13 +26,21 @@ if ($LASTEXITCODE -ne 0) { throw "agent shell checks failed" }
 
 $app = Get-ChildItem $dir -Filter "*.exe" | Where-Object { $_.Name -notmatch "Uninstall" } | Select-Object -First 1
 Write-Host "Launching $($app.FullName)"
+# Launch like a user with no Git: strip every Git dir from PATH (runners ship Git),
+# so the gateway can only find git via the bundled resources\git.
+$savedPath = $env:PATH
+$env:PATH = ($env:PATH -split ";" | Where-Object { $_ -and $_ -notmatch "\\Git\\" -and -not (Test-Path (Join-Path $_ "git.exe")) }) -join ";"
+if (Get-Command git -ErrorAction SilentlyContinue) { throw "test setup: git still on PATH" }
 $p = Start-Process -FilePath $app.FullName -PassThru
-$ok = $false
+$env:PATH = $savedPath
+$ok = $false; $r = $null
 for ($i = 0; $i -lt 60; $i++) {
   Start-Sleep -Seconds 3
-  try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:18789/health" -TimeoutSec 3; Write-Host "gateway /health: $($r | ConvertTo-Json -Compress)"; $ok = $true; break } catch {}
+  try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:18789/health" -TimeoutSec 3; if ($r.git -ne $null) { Write-Host "gateway /health: $($r | ConvertTo-Json -Compress)"; $ok = $true; break } } catch {}
 }
 Get-Process | Where-Object { $_.Path -like "$dir*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 if (-not $ok) { throw "installed app never answered /health" }
+if ($r.git -ne $true) { throw "gateway cannot spawn git without a system Git (cloud install would fail: spawn git ENOENT)" }
+Write-Host "gateway finds bundled git with no system Git: OK"
 Start-Process -FilePath "$dir\Uninstall Papr Work.exe" -ArgumentList "/S" -Wait -ErrorAction SilentlyContinue
 Write-Host "Windows installer E2E: OK"
