@@ -1132,3 +1132,7 @@
 .fpage-shell .hwait-btns { display: flex; align-items: center; gap: 2px; flex: none; }
 .fpage-shell .hwait-btns .hmenu, .fpage-shell .hcard-a .hmenu { margin-left: 0; }
 @media (max-width: 640px) { .fpage-shell .hwait-top { align-items: flex-start; } .fpage-shell .hwait-btns { padding-top: 8px; } }
+
+/* One "do it with Pen" button everywhere: Pen mark + "Work on it". */
+.fpage-shell .hfocus-primary, .fpage-shell .hpen-go { display: inline-flex; align-items: center; gap: 6px; }
+.fpage-shell .hfocus-primary svg, .fpage-shell .hpen-go svg, .fpage-shell .hgoal-work svg { width: 14px; height: 14px; flex: none; }

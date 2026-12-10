@@ -11,7 +11,7 @@ import { type OnReview } from "./BriefCards";
 import { byRank } from "../../../../src/core/collab/rank";
 import { DueChip } from "./DueChip";
 import { goalLabel } from "./fmt";
-import { TaskCheckIcon } from "./icons";
+import { AgentIcon, TaskCheckIcon } from "./icons";
 
 type Todo = { kind: "task"; t: Task; due: string | null } | { kind: "decide"; i: BriefItem; due: string | null };
 
@@ -46,7 +46,7 @@ function DecideRow({ i, onReview }: { i: BriefItem; onReview: OnReview }) {
     <div className="hrow hdecide">
       <i className="hdecide-mk" aria-hidden>?</i>
       <div className="hrt"><b>{itemTitle(i)}</b>{i.why ? <span>{i.why}</span> : null}</div>
-      <button type="button" className="hquiet is-on" onClick={() => openChat(agentPrompt(i))}>Decide with Pen</button>
+      <button type="button" className="hquiet is-on hpen-go" onClick={() => openChat(agentPrompt(i))}><AgentIcon />Work on it</button>
       <button type="button" className="hquiet" title="Decided, or not mine to decide" onClick={() => onReview(i, "complete")}>Close</button>
     </div>
   );
@@ -63,7 +63,7 @@ function NextCard({ x, three, onChanged, onReview }: { x: Todo; three: FocusGoal
       <h3>{title}</h3>
       {x.kind === "decide" && x.i.why ? <p>{x.i.why}</p> : null}
       <div className="hfocus-acts">
-        <button type="button" className="hfocus-primary" onClick={start}>{x.kind === "decide" ? "Decide with Pen" : "Start in chat"}</button>
+        <button type="button" className="hfocus-primary" onClick={start}><AgentIcon />Work on it</button>
         <button type="button" className="hfocus-ghost" onClick={() => void done()}>{x.kind === "decide" ? "Close" : "Mark done"}</button>
       </div>
     </section>

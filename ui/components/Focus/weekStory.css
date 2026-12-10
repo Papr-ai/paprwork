@@ -130,11 +130,12 @@
 
 /* Click-through: no timer. The bar shows where you are; ‹ › step. */
 .fpage-shell .wks-bar i.now b { width: 100%; animation: none; }
-.fpage-shell .wks-count { margin-left: auto; font-size: 12px; opacity: .7; font-variant-numeric: tabular-nums; }
+.fpage-shell .wks-pager { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.fpage-shell .wks-count { min-width: 40px; text-align: center; font-size: 12.5px; color: var(--soft, #5d6675); font-variant-numeric: tabular-nums; }
 .fpage-shell .wks-nav { position: relative; z-index: 4; align-self: center; width: 30px; height: 30px; border: 0; border-radius: 50%; cursor: pointer; padding: 0;
-  display: grid; place-items: center; font: 500 20px/1 var(--font); color: #fff; background: rgba(255,255,255,.14); backdrop-filter: blur(8px); transition: background .15s, transform .15s; }
-.fpage-shell .wks-nav:hover { background: rgba(255,255,255,.26); transform: scale(1.06); }
-.fpage-shell .wks-nav:disabled { opacity: .3; cursor: default; transform: none; background: rgba(255,255,255,.14); }
+  display: grid; place-items: center; font: 500 20px/1 var(--font); color: var(--text, #fff); background: rgba(127,127,127,.16); transition: background .15s, transform .15s; }
+.fpage-shell .wks-nav:hover { background: rgba(127,127,127,.28); transform: scale(1.06); }
+.fpage-shell .wks-nav:disabled { opacity: .3; cursor: default; transform: none; background: rgba(127,127,127,.16); }
 .fpage-shell .wks-nav:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* v2 cards: where the time went, agents, people, decisions (+ your own words), and the goal questions. */
