@@ -1,0 +1,58 @@
+/* Gmail/Drive blocked: one line, two buttons side by side. Matches the key card glass. */
+
+.gdata-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 380px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--rail-card, var(--bg-secondary));
+  border: 1px solid var(--rail-card-line, var(--border-color));
+  color: var(--rail-ink, var(--text-primary));
+  font-size: 13px;
+}
+
+.gdata-card__text {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.gdata-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gdata-card__btn {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--rail-line, var(--border-color));
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.gdata-card__btn:hover:not(:disabled) {
+  background: var(--rail-row-hover, var(--bg-hover));
+}
+
+.gdata-card__btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.gdata-card__btn--primary {
+  border-color: transparent;
+  background: var(--rail-blue, var(--accent-color));
+  color: #fff;
+}
+
+.gdata-card__btn--primary:hover:not(:disabled) {
+  background: var(--rail-blue, var(--accent-color));
+  filter: brightness(1.08);
+}

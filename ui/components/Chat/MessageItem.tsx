@@ -40,6 +40,7 @@ import {
   type KeySubmitScope,
 } from "./KeyRequestCard";
 import { MiniChatCard } from "./MiniChatCard";
+import { GoogleDataBlockedCard, parseGoogleDataBlocked, type GoogleDataBlockedData } from "./GoogleDataBlockedCard";
 import { AskUserCard, parseAskUser, type AskUserData } from "./AskUserCard";
 import { Markdown } from "../common/Markdown";
 import { MessageAttachments } from "./MessageAttachments";
@@ -203,6 +204,7 @@ function renderSequence(
       Parameters<typeof KeyRequestCard>[0]["data"]
     >();
     let askUserData: AskUserData | null = null;
+    let googleBlocked: GoogleDataBlockedData | null = null;
     const generatedMediaItems: GeneratedMediaGalleryItem[] = [];
     // Track which jobs/delegations we've already added to exploringItems (to prevent duplicates)
     const addedJobIds = new Set<string>();
@@ -295,6 +297,11 @@ function renderSequence(
 
         if (toolName === "ask_user" && toolCall.result) {
           askUserData = parseAskUser(toolCall.result) ?? askUserData;
+        }
+
+        // Gmail/Drive refused (model may train on it) — one card per message
+        if (toolName && toolCall.result) {
+          googleBlocked = parseGoogleDataBlocked(toolName, toolCall.result) ?? googleBlocked;
         }
 
         // Parse request_key – show card when key is requested
@@ -520,6 +527,10 @@ function renderSequence(
 
     if (askUserData) {
       elements.push(<AskUserCard key="ask-user" data={askUserData} chatId={chatId} open={askOpen} />);
+    }
+
+    if (googleBlocked) {
+      elements.push(<GoogleDataBlockedCard key="google-data-blocked" data={googleBlocked} chatId={chatId} />);
     }
 
     // Job status cards are rendered INLINE inside exploring card (after run_job tool)

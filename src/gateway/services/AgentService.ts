@@ -738,6 +738,28 @@ export class AgentService {
         `[AgentService] Auto → ${config.model}${config.reasoning?.effort ? "/" + config.reasoning.effort : ""} (capability=${autoRoute?.decision.capability ?? "fallback"}, effort=${autoRoute?.decision.effort ?? "-"})`,
       );
     }
+    // A chat that already holds Gmail/Drive content re-sends it every turn, so
+    // switching it to a route that may train on it is refused (Google Limited Use).
+    {
+      const guard = await import("./googleDataGuard/index.js");
+      if (guard.chatHasGoogleData(chatId)) {
+        const decision = await guard.decideGoogleDataAccess({
+          provider: config.provider,
+          authType: config.authType,
+          usePaprProxy: config.usePaprProxy,
+          accessToken: config.authType === "oauth" ? config.apiKey : undefined,
+        });
+        if (!decision.allowed) {
+          yield {
+            type: "error",
+            chatId,
+            payload: { error: decision.message, code: "google_data_blocked", card: decision.card },
+            timestamp: new Date().toISOString(),
+          } as StreamChunk & { chatId: string };
+          return;
+        }
+      }
+    }
     const session = await this.sessionManager.getSession(chatId, config);
     timings.getSession = performance.now() - t;
 
@@ -1595,6 +1617,12 @@ export class AgentService {
         turnMetrics,
         userMessage,
         assistantMessageId,
+        googleDataRoute: {
+          provider: config.provider,
+          authType: config.authType,
+          usePaprProxy: config.usePaprProxy,
+          accessToken: config.authType === "oauth" ? config.apiKey : undefined,
+        },
         ...(focusAppId ? { activeAppId: focusAppId } : {}),
         ...(Object.keys(mergedJobEnv).length > 0
           ? { jobEnv: mergedJobEnv }
@@ -5608,6 +5636,12 @@ ${last15.substring(0, 8_000)}`;
     const jobEnv = collectJobEnvFromProcess();
     setToolContext(chatId, {
       ...(Object.keys(jobEnv).length > 0 ? { jobEnv } : {}),
+      googleDataRoute: {
+        provider: config.provider,
+        authType: config.authType,
+        usePaprProxy: config.usePaprProxy,
+        accessToken: config.authType === "oauth" ? config.apiKey : undefined,
+      },
     });
 
     let thinkingBuffer = "";

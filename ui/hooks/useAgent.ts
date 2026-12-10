@@ -106,6 +106,7 @@ const RATE_LIMIT_EXHAUSTED_ERROR_CODE = "rate_limit_exhausted";
  * invites the user to keep pressing a button that cannot work.
  */
 const PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE = "provider_quota_exhausted";
+const GOOGLE_DATA_BLOCKED_ERROR_CODE = "google_data_blocked";
 const RATE_LIMIT_WAIT_TEXT_PATTERN =
   /\n\n_Rate limited — waiting \d+s before retrying…_\n\n/g;
 
@@ -1405,6 +1406,19 @@ export function useAgent() {
               if (activeRequestId && activeRequestId !== requestId) {
                 return;
               }
+            }
+
+            if (payload.code === GOOGLE_DATA_BLOCKED_ERROR_CODE) {
+              // This chat holds Gmail/Drive content and the picked model may
+              // train on it. The gateway text says what to switch to; show it as-is.
+              setSending(chatId, false);
+              setWaitingForAgentSlot(chatId, false);
+              setConnectionPaused(chatId, false);
+              setFinishingWork(chatId, false);
+              setError(rawError);
+              setLastTurnOutcome(chatId, "providerRefused");
+              untrackActiveStream(chatId);
+              break;
             }
 
             if (payload.code === PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE) {
