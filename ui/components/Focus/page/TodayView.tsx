@@ -12,7 +12,8 @@ import { YourThree } from "./YourThree";
 import { ReviewBanner, useReviewDue } from "./WeekReview";
 import { useNewWeek, WeekBanner } from "./WeekStory";
 import { splitWaiting } from "./WaitingSection";
-import { AlsoNeeds, NeedHero, useMenu, type NeedsUi } from "./NeedsSection";
+import { NeedHero, useMenu, type NeedsUi } from "./NeedsSection";
+import { ArrowIcon } from "./icons";
 import { GoalsEmpty, GoalsTree } from "./GoalsTree";
 import { goalFor } from "./useNeedsUi";
 import { onePlan, pickPlan, unplanned } from "./asks";
@@ -26,9 +27,11 @@ interface Props {
   b: ReturnType<typeof useBrief>; d: FocusData; feed: FocusFeed; ui: NeedsUi; onReview: OnReview;
   open: (view: "goal" | "edit" | "review" | "week", id?: string, opts?: { own?: boolean }) => void;
   openAsks: () => void;
+  /** Updates live in Tasks → Need you; all goals on the Goals tab. Today links there. */
+  openUpdates?: () => void; openGoals?: () => void;
 }
 
-export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
+export function TodayView({ b, d, feed, ui, onReview, open, openAsks, openUpdates = () => undefined, openGoals = () => undefined }: Props) {
   const menu = useMenu();
   const reviewDue = useReviewDue(!!d.three.length);
   const newWeek = useNewWeek();
@@ -77,9 +80,19 @@ export function TodayView({ b, d, feed, ui, onReview, open, openAsks }: Props) {
       <PlanRest rest={plan.slice(1)} feed={feed} ui={ui} onReview={onReview} />
       {today ? <MoreAsks asks={more} onOpen={openAsks} /> : null}
       {today ? <YourThree data={d.state} onOpen={(id) => open("goal", id)} onEdit={() => open("edit")} /> : null}
-      {today ? <AlsoNeeds items={updates} feed={feed} ui={ui} goalOf={(i) => goalFor(i, d.three)} menu={menu} /> : null}
-      <div id="sections">{sections.map((s) => <BriefSection key={`${s.type}-${s.title}`} s={s} onReview={onReview} />)}</div>
-      <div id="goals">{goals()}</div>
+      {today && updates.length ? (
+        <button type="button" className="hneed-note hplan-more" onClick={openUpdates}>
+          <span><b>{updates.length} {updates.length === 1 ? "update" : "updates"} from apps and Papr</b> · {[...new Set(updates.map((u) => u.menu.source))].slice(0, 3).join(", ")}</span>
+          <span className="t3link">Need you <ArrowIcon /></span>
+        </button>
+      ) : null}
+      {today && d.three.length && d.goals && !d.goals.isEmpty ? (
+        <button type="button" className="hneed-note hplan-more" onClick={openGoals}><span><b>All goals</b> · {d.goals.goals.length}</span><span className="t3link">Goals <ArrowIcon /></span></button>
+      ) : <div id="goals">{goals()}</div>}
+      {today && sections.length ? (
+        <details className="hfold hbrief-more"><summary>More from your brief <em>{sections.map((s) => s.title).filter(Boolean).slice(0, 3).join(" · ")}</em></summary>
+          <div id="sections">{sections.map((s) => <BriefSection key={`${s.type}-${s.title}`} s={s} onReview={onReview} />)}</div></details>
+      ) : <div id="sections">{sections.map((s) => <BriefSection key={`${s.type}-${s.title}`} s={s} onReview={onReview} />)}</div>}
     </div>
   );
 }

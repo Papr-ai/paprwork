@@ -27,7 +27,7 @@ function Row({ w, ui, open, setOpen, quiet }: { w: FeedWaiting; ui: NeedsUi; ope
   return (
     <div className={`hwait-row${open || writing ? " is-open" : ""}`}>
       <button type="button" className="hwait-line" aria-expanded={open} onClick={() => { setOpen(open ? null : w.id); setWriting(false); }}>
-        <span className="hwait-who" title={w.toEmail ? `${w.toName} · ${w.toEmail}` : w.toName}>{name}{w.toEmail ? <small>{w.toEmail}</small> : null}</span><b>{w.title}{due}{w.blocks ? <em className="hwait-blocks">blocks {w.blocks}</em> : null}</b>
+        <span className="hwait-who" title={w.toEmail ? `${w.toName} · ${w.toEmail}` : w.toName}>{name}{w.toEmail ? <small>{w.toEmail}</small> : null}</span><b>{w.title}{due}{w.blocks ? <em className="hwait-blocks">blocks {w.blocks}</em> : null}{w.late ? <em className="hdue is-late">late</em> : null}</b>
         <span className={w.late ? "is-late" : ""}>{prog ? "In progress" : "Asked"}{said ? ` · ${said}` : ""}</span>
       </button>
       {open || writing ? (
@@ -103,7 +103,7 @@ export function WaitingSection({ feed, ui, notes, onReview }: { feed: FocusFeed;
   const theirs = feed.theirTurn ?? [];
   if (!feed.waiting.length && !said.length && !theirs.length) return null;
   return (
-    <section className="hsec hwait" id="waiting"><h4>You&apos;re waiting on <em>{live.length + theirs.length + said.length}</em></h4>
+    <section className="hsec hwait" id="waiting">
       {live.map((w) => <Row key={w.id} w={w} ui={ui} open={open === w.id} setOpen={setOpen} />)}
       {theirs.map((a) => <TheirTurn key={a.id} a={a} ui={ui} />)}
       {quiet.length ? <>
