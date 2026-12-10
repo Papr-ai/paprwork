@@ -192,6 +192,12 @@ export async function resolveOAuthRateLimitRetryCredentials(
   // same OAuth token — callers would send it down an API-key route.
   const { resolvePaprProxyAuth } = await import("./keyResolver.js");
   const proxy = await resolvePaprProxyAuth();
+  // Spending Papr credits as a backup needs the person's yes (notifications/proxyConsent.ts).
+  if (proxy) {
+    const { proxyFallbackAllowed } = await import("../services/notifications/proxyConsent.js");
+    const name = authProvider === "anthropic" ? "Claude" : authProvider === "openai" ? "ChatGPT" : String(authProvider);
+    if (!(await proxyFallbackAllowed(`Your ${name} sign-in couldn't run this, and you have no API key.`))) return null;
+  }
   return proxy
     ? { apiKey: proxy.apiKey, authType: "apiKey", usePaprProxy: proxy.usePaprProxy }
     : null;
