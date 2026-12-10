@@ -1721,6 +1721,30 @@ class GatewayProcessSupervisor {
             });
           }
         }
+      } else if (
+        msg &&
+        msg.type === "FORCE_OAUTH_REFRESH" &&
+        typeof msg.requestId === "string" &&
+        (msg.provider === "anthropic" || msg.provider === "openai")
+      ) {
+        // The provider refused a subscription token that has not expired
+        // (renewed elsewhere, e.g. by Claude Code). Renew it now so the turn
+        // that hit the 401 can carry on (gateway keyResolver.forceOAuthRefreshViaIPC).
+        let response;
+        try {
+          const { forceRefreshOAuthToken } =
+            await import("../../dist/electron/electron/ipc/oauth.js");
+          const result = await forceRefreshOAuthToken(
+            msg.provider,
+            typeof msg.rejectedToken === "string" ? msg.rejectedToken : undefined,
+          );
+          response = { success: result.success, accessToken: result.accessToken, error: result.error };
+        } catch (error) {
+          response = { success: false, error: error instanceof Error ? error.message : String(error) };
+        }
+        if (proc === this.process) {
+          proc.send({ type: "FORCE_OAUTH_REFRESH_RESPONSE", requestId: msg.requestId, response });
+        }
       } else if (msg && msg.type === "REQUEST_APP_DEMO_RENDER" && typeof msg.requestId === "string") {
         // App preview video: record the agent-written scene to MP4 (offscreen + WebCodecs).
         let response;
