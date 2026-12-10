@@ -101,7 +101,7 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
   server.registerTool(
     "papr_build",
     {
-      title: "Build or change a Papr app",
+      title: "Apps · Build or change an app",
       description:
         "Ask Pen, Papr's builder, to make or change a Papr app or job, e.g. \"build a CRM for my leads\" or \"add a due-date column to Tasks\". " +
         "Pen works in Papr Cloud and publishes the app; it can take several minutes. Returns a build id right away: " +
@@ -140,7 +140,7 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
   server.registerTool(
     "papr_build_status",
     {
-      title: "Papr build status",
+      title: "Apps · Build status",
       description: "Check a build started with papr_build. When it's done this returns Pen's answer, with the app's link.",
       inputSchema: z.object({ runId: z.string().regex(/^[a-f0-9]{32}$/) }),
       annotations: { readOnlyHint: true, openWorldHint: false },

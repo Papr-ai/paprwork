@@ -128,14 +128,20 @@ export function parseAppRef(
 }
 
 export const MCP_INSTRUCTIONS =
-  "Papr runs the user's ongoing work as apps (outreach, research, ops). Each app's tools open a live card in the chat. " +
-  "Use papr_find_tools to find which app can do a task, then call the tool it names (usually papr_open_app with that view). " +
-  "Use papr_list_apps to see which apps the user has (scope \"community\" for public Papr Community apps), and papr_discover_apps when they want new apps to try. " +
-  "When the user names one item loosely (a video, a lead), call papr_search first and pass its args to the card tool. " +
-  "Cards show the app to the user, not to you: you can't see what a card displays. To answer questions about an app's data, " +
-  "read it yourself with papr_db_schema then papr_db_query (or papr_db_read for private tables) and papr_run_read_action, and its jobs with papr_list_jobs. " +
-  "Never ask the user to read a card to you. " +
-  "To make or change an app or job, use papr_build (Pen builds it in Papr Cloud) and check it with papr_build_status. " +
+  "Papr runs the user's ongoing work. Tools come in six groups; mix them freely as the work grows.\n" +
+  "1. Find (start here): papr_find_tools finds which app or job can already do a task; papr_search finds one item named loosely (a lead, a video) " +
+  "so you can pass its args on; papr_find_companies / papr_enrich_companies look up companies.\n" +
+  "2. Apps: Papr apps with a UI that live in Papr and can be shared. papr_list_apps (scope \"community\" for public apps), papr_discover_apps for new ones, " +
+  "papr_open_app shows a live card. Cards are drawn for the user, not you: read the data yourself (Database) and never ask the user to read a card to you. " +
+  "To build or change an app, use papr_build (Pen builds it in Papr Cloud, takes minutes) and check it with papr_build_status.\n" +
+  "3. Database: real, persistent data in Papr. papr_db_schema first, then papr_db_query (papr_db_read for private tables) and papr_run_read_action; papr_db_write to change rows.\n" +
+  "4. Automations: jobs that do the work. Python/Node scripts or agent jobs (an LLM with tools), on demand or on a schedule. " +
+  "papr_list_jobs shows what each does and which inputs to pass; papr_run_job runs one.\n" +
+  "5. Ask Pen: Papr's agent, for research, the user's memory, or multi-step work no single tool covers.\n" +
+  "6. Account: who the user is, usage, credits, plan and workspaces.\n" +
+  "Artifacts and sites: you draw the UI (a Claude artifact, a ChatGPT site or canvas); Papr is its backend. Database and Automations make them far more powerful: " +
+  "real data that persists across chats, and jobs that fetch, enrich, research or write on a schedule, with results shown in your artifact or site. " +
+  "Use an existing app's database and jobs, or add to them, and use them right away.\n" +
   "Confirm with the user before papr_build, papr_db_write, papr_run_job or anything that spends money.";
 
 /** papr_open_app's reply to Claude. The card is drawn for the user only, so say how to read the data. */
