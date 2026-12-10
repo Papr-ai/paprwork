@@ -131,7 +131,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const waitCount = splitWaiting(nf.waiting).live.length + (nf.theirTurn?.length ?? 0) + said;
   // To do leaves out tasks already shown elsewhere: an ask, Waiting on, their turn, today's plan, a decision.
   const skip = [...feed.asks, ...(feed.theirTurn ?? []), ...feed.waiting].map((x) => x.title)
-    .concat(latest ? pickPlan(latest.sections).priorities.map((p) => String(p.title ?? "")) : [], decisions.map((i) => String(i.title ?? ""))).filter(Boolean);
+    .concat(decisions.map((i) => String(i.title ?? ""))).filter(Boolean);
   const canPrev = b.idx < b.dates.length - 1, canNext = b.idx > 0;
   const peek = (i: number) => (b.dates[i] ? fmtDay(b.dates[i]) : "");
 
@@ -146,7 +146,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           </div>
           <div className="hseg" role="tablist" aria-label="Focus view">
             <button type="button" role="tab" className={tab === "today" ? "on" : ""} aria-selected={tab === "today"} onClick={() => setTab("today")}>Today</button>
-            <button type="button" role="tab" className={tab === "tasks" ? "on" : ""} aria-selected={tab === "tasks"} onClick={() => { setTab("tasks"); void d.reloadTasks(); }}>
+            <button type="button" role="tab" className={tab === "tasks" ? "on" : ""} aria-selected={tab === "tasks"} onClick={() => { setTab("tasks"); setFilter("need"); void d.reloadTasks(); }}>
               Tasks <em title="Need you">{needCount || ""}</em>
             </button>
             <button type="button" role="tab" className={tab === "goals" ? "on" : ""} aria-selected={tab === "goals"} onClick={() => { setTab("goals"); void d.reloadTasks(); void d.reloadGoals(); }}>Goals</button>

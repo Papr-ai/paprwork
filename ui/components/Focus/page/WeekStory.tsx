@@ -178,11 +178,11 @@ export function WeekStoryView({ onClose, onChange, initialWeek, three = [], onPr
               <div className="wks-top">
                 <b>Week in review</b><small>{story.range}</small>
                 <small className="wks-count">{i + 1} / {n}</small>
+                <button type="button" className="wks-nav prev" aria-label="Previous card" disabled={i === 0} onClick={() => go(i - 1)}>‹</button>
+                <button type="button" className="wks-nav next" aria-label="Next card" disabled={i >= n - 1} onClick={() => go(i + 1)}>›</button>
               </div>
               <button type="button" className="wks-tap prev" aria-label="Back" onClick={() => go(i - 1)} />
               {i < n - 1 ? <button type="button" className="wks-tap next" aria-label="Next" onClick={() => go(i + 1)} /> : null}
-              {i > 0 ? <button type="button" className="wks-nav prev" aria-label="Previous card" onClick={() => go(i - 1)}>‹</button> : null}
-              {i < n - 1 ? <button type="button" className="wks-nav next" aria-label="Next card" onClick={() => go(i + 1)}>›</button> : null}
               {m ? <Scene key={`${story.week}-${i}`} m={m} last={i === n - 1} onKeep={() => void keep()} onChange={onChange} />
                 : "d" in card ? <DecideScene key={`${story.week}-d-${card.d.goalId}`} d={card.d} answer={answers[card.d.goalId]} onAnswer={(a) => void answer(card.d, a)} /> : null}
             </div>

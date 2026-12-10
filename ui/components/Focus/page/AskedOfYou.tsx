@@ -18,13 +18,14 @@ function Ask({ a, feed, ui, inPlan }: { a: FeedAsk; feed: FocusFeed; ui: NeedsUi
   const [open, setOpen] = useState(false);
   const notice = feed.needs.some((n) => n.key === a.key);
   const busy = ui.busy === a.key;
-  const tag = inPlan ? "In today's plan" : a.when ? WHEN_LABEL[a.when] : "Pen is checking";
+  const late = dueRank(a.due) < 0;
+  const tag = inPlan ? "In today's plan" : late ? "" : a.when ? WHEN_LABEL[a.when] : "Pen is checking";
   return (
     <article className={`hcard hask${open ? " is-open" : ""}${a.when === "now" ? " is-urgent" : ""}`}>
       <div className="hcard-t" role="button" tabIndex={0} aria-expanded={open}
         onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, textarea")) setOpen(!open); }}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!open); } }}>
-        <span className="hcard-meta"><b className={`hask-when is-${a.when ?? "new"}`}>{tag}</b><Pill name={a.fromName} feed={feed} /><DueChip due={a.due} from={`${a.fromName} asked`} />
+        <span className="hcard-meta">{tag ? <b className={`hask-when is-${a.when ?? "new"}`}>{tag}</b> : null}<Pill name={a.fromName} feed={feed} /><DueChip due={a.due} from={`${a.fromName} asked`} />
           {a.took ? <span>you&apos;re on it</span> : null}{a.goal ? <em className="hchip" title={`Moves ${a.goal}`}>{a.goal}</em> : null}</span>
         <h5>{a.title}</h5>
         {a.why ? <p className="hcard-body">{a.why}</p> : null}
