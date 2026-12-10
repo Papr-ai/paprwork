@@ -6,7 +6,11 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { parseAppBackendManifest } from "../services/appRuntime/appBackendManifest.js";
 import { BACKEND_FOLDER } from "./appBackendScaffold.js";
-import { extractVaultEnvReferences } from "./miniAppBackendLint.js";
+import {
+  extractSelfSetEnvNames,
+  extractVaultEnvReferences,
+  readBackendSources,
+} from "./miniAppBackendLint.js";
 
 export interface BackendManifestKeySyncResult {
   updated: boolean;
@@ -77,7 +81,8 @@ export async function syncBackendManifestVaultKeys(
   const handlerRelative = normalizeHandlerPath(
     handlerFilename.slice(`${BACKEND_FOLDER}/`.length),
   );
-  const referenced = extractVaultEnvReferences(handlerSource);
+  const selfSet = extractSelfSetEnvNames([handlerSource, ...(await readBackendSources(appPath))]);
+  const referenced = extractVaultEnvReferences(handlerSource, selfSet);
   if (referenced.size === 0) {
     return empty;
   }
