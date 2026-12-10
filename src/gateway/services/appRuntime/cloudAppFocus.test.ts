@@ -75,6 +75,12 @@ describe("Focus on the web: mapping", () => {
     expect(f.waiting.map((w) => w.id)).toEqual(["m2"]);
     expect(f.waiting[0]).toMatchObject({ state: "in_progress", reply: "On it", mine: { by: "from", text: "ping", at: "t0" } });
   });
+
+  it("Waiting on on the web: the email shows when someone else shares the first name", () => {
+    const org = [{ userId: "me", displayName: "Amir Kabbara", email: "amir@papr.ai" }, { userId: "t1", displayName: "Amir (test)", email: "amir+t@papr.ai" }];
+    const f = toFeed([], [{ id: "m9", toName: "Amir (test)", toUserId: "t1", text: "x", notified: true }], org);
+    expect(f.waiting[0]).toMatchObject({ toUserId: "t1", toEmail: "amir+t@papr.ai" });
+  });
 });
 
 describe("Focus on the web: home page", () => {

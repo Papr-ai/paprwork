@@ -16,6 +16,7 @@ import express, { type Express, type Request, type Response } from "express";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { runtimeFetch } from "./memoryRuntimeClient.js";
 import type { DiscoverSessionReader } from "./cloudAppDiscoverPage.js";
+import type { Person } from "../../../core/collab/who.js";
 import { applyPicks, toFeed, toFocusState, toGoals, toTasks, toToday, withReview, type Row } from "./cloudAppFocusMap.js";
 
 const DESKTOP = "Open Papr Work on your computer for this. The web shows what your desktop last synced.";
@@ -121,8 +122,9 @@ export function registerFocusRoutes(app: Express, session: DiscoverSessionReader
   }));
 
   r.get("/feed", h(async (_q, t) => {
-    const [inbox, sent] = await Promise.all([mem(t, "/mentions?box=inbox&status=open"), mem(t, "/mentions?box=sent&status=open")]);
-    return toFeed((inbox.mentions as Row[]) ?? [], (sent.mentions as Row[]) ?? []);
+    const [inbox, sent, org] = await Promise.all([mem(t, "/mentions?box=inbox&status=open"), mem(t, "/mentions?box=sent&status=open"),
+      mem(t, "/members").catch(() => ({ members: [] }) as Row)]);
+    return toFeed((inbox.mentions as Row[]) ?? [], (sent.mentions as Row[]) ?? [], (org.members as Person[]) ?? []);
   }));
   r.post("/feed/answer", h(async (req, t) => {
     const b = req.body as Row;
