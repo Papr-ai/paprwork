@@ -28,7 +28,7 @@ import {
   type PlanUsageSummary,
 } from "../../utils/subscriptionPlanUsage";
 import "./ContextMeter.css";
-import { payerLabel, payerTitle, type ChatPayer } from "./ChatPayer";
+import type { ChatPayer } from "./ChatPayer";
 
 /** Minimum delay after a completed refresh while streaming. */
 const LIVE_POLL_MS = 1000;
@@ -302,6 +302,7 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({
           planUsage={planUsage}
           planProvider={planProvider}
           chatModelId={model}
+          payer={payer}
           onClose={() => setOpen(false)}
           onRetryBreakdown={() => void loadBreakdown()}
           onOpenFullInspector={(sectionId) => {
@@ -327,8 +328,6 @@ export const ContextMeter: React.FC<ContextMeterProps> = ({
           showLabel={fraction >= 0.75 || Boolean(live)}
         />
       </button>
-      {/* Outside the button: the dial is dimmed until hover, the word shouldn't be. */}
-      {payer ? <span className="ctx-meter__payer" title={payerTitle(payer)}>{payerLabel(payer)}</span> : null}
     </div>
   );
 };
