@@ -552,7 +552,7 @@
 .fpage-shell .hrt b { font-size: 13.5px; font-weight: 500; line-height: 1.4; }
 .fpage-shell .hrt span { font-size: 12.5px; color: var(--soft); }
 .fpage-shell .hk, .fpage-shell .hg { font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 6px; margin-top: 2px; flex: none; }
-.fpage-shell .hk { color: #b7791f; background: rgba(245,158,11,.1); }
+.fpage-shell .hk { color: var(--mid); background: rgba(10,16,32,.05); }
 .fpage-shell .hg { color: var(--soft); background: rgba(10,16,32,.05); }
 .fpage-shell .hempty { padding: 18px 20px; border-radius: 14px; border: 1px dashed #d9e0ea; }
 .fpage-shell .hempty p { margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--mid); }
@@ -933,13 +933,13 @@
 .fpage-shell .hwait-line { display: grid; grid-template-columns: 96px 1fr; gap: 2px 12px; width: 100%; padding: 11px 2px; border: none; background: none;
   text-align: left; cursor: pointer; font: 13px/1.4 var(--font); color: var(--ink); border-radius: 0; }
 .fpage-shell .hwait-line:hover b { color: var(--blue); }
-.fpage-shell .hwait-who { grid-row: span 2; font-weight: 600; color: var(--blue); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpage-shell .hwait-who { grid-row: span 2; font-weight: 600; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Two teammates share this first name: the email under it says which one you asked. */
 .fpage-shell .hwait-who small { display: block; font-size: 11px; font-weight: 400; color: var(--soft); overflow: hidden; text-overflow: ellipsis; }
 .fpage-shell .hwait-line b { font-weight: 600; min-width: 0; }
-.fpage-shell .hwait-blocks { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11.5px; font-weight: 500; color: #b7791f; background: rgba(183,121,31,.1); white-space: nowrap; }
+.fpage-shell .hwait-blocks { margin-left: 8px; padding: 1px 7px; border-radius: 999px; font-style: normal; font-size: 11.5px; font-weight: 500; color: var(--mid); background: rgba(10,16,32,.05); white-space: nowrap; }
 .fpage-shell .hwait-line > span:last-child { font-size: 12.5px; color: var(--mid); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fpage-shell .hwait-line > span.is-late { color: #b7791f; }
+.fpage-shell .hwait-line > span.is-late { color: var(--mid); }
 .fpage-shell .hwait-more { display: grid; gap: 6px; padding: 0 2px 12px 110px; }
 .fpage-shell .hwait-q { quotes: none; display: block; padding: 7px 10px; border-radius: 10px; font-size: 13px; line-height: 1.45; color: var(--ink); background: rgba(0,96,224,.06); }
 .fpage-shell .hwait-q.is-mine { background: none; box-shadow: inset 0 0 0 1px var(--line); }
@@ -1050,3 +1050,47 @@
 /* The goal a brief item moves, by name (never "G2") */
 .fpage-shell .pri-goal { margin-top: 4px; font: normal 600 11.5px var(--font); color: var(--blue); }
 .fpage-shell .hfocus header { display: flex; align-items: center; gap: 8px; }
+
+/* Tasks → To do: Decide, Your tasks, folded agent work. Goals tab cards. Folds. */
+.fpage-shell .htodo { align-items: center; }
+.fpage-shell .hwait-line b .hdue { margin-left: 8px; }
+.fpage-shell .htodo .hdue, .fpage-shell .htodo .hchip { flex: none; }
+.fpage-shell .hdecide { align-items: center; }
+.fpage-shell .hdecide-mk { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: normal 700 11px var(--font); color: var(--blue); background: rgba(0,96,224,.08); }
+.fpage-shell .hquiet.is-on { color: var(--blue); font-weight: 600; }
+.fpage-shell .hfold { margin: 14px 0 0; }
+.fpage-shell .hfold > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; padding: 8px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--mid); }
+.fpage-shell .hfold > summary::-webkit-details-marker { display: none; }
+.fpage-shell .hfold > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin-right: 4px; transition: transform .15s; }
+.fpage-shell .hfold[open] > summary::before { transform: rotate(45deg); }
+.fpage-shell .hfold > summary:hover { color: var(--ink); background: rgba(10,16,32,.035); }
+.fpage-shell .hfold > summary em { font-style: normal; font-weight: 500; color: var(--soft); }
+.fpage-shell .hfold > summary span { margin-left: auto; font-size: 11.5px; font-weight: 500; color: var(--soft); }
+.fpage-shell .hgoals-sub { margin: -4px 0 20px; font-size: 13.5px; line-height: 1.5; color: var(--mid); }
+.fpage-shell .hgoals-edit { margin-left: auto; }
+.fpage-shell .hgoals-empty { padding: 8px; font-size: 13.5px; color: var(--mid); }
+.fpage-shell .hgoal { display: flex; gap: 14px; padding: 16px 18px; margin-bottom: 10px; border-radius: 14px; background: var(--body-bg); box-shadow: inset 0 0 0 1px var(--line); }
+.fpage-shell .hgoal-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: normal 600 12px var(--font); color: var(--blue); background: rgba(0,96,224,.08); }
+.fpage-shell .hgoal-b { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.fpage-shell .hgoal-t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0; border: none; background: none; cursor: pointer; text-align: left; font: 600 15px/1.35 var(--font); color: var(--ink); }
+.fpage-shell .hgoal-t:hover { color: var(--blue); }
+.fpage-shell .hgoal-h { font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--mid); background: rgba(10,16,32,.05); }
+.fpage-shell .hgoal-h.is-on { color: #137333; background: rgba(19,115,51,.1); }
+.fpage-shell .hgoal-h.is-risk { color: #c5221f; background: rgba(197,34,31,.1); }
+.fpage-shell .hgoal-h.is-watch { color: var(--blue); background: rgba(0,96,224,.08); }
+.fpage-shell .hgoal-m { font-size: 12.5px; color: var(--soft); }
+.fpage-shell .hgoal-next { font-size: 13.5px; color: var(--mid); }
+.fpage-shell .hgoal footer { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.fpage-shell .hgoal footer > span { margin-left: auto; display: flex; gap: 2px; }
+.fpage-shell .hgoal-work { display: inline-flex; align-items: center; gap: 6px; }
+.fpage-shell .hgoal-work svg { width: 13px; height: 13px; }
+@media (prefers-color-scheme: dark) {
+  .fpage-shell .hk, .fpage-shell .hwait-blocks, .fpage-shell .hgoal-h { background: rgba(255,255,255,.06); color: #aeb6c4; }
+  .fpage-shell .hgoal { background: rgba(255,255,255,.02); }
+  .fpage-shell .hgoal-n, .fpage-shell .hdecide-mk { background: rgba(76,157,255,.14); color: #8ab8ff; }
+  .fpage-shell .hgoal-h.is-on { color: #81c995; background: rgba(129,201,149,.12); }
+  .fpage-shell .hgoal-h.is-risk { color: #f28b82; background: rgba(242,139,130,.12); }
+  .fpage-shell .hgoal-h.is-watch { color: #8ab8ff; background: rgba(76,157,255,.14); }
+  .fpage-shell .hfold > summary:hover { background: rgba(255,255,255,.04); }
+}
+@media (max-width: 640px) { .fpage-shell .hgoal footer { flex-wrap: wrap; } .fpage-shell .htodo { flex-wrap: wrap; } }

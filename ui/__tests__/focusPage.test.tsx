@@ -87,7 +87,7 @@ describe("Focus page (native)", () => {
     const { container } = render(<FocusPage />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     const need = [...container.querySelectorAll(".hero-stats .stat")].find((s) => s.textContent?.includes("need you"));
-    expect(container.textContent).toContain("SEV2: Cloud Run memory OOM");
+    expect(container.textContent).toContain("1 update from apps and Papr");
     expect(need?.querySelector(".stat-num")?.textContent).toBe("1");
     act(() => useNoticeStore.getState().setNotices([], DEFAULT_NOTICE_PREFS));
   });

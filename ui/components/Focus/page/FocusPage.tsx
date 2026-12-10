@@ -12,6 +12,7 @@ import type { FocusAck, FocusFeed } from "../focusBridge";
 import { useNeedsUi } from "./useNeedsUi";
 import { TodayView } from "./TodayView";
 import { TasksView, type TaskFilter } from "./TasksView";
+import { GoalsView } from "./GoalsView";
 import { AlsoNeeds, NeedHero, useMenu } from "./NeedsSection";
 import { askItem } from "./PlanSection";
 import { narrow, TaskFilter as PickFilter, type Pick } from "./TaskFilter";
@@ -40,7 +41,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const d = useFocusData();
   const { feed, run } = useFeed();
   const { ui, toast, undo } = useNeedsUi(run);
-  const [tab, setTab] = useState<"today" | "tasks">(() => (takePendingFocusAsks() ? "tasks" : "today"));
+  const [tab, setTab] = useState<"today" | "tasks" | "goals">(() => (takePendingFocusAsks() ? "tasks" : "today"));
   const [scrollTo, setScrollTo] = useState<string | null>(null);
   const [filter, setFilter] = useState<TaskFilter>("need");
   const [pick, setPick] = useState<Pick>(null);
@@ -131,6 +132,7 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
             <button type="button" role="tab" className={tab === "tasks" ? "on" : ""} aria-selected={tab === "tasks"} onClick={() => { setTab("tasks"); void d.reloadTasks(); }}>
               Tasks <em title="Need you">{needCount || ""}</em>
             </button>
+            <button type="button" role="tab" className={tab === "goals" ? "on" : ""} aria-selected={tab === "goals"} onClick={() => { setTab("goals"); void d.reloadTasks(); void d.reloadGoals(); }}>Goals</button>
           </div>
         </div>
 
@@ -144,16 +146,19 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
           <div id="view-week"><WeekStoryView initialWeek={sub.id} onClose={close} onChange={() => setSub({ view: "edit" })} /></div>
         ) : sub?.view === "review" && d.state?.three?.length ? (
           <div id="view-three"><WeekReview data={d.state} onClose={close} onChange={() => setSub({ view: "edit" })} onPromote={(id) => setSub({ view: "edit", promote: id })} onSaved={d.setState} /></div>
+        ) : tab === "goals" ? (
+          <GoalsView d={d} feed={feed} open={open} />
         ) : tab === "tasks" ? (
           <div id="view-tasks"><TasksView decisions={decisions} onReview={(i, n) => void onReview(i, n)} data={d.tasks} three={d.three} onChanged={() => void d.reloadTasks()} scrollTo={scrollTo}
-            filter={filter} onFilter={setFilter} asks={nf.asks.length + nNotices.length} waits={waitCount}
+            filter={filter} onFilter={setFilter} skip={[...feed.asks.map((a) => a.title), ...feed.waiting.map((w) => w.title)]} asks={nf.asks.length + nNotices.length} waits={waitCount}
             pick={<PickFilter feed={feed} value={pick} onChange={setPick} />}
             asked={<>{first ? <NeedHero i={first} feed={nf} ui={ui} goal={goalFor(first, d.three)} menu={menu} /> : null}
               <AskedOfYou feed={restAsks} ui={ui} planIds={planIds} />
               <AlsoNeeds title="From apps and Papr" items={restNotices} feed={nf} ui={ui} goalOf={(i) => goalFor(i, d.three)} menu={menu} /></>}
             waiting={<WaitingSection feed={nf} ui={ui} notes={pick ? null : notes} onReview={(i, n) => void onReview(i, n)} />} /></div>
         ) : (
-          <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks} />
+          <TodayView b={named} d={d} feed={feed} ui={ui} onReview={(i, n) => void onReview(i, n)} open={open} openAsks={openAsks}
+            openUpdates={() => { setTab("tasks"); setFilter("need"); setPick(null); }} openGoals={() => setTab("goals")} />
         )}
       </main>
       {toast ? (

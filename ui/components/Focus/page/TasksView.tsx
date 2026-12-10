@@ -10,7 +10,7 @@ import { goalLabel, taskDue } from "./fmt";
 import { TaskCheckIcon } from "./icons";
 import type { BriefItem } from "./brief";
 import type { OnReview } from "./BriefCards";
-import { TodoSection } from "./TodoSection";
+import { isAgentTask, TodoSection } from "./TodoSection";
 
 export function TaskRow({ t, three, onToggled }: { t: Task; three: FocusGoal[]; onToggled: () => void }) {
   const [pending, setPending] = useState<boolean | null>(null);
@@ -43,29 +43,34 @@ export function TaskRow({ t, three, onToggled }: { t: Task; three: FocusGoal[]; 
   );
 }
 
+const norm = (s: string) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
 export type TaskFilter = "need" | "wait" | "todo";
 const LABEL: Record<TaskFilter, string> = { need: "Need you", wait: "Waiting on", todo: "To do" };
 
-export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, waits = 0, scrollTo, decisions = [], onReview = () => undefined, filter = "need", onFilter, pick }: {
+export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, waits = 0, scrollTo, decisions = [], onReview = () => undefined, filter = "need", onFilter, pick, skip = [] }: {
   data: TasksResult | null; three: FocusGoal[]; onChanged: () => void; decisions?: BriefItem[]; onReview?: OnReview;
   /** Need you / Waiting on lists (rendered by the page, which has the feed) and their counts. */
   asked?: ReactNode; waiting?: ReactNode; asks?: number; waits?: number; scrollTo?: string | null;
   filter?: TaskFilter; onFilter?: (f: TaskFilter) => void;
   /** The People / Apps dropdown, right of the filters. */
   pick?: ReactNode;
+  /** Titles already shown as an ask or a Waiting on: those tasks aren't repeated in To do. */
+  skip?: string[];
 }) {
   const tasks = data?.tasks ?? [];
-  const open = tasks.filter((t) => t.status === "open");
-  const done = tasks.filter((t) => t.status === "done").slice(0, 20);
+  const seen = new Set(skip.map(norm));
+  const live = tasks.filter((t) => t.status === "open" && !seen.has(norm(t.title)));
+  const open = live.filter((t) => !isAgentTask(t)), agents = live.filter(isAgentTask);
+  const done = tasks.filter((t) => t.status === "done").slice(0, 10);
   useEffect(() => { if (scrollTo) document.getElementById(scrollTo)?.scrollIntoView?.({ block: "start" }); }, [scrollTo]);
   const n: Record<TaskFilter, number> = { need: asks, wait: waits, todo: open.length + decisions.length };
   const empty = (t: string) => <section className="hempty"><p>{t}</p></section>;
   const group = (title: string, items: Task[]) =>
     items.length ? (
-      <section className="hsec">
-        <h4>{title}<em>{items.length}</em></h4>
+      <details className="hfold"><summary>{title} <em>{items.length}</em></summary>
         {items.map((t) => <TaskRow key={t.id} t={t} three={three} onToggled={onChanged} />)}
-      </section>
+      </details>
     ) : null;
   return (
     <>
@@ -82,7 +87,7 @@ export function TasksView({ data, three, onChanged, asked, waiting, asks = 0, wa
       </div>
       {filter === "need" ? (asks ? asked : empty("Nothing needs you right now."))
         : filter === "wait" ? (waits ? waiting : empty("You're not waiting on anyone."))
-        : open.length || done.length || decisions.length ? <><TodoSection tasks={open} decisions={decisions} three={three} onChanged={onChanged} onReview={onReview} />{group("Recently done", done)}</> : (
+        : open.length || done.length || decisions.length ? <><TodoSection tasks={open} decisions={decisions} agents={agents} three={three} onChanged={onChanged} onReview={onReview} />{group("Recently done", done)}</> : (
         <section className="hempty">
           <b>No tasks yet</b>
           <p>Tasks come from your goals&apos; tactical steps and the Open Items on your wiki pages. Confirm goals on Today, or ask your agent to add one.</p>
