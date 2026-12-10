@@ -241,11 +241,26 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
         const keys = Array.isArray(j.keys) ? (j.keys as unknown[]).filter((n): n is string => typeof n === "string") : [];
         const inputs = Array.isArray(j.inputs) ? (j.inputs as unknown[]).filter((n): n is string => typeof n === "string") : [];
         const what = typeof j.description === "string" && j.description.trim() ? ` · ${j.description.trim().slice(0, 160)}` : "";
+        const specs = new Map(
+          (Array.isArray(j.inputSpecs) ? (j.inputSpecs as Array<Record<string, unknown>>) : [])
+            .filter((sp) => sp && typeof sp.name === "string")
+            .map((sp) => [sp.name as string, sp]),
+        );
+        const inputLine = (n: string) => {
+          const sp = specs.get(n);
+          if (!sp) return n;
+          const bits = [
+            typeof sp.description === "string" ? sp.description : "",
+            sp.required === false ? "optional" : "",
+            typeof sp.example === "string" ? `e.g. ${sp.example}` : "",
+          ].filter(Boolean);
+          return bits.length ? `${n} (${bits.join("; ")})` : n;
+        };
         return (
           `- ${j.name ?? j.id} (${j.id}): ${j.status ?? "idle"}` +
           (j.executionCapability === "local-only" ? " · needs Papr Work desktop" : "") +
           what +
-          `\n  inputs: ${inputs.length ? inputs.join(", ") : "none (runs as-is)"}` +
+          `\n  inputs: ${inputs.length ? inputs.map(inputLine).join(", ") : "none (runs as-is)"}` +
           (keys.length ? `\n  keys: ${keys.join(", ")} (from the user's Papr vault, never pass them in params)` : "")
         );
       });
