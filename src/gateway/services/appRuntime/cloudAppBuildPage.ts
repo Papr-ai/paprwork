@@ -54,12 +54,12 @@ const choice = { other: false, answered: "", busy: false, error: "", next: "Pen 
 function render() {
   // Redraw only when the build moved on, so lines don't re-animate on every check.
   const key = JSON.stringify([run.status, run.progress?.rev, run.progress?.say, run.progress?.doing, choice, flipped]);
-  if (key === drawn) { const tab = document.querySelector(".bv-top .tab"); if (tab) tab.textContent = bvElapsed(run); return; }
+  if (key === drawn) { const tab = document.querySelector(".bv-time"); if (tab) tab.textContent = bvElapsed(run); return; }
   drawn = key;
   const app = run.progress?.app || {};
   document.title = buildTitle(run) + " · Papr";
   $("pc-title").textContent = buildTitle(run);
-  if (app.title) $("pc-tile").textContent = app.title.trim().charAt(0).toUpperCase();
+  bvTile($("pc-tile"), app);
   $("pc-sub").textContent = run.status === "running" ? "Pen is building it in Papr" : run.status === "done" ? "Built by Pen"
     : run.status === "needs_input" ? (choice.answered ? "Sent to Pen" : "Pick one to keep going") : "Papr build";
   const acts = [];
@@ -69,7 +69,7 @@ function render() {
     if ((run.progress?.items || []).length) acts.push('<button class="pc-link" id="flip">' + (flipped ? "Back" : "How Pen built it") + "</button>");
     if (app.url) acts.push('<a class="pc-open pc-solid" href="' + bvEsc(app.url) + '">Open in ' + bvEsc(app.title || "Papr") + "</a>");
   } else {
-    $("pc-body").innerHTML = renderBuild(run, { limit: 0, choose: choice });
+    $("pc-body").innerHTML = renderBuild(run, { limit: 5, choose: choice });
     $("pc-note").textContent = run.status === "running" ? "You can close this page. Pen keeps going and lets you know when it's done." : "";
   }
   $("pc-act").innerHTML = acts.join("");
