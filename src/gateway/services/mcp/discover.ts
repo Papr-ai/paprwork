@@ -199,7 +199,7 @@ export function rankDiscover(
 
 /** What Claude reads when the host can't show cards. */
 export function discoverText(r: DiscoverResult): string {
-  if (!r.apps.length) return "Nothing new in Papr Community right now. Use papr_build to make the app you need.";
+  if (!r.apps.length) return "Nothing new in Papr Community right now. Use papr_build_app to make the app you need.";
   const lines = r.apps.slice(0, 8).map((a) => `- ${a.title}${a.headline ? `: ${a.headline}` : ""}${a.installs ? ` (${a.installs} teams)` : ""} — ${a.url}`);
   return `Popular in Papr Community that you don't have yet:\n${lines.join("\n")}`;
 }

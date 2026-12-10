@@ -117,10 +117,10 @@ export function registerFindToolsTool(
       const text = rows.length
         ? rows.map((r) => `- ${r.app}${r.catalogScope === "community" ? " (Papr Community)" : ""} · ${r.title} (${r.kind})${r.description ? `: ${r.description}` : ""}\n  call: ${r.next.tool} ${JSON.stringify(r.next.args)}`).join("\n")
         : scope === "community"
-          ? "No Papr Community app does that. Offer papr_build to make one."
+          ? "No Papr Community app does that. Offer papr_build_app to make one."
           : deps.apps.length
-            ? "None of the user's Papr apps does that yet. Try scope \"community\" for public Papr apps, or offer papr_build to make one."
-            : "The user has no Papr apps yet. Try scope \"community\" for public Papr apps, or offer papr_build to make one.";
+            ? "None of the user's Papr apps does that yet. Try scope \"community\" for public Papr apps, or offer papr_build_app to make one."
+            : "The user has no Papr apps yet. Try scope \"community\" for public Papr apps, or offer papr_build_app to make one.";
       return { content: [{ type: "text", text }], structuredContent: { results: rows } };
     },
   );
