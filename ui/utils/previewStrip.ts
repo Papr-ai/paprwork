@@ -1,6 +1,6 @@
 /**
  * The strip under the share bar, driven by the same state as the Live/Preview
- * pill. Preview says it's sample data (do real work in Live); Live says where
+ * pill. Preview says it's sample data and its changes aren't live yet; Live says where
  * your changes are waiting.
  */
 import type { PillStatus, PillView } from "./viewPill";
@@ -25,10 +25,16 @@ export interface PreviewStripModel {
 export function previewStrip(i: PreviewStripInput): PreviewStripModel | null {
   if (i.previewEmpty && !i.tryingTitle) return null;
   if (i.view === "preview") {
+    // Preview edits ARE saved (locally); what they aren't is live. Say that,
+    // in the verb the pill uses (publish for owners, propose for teammates).
+    const status =
+      i.previewAction === "view_proposal" ? "Latest changes waiting for review"
+      : i.previewAction === "propose" ? "Latest changes not proposed yet"
+      : "Latest changes not published live";
     return {
       kind: "preview",
       lead: i.tryingTitle ?? "Preview",
-      text: "Sample data. Nothing here is saved.",
+      text: `Sample data. ${status}.`,
       action: { label: "See Live app and data", to: "live" },
     };
   }
