@@ -116,7 +116,7 @@ export function NeedHero({ i, feed, ui, goal, menu, why }: { i: FeedItem; feed: 
 }
 
 /** Notices that need you but aren't an ask or a blocker (e.g. "Your turn", a key to add). */
-export function AlsoNeeds({ items, feed, ui, goalOf, menu }: { items: FeedItem[]; feed: FocusFeed; ui: NeedsUi; goalOf: (i: FeedItem) => string; menu: ReturnType<typeof useMenu> }) {
+export function AlsoNeeds({ items, feed, ui, goalOf, menu, title = "Updates" }: { items: FeedItem[]; feed: FocusFeed; ui: NeedsUi; goalOf: (i: FeedItem) => string; menu: ReturnType<typeof useMenu>; title?: string }) {
   const [more, setMore] = useState(false);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
   const toggle = (k: string) => setOpenKeys((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
@@ -124,7 +124,7 @@ export function AlsoNeeds({ items, feed, ui, goalOf, menu }: { items: FeedItem[]
   return (
     <>
       {rest.length ? (
-        <section className="hsec halso"><h4>Updates <em>{rest.length}</em></h4>
+        <section className="hsec halso" id={title === "Updates" ? undefined : "notices"}><h4>{title} <em>{rest.length}</em></h4>
           {vis.map((i) => {
             const m = i.mention, g = goalOf(i);
             const draft = m?.ready && !m.took ? String(ui.drafts[m.itemId] ?? m.draft ?? "").trim() : "";
