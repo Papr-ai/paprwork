@@ -6,9 +6,18 @@ const base: PreviewStripInput = { view: "preview", previewEmpty: false, previewA
 describe("previewStrip", () => {
   it("Preview with changes says sample data and links to Live", () => {
     expect(previewStrip(base)).toEqual({
-      kind: "preview", lead: "Preview", text: "Sample data. Nothing here is saved.",
+      kind: "preview", lead: "Preview", text: "Sample data. Latest changes not proposed yet.",
       action: { label: "See Live app and data", to: "live" },
     });
+  });
+
+  it("Preview never claims changes are unsaved; it says they aren't live", () => {
+    expect(previewStrip({ ...base, previewAction: "publish" })?.text).toBe("Sample data. Latest changes not published live.");
+    expect(previewStrip({ ...base, previewAction: "view_proposal" })?.text).toBe("Sample data. Latest changes waiting for review.");
+    expect(previewStrip({ ...base, previewAction: undefined })?.text).toBe("Sample data. Latest changes not published live.");
+    for (const a of ["publish", "propose", "view_proposal", undefined] as const) {
+      expect(previewStrip({ ...base, previewAction: a })?.text).not.toMatch(/saved/i);
+    }
   });
 
   it("trying a proposal names it", () => {
