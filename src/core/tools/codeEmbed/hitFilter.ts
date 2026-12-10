@@ -26,6 +26,23 @@ const BUILD = [
   /(^|\/)assets\/[^/]*-[A-Za-z0-9_-]{6,}\.(js|css)$/,
 ];
 
+/**
+ * Generated data that shares words with any query (eval results, training candidates, benchmark reports):
+ * .jsonl/.csv/.parquet anywhere, and .json under results/data/report folders. Config JSON (package.json,
+ * tsconfig, schemas) stays.
+ */
+const DATA = [
+  /\.(jsonl|ndjson|csv|tsv|parquet)$/i,
+  /(^|\/)(mteb_results|results|eval_results|benchmarks?|reports?|candidates|fixtures|data|data_v\d+|datasets?|outputs?|runs|checkpoints)\/(.*\/)?[^/]+\.json$/i,
+  /(^|\/)training\/(.*\/)?[^/]+\.json$/i,
+  /(^|\/|_)(report|results|metrics|candidates)\.json$/i,
+];
+
+export function isDataFile(p: string): boolean {
+  const n = p.replace(/\\/g, "/");
+  return DATA.some((r) => r.test(n));
+}
+
 export function isBuildOutput(p: string): boolean {
   const n = p.replace(/\\/g, "/");
   return BUILD.some((r) => r.test(n));
@@ -64,11 +81,21 @@ export function isSingleFileGrep(grepPath: string, cwd?: string): boolean {
   }
 }
 
-export function shownHits<T extends { path: string; score: number }>(
+/** Jev probability below which a reranked hit is not shown (Jev said "not the file"). */
+export const MIN_JEV = 0.15;
+
+export function shownHits<T extends { path: string; score: number; jev?: number }>(
   hits: T[],
   opts: { grepStdout?: string; env?: NodeJS.ProcessEnv } = {},
 ): T[] {
   const floor = minScore(opts.env);
   const matched = opts.grepStdout ? grepMatchedFiles(opts.grepStdout) : [];
-  return hits.filter((h) => h.score >= floor && !isBuildOutput(h.path) && !sameFile(h.path, matched));
+  return hits.filter(
+    (h) =>
+      h.score >= floor &&
+      (typeof h.jev !== "number" || h.jev >= MIN_JEV) &&
+      !isBuildOutput(h.path) &&
+      !isDataFile(h.path) &&
+      !sameFile(h.path, matched),
+  );
 }
