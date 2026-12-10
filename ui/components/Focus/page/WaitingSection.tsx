@@ -26,7 +26,7 @@ function Row({ w, ui, open, setOpen, quiet }: { w: FeedWaiting; ui: NeedsUi; ope
   return (
     <div className={`hwait-row${open || writing ? " is-open" : ""}`}>
       <button type="button" className="hwait-line" aria-expanded={open} onClick={() => { setOpen(open ? null : w.id); setWriting(false); }}>
-        <span className="hwait-who">{name}</span><b>{w.title}{due}{w.blocks ? <em className="hwait-blocks">blocks {w.blocks}</em> : null}</b>
+        <span className="hwait-who" title={w.toEmail ? `${w.toName} · ${w.toEmail}` : w.toName}>{name}{w.toEmail ? <small>{w.toEmail}</small> : null}</span><b>{w.title}{due}{w.blocks ? <em className="hwait-blocks">blocks {w.blocks}</em> : null}</b>
         <span className={w.late ? "is-late" : ""}>{prog ? "In progress" : "Asked"}{said ? ` · ${said}` : ""}</span>
       </button>
       {open || writing ? (
