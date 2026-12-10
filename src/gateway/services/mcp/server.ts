@@ -523,6 +523,7 @@ export function buildMcpServer(
       actionsOf: (ref) =>
         [...apps, ...(deps.personalOnly ?? [])].find((a) => a.namespaceId === ref.namespaceId && a.slug === ref.slug)?.actions,
       changed: (ref) => void bumpAppVersion(ref),
+      appsBaseUrl: cfg.appsBaseUrl,
     });
   }
 
