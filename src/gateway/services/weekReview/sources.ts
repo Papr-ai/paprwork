@@ -26,6 +26,8 @@ function cleanBullet(s: string): string {
   const bold = /^\*\*(.+?)\*\*/.exec(s);
   let t = bold ? bold[1] : s.split(/\s+[—–]\s+|\s+--\s+/)[0];
   t = plain(t.replace(/\*\*/g, "").replace(/\s*\((?:G[\w-]*(?:\s*,\s*G[\w-]*)*)\)/g, "")).replace(/[.\s]+$/, "");
+  // Log filler ("None new today", "No user-driven work found") isn't a decision or a highlight.
+  if (/^(none|no |nothing|n\/a)/i.test(t)) return "";
   return t.length >= 8 ? clip(t, 110) : "";
 }
 

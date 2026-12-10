@@ -246,3 +246,10 @@ describe("v2 sources: agents, work, people, daily logs", async () => {
     expect(sanitizeCopy({ quote: "Ship it Monday" }, f).quote).toBeUndefined();
   });
 });
+
+describe("v2 log filler", async () => {
+  const { parseLog } = await import("../../src/gateway/services/weekReview/sources.js");
+  it("drops 'None new today' style lines", () => {
+    expect(parseLog("## Key Decisions\n- None new today.\n- None new\n- Ship Friday, not Monday\n").decisions).toEqual(["Ship Friday, not Monday"]);
+  });
+});

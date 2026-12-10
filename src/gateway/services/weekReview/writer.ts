@@ -106,9 +106,18 @@ export function parseJson(text: string): unknown {
 
 export type CallFn = (input: { system: string; prompt: string; maxTokens: number }) => Promise<{ text: string; provider: string; model: string }>;
 
+/** Your default model first; if it can't take the call (wrong plan, unsupported model), the next one that can. */
+const FALLBACKS: { provider: string; model: string }[] = [
+  { provider: "anthropic", model: "claude-sonnet-4-6" }, { provider: "openai", model: "gpt-5.5" },
+];
 const defaultCall: CallFn = async (input) => {
   const { callModel } = await import("../llm/modelCall.js");
-  return callModel({ ...input, cache: true });
+  let last: unknown;
+  for (const pick of [{}, ...FALLBACKS]) {
+    try { return await callModel({ ...input, ...pick, cache: true } as Parameters<typeof callModel>[0]); }
+    catch (e) { last = e; console.warn("[week-review] writer model failed, trying next:", (e as Error).message.slice(0, 160)); }
+  }
+  throw last;
 };
 
 export async function writeCopy(f: WeekFacts, call: CallFn = defaultCall): Promise<{ copy: Copy; writer: string }> {
