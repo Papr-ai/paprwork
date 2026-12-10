@@ -36,6 +36,7 @@ import {
   assertExecSql,
   assertMigrateSql,
   canMigrateSchema,
+  canAuthorJobs,
   assertReadOnlySql,
   assertWriteSql,
 } from "./sqlValidation.js";
@@ -54,6 +55,10 @@ import {
   createDesktopHandoff,
   RuntimeDesktopRequiredError,
   listRuntimeJobs,
+  getRuntimeJob,
+  saveRuntimeJob,
+  RuntimeJobAuthoringError,
+  type RuntimeJobSpec,
   recordRuntimeTursoDbChanged,
   runRuntimeJob,
   runtimeFetch,
@@ -555,6 +560,8 @@ export class CloudAppHostService {
       void this.handleJobStatus(req, res),
     );
     app.post("/api/jobs/run", (req, res) => void this.handleJobRun(req, res));
+    app.get("/api/jobs/get/:jobId", (req, res) => void this.handleJobAuthoring(req, res, "get"));
+    app.post("/api/jobs/save", (req, res) => void this.handleJobAuthoring(req, res, "save"));
     app.post("/api/desktop-handoff", (req, res) => void this.handleDesktopHandoff(req, res));
     app.post("/api/credentials/client-keys", (req, res) =>
       void this.handleClientKeys(req, res),
@@ -2442,6 +2449,50 @@ export class CloudAppHostService {
       res.json({ jobs, count });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
+    }
+  }
+
+  /**
+   * Read a job's code, or create / change a job (MCP papr_get_job, papr_create_job, papr_update_job).
+   * Owner or workspace team only: jobs run as the publisher with the publisher's keys.
+   * Memory checks the same rule again and writes the job's files and record.
+   */
+  private async handleJobAuthoring(req: Request, res: Response, op: "get" | "save"): Promise<void> {
+    try {
+      const runtimeAuth = await this.memoryRuntimeAuth(req);
+      if (!runtimeAuth) {
+        res.status(403).json({ error: "Forbidden — open the app in this browser tab first" });
+        return;
+      }
+      const access = await this.resolveAccess(req);
+      if (!access?.canRead) {
+        await this.respondAccessDenied(req, res, runtimeAuth);
+        return;
+      }
+      if (!canAuthorJobs(access)) {
+        res.status(403).json({ error: "Only the app's owner or team can see job code or create and change jobs.", code: "role_cannot_author_jobs" });
+        return;
+      }
+      if (op === "get") {
+        const jobId = String(req.params.jobId ?? "");
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) {
+          res.status(400).json({ error: "Invalid job id" });
+          return;
+        }
+        res.json(await getRuntimeJob(runtimeAuth, jobId));
+        return;
+      }
+      const { jobId, ...spec } = (req.body ?? {}) as RuntimeJobSpec & { jobId?: string };
+      if (jobId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(String(jobId))) {
+        res.status(400).json({ error: "Invalid job id" });
+        return;
+      }
+      const result = await saveRuntimeJob(runtimeAuth, jobId, spec);
+      console.info(JSON.stringify({ message: "[CloudAppHost] job saved", namespaceId: runtimeAuth.namespaceId, slug: runtimeAuth.slug, jobId: (result.job as { id?: string } | undefined)?.id ?? jobId ?? null, created: result.created === true }));
+      res.json(result);
+    } catch (err) {
+      const status = err instanceof RuntimeJobAuthoringError ? err.status : 500;
+      res.status(status).json({ error: (err as Error).message });
     }
   }
 

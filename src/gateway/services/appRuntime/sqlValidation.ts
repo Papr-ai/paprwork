@@ -88,3 +88,8 @@ export function canMigrateSchema(access: { mode: string; role?: string; canWrite
   if (access.mode === "owner" || access.mode === "team") return true;
   return ["contributor", "maintainer", "admin"].includes(String(access.role ?? "").toLowerCase());
 }
+
+/** Who may read a job's code or create / change jobs: owner, or a workspace teammate with write. Never contributors or links (jobs run with the publisher's keys). */
+export function canAuthorJobs(access: { mode: string; canWrite: boolean }): boolean {
+  return access.canWrite && (access.mode === "owner" || access.mode === "team");
+}

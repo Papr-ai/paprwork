@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertMigrateSql, canMigrateSchema } from "./sqlValidation.js";
+import { assertMigrateSql, canAuthorJobs, canMigrateSchema } from "./sqlValidation.js";
 
 describe("assertMigrateSql", () => {
   it.each([
@@ -34,5 +34,14 @@ describe("canMigrateSchema", () => {
     expect(canMigrateSchema({ mode: "link_read_write", role: "viewer", canWrite: true })).toBe(false);
     expect(canMigrateSchema({ mode: "link_read_write", canWrite: true })).toBe(false);
     expect(canMigrateSchema({ mode: "owner", canWrite: false })).toBe(false);
+  });
+});
+
+describe("canAuthorJobs", () => {
+  it("owner and writing teammates only; never contributors or links", () => {
+    expect(canAuthorJobs({ mode: "owner", canWrite: true })).toBe(true);
+    expect(canAuthorJobs({ mode: "team", canWrite: true })).toBe(true);
+    expect(canAuthorJobs({ mode: "team", canWrite: false })).toBe(false);
+    for (const mode of ["link_read_write", "public_read", "people"]) expect(canAuthorJobs({ mode, canWrite: true })).toBe(false);
   });
 });

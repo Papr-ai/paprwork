@@ -356,4 +356,121 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       };
     },
   );
+  const jobInputSpec = z
+    .array(
+      z.object({
+        name: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/).describe("Env var name the job reads, e.g. COMPANY"),
+        description: z.string().max(300).optional(),
+        example: z.string().max(300).optional(),
+        required: z.boolean().optional(),
+      }),
+    )
+    .max(20);
+  const jobFields = {
+    name: z.string().min(1).max(80),
+    description: z.string().max(300).describe("One line: what the job does and what it writes. Shown in papr_list_jobs."),
+    command: z
+      .string()
+      .min(1)
+      .max(20_000)
+      .describe("python/node: the one-line command run inside the job folder, e.g. python3 main.py. agent: the agent's full prompt."),
+    inputs: jobInputSpec.describe("Params papr_run_job may pass; the job reads them as env vars."),
+    requirements: z.array(z.string().max(200)).max(50).describe("pip or npm package names"),
+    requiredKeys: z.array(z.string().regex(/^[A-Z_][A-Z0-9_]{0,63}$/)).max(20).describe("Key names from the user's Papr vault, e.g. OPENAI_API_KEY. Never values."),
+    schedule: z
+      .object({ enabled: z.boolean().optional(), cron: z.string().max(100).optional() })
+      .nullable()
+      .describe("{ cron: \"0 9 * * 1\" } to run on a schedule (UTC); { enabled: false } to stop."),
+  };
+  const savedText = (body: Record<string, unknown>, verb: string) => {
+    const job = (body.job ?? {}) as Record<string, unknown>;
+    return `${verb} ${String(job.name ?? "the job")} (${String(job.id ?? "")}). Run it with papr_run_job, then papr_job_status.`;
+  };
+
+  server.registerTool(
+    "papr_get_job",
+    {
+      title: "Automations · Get job",
+      description:
+        "A Papr job's full definition and code (files in its folder), so you can read or fix it. Owner or team only. " +
+        "editable says whether papr_update_job can change it (jobs made in Papr Work change there or via papr_ask_pen).",
+      inputSchema: z.object({ ...appInput, jobId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      const r = await call(args, { method: "GET", path: `/api/jobs/get/${args.jobId}` });
+      if (r.error) return r.error;
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
+      const body = (r.out.body ?? {}) as Record<string, unknown>;
+      return { ...text(JSON.stringify(body).slice(0, 60_000)), structuredContent: body };
+    },
+  );
+
+  server.registerTool(
+    "papr_create_job",
+    {
+      title: "Automations · Create job",
+      description:
+        "Add an automation to a Papr app: a Python or Node script (files + command) or an agent job (command = the prompt). " +
+        "It runs in Papr Cloud with the app's database as APP_DB (SQLite path) and its inputs and keys as env vars, on demand (papr_run_job) or on a schedule. " +
+        "Write results to the database so an artifact, site or app can show them. Keep it small; test with papr_run_job and read papr_job_status. " +
+        "Owner or team only. Confirm with the user first.",
+      inputSchema: z.object({
+        ...appInput,
+        type: z.enum(["python", "node", "agent"]),
+        ...jobFields,
+        description: jobFields.description.optional(),
+        inputs: jobFields.inputs.optional(),
+        requirements: jobFields.requirements.optional(),
+        requiredKeys: jobFields.requiredKeys.optional(),
+        schedule: jobFields.schedule.optional(),
+        files: z
+          .record(z.string().max(200), z.string().max(100_000))
+          .optional()
+          .describe("python/node: path in the job folder → file text, e.g. { \"main.py\": \"...\" }. Up to 20 files."),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (args) => {
+      const { url: _u, namespaceId: _n, slug: _s, ...spec } = args;
+      const r = await call(args, { method: "POST", path: "/api/jobs/save", body: spec });
+      if (r.error) return r.error;
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
+      if (r.ref) deps.changed?.(r.ref);
+      const body = (r.out.body ?? {}) as Record<string, unknown>;
+      return { ...text(savedText(body, "Created")), structuredContent: body };
+    },
+  );
+
+  server.registerTool(
+    "papr_update_job",
+    {
+      title: "Automations · Update job",
+      description:
+        "Change a job made with papr_create_job: only the fields you pass change. files: path → new text, or null to delete. " +
+        "Call papr_get_job first. Owner or team only. Confirm with the user first.",
+      inputSchema: z.object({
+        ...appInput,
+        jobId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+        name: jobFields.name.optional(),
+        description: jobFields.description.optional(),
+        command: jobFields.command.optional(),
+        inputs: jobFields.inputs.optional(),
+        requirements: jobFields.requirements.optional(),
+        requiredKeys: jobFields.requiredKeys.optional(),
+        schedule: jobFields.schedule.optional(),
+        files: z.record(z.string().max(200), z.string().max(100_000).nullable()).optional(),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    },
+    async (args) => {
+      const { url: _u, namespaceId: _n, slug: _s, ...spec } = args;
+      const r = await call(args, { method: "POST", path: "/api/jobs/save", body: spec });
+      if (r.error) return r.error;
+      if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
+      if (r.ref) deps.changed?.(r.ref);
+      const body = (r.out.body ?? {}) as Record<string, unknown>;
+      return { ...text(savedText(body, "Updated")), structuredContent: body };
+    },
+  );
 }
