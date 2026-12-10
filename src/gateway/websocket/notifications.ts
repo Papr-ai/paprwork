@@ -16,6 +16,7 @@
  *   notifications:update   → update downloaded (ready) or gone (anything else); a platform condition
  *   notifications:clicked  → you clicked its OS notification (events done, conditions seen)
  *   notifications:center / set-prefs / reset-prefs → Settings → Notifications
+ *   notifications:proxy-consent-status / proxy-consent → Papr credits as a backup (Settings → AI Models, Focus card)
  *   notifications:stats    → how much reached you in the last N days (counts only)
  */
 import type { WebSocket } from "ws";
@@ -52,6 +53,11 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         if (typeof p.key !== "string" || !p.key) throw new Error("key required");
         const data = message.type === "notifications:later" ? { until: service.later(p.key) } : { ok: service.unlater(p.key) };
         sendResponse(ws, { id: message.id, success: true, data });
+        return;
+      }
+      case "notifications:proxy-consent-status": {
+        const { readProxyConsent } = await import("../services/notifications/proxyConsent.js");
+        sendResponse(ws, { id: message.id, success: true, data: await readProxyConsent() });
         return;
       }
       case "notifications:proxy-consent": {

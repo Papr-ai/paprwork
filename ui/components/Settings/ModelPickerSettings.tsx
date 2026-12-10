@@ -10,6 +10,7 @@ import {
 } from "../../constants/modelPicker";
 import { useModelPickerSettings } from "../../hooks/useModelPickerSettings";
 import { DefaultChatModelSetting } from "./DefaultChatModelSetting";
+import { PaprCreditsBackupSetting } from "./PaprCreditsBackupSetting";
 import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore";
 import "./ModelPickerSettings.css";
 
@@ -132,6 +133,7 @@ export function ModelPickerSettings({
         </div>
 
         <DefaultChatModelSetting />
+        <PaprCreditsBackupSetting />
 
         {!loaded ? (
           <p className="model-picker-settings-card__loading">Loading…</p>

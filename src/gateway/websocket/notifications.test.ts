@@ -46,4 +46,20 @@ describe("notifications:* websocket", () => {
     await setupNotificationHandlers(ws, { id: "4", type: "notifications:seen", payload: {} });
     expect(sent.at(-1)).toMatchObject({ id: "4", success: false });
   }, 20_000); // cold import of the gateway modules takes ~5s on a busy machine
+
+  it("Settings reads the Papr credits answer and can turn it back on after a no", async () => {
+    process.env.PAPR_USER_DATA = dir;
+    const { setupNotificationHandlers } = await import("./notifications.js");
+    const { ws, sent } = fakeWs();
+    const status = () => (sent[sent.length - 1].data as { status: string }).status;
+    await setupNotificationHandlers(ws, { id: "1", type: "notifications:proxy-consent-status" });
+    expect(status()).toBe("ask");
+    await setupNotificationHandlers(ws, { id: "2", type: "notifications:proxy-consent", payload: { answer: "block" } });
+    await setupNotificationHandlers(ws, { id: "3", type: "notifications:proxy-consent-status" });
+    expect(status()).toBe("blocked");
+    await setupNotificationHandlers(ws, { id: "4", type: "notifications:proxy-consent", payload: { answer: "allow" } });
+    await setupNotificationHandlers(ws, { id: "5", type: "notifications:proxy-consent-status" });
+    expect(status()).toBe("allowed");
+    delete process.env.PAPR_USER_DATA;
+  }, 20_000);
 });
