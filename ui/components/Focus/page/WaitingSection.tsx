@@ -10,15 +10,16 @@ import { dueLabel } from "../../../../src/core/collab/promised";
 import { type OnReview } from "./BriefCards";
 import { itemTitle, type BriefItem, type Section } from "./brief";
 import { openChat } from "./focusApi";
+import { isQuiet, quietDays } from "../../../../src/core/collab/quiet";
 
 const first = (n: string) => String(n || "").split(/\s+/)[0] || n;
 const since = (iso?: string | null) => (iso ? (Date.now() - Date.parse(iso) < 60_000 ? "just now" : ago(iso)) : "");
 
-function Row({ w, ui, open, setOpen }: { w: FeedWaiting; ui: NeedsUi; open: boolean; setOpen: (id: string | null) => void }) {
+function Row({ w, ui, open, setOpen, quiet }: { w: FeedWaiting; ui: NeedsUi; open: boolean; setOpen: (id: string | null) => void; quiet?: boolean }) {
   const [writing, setWriting] = useState(false);
   const name = first(w.toName), prog = w.state === "in_progress", busy = ui.busy === w.id;
   const due = w.promised ? ` · ${w.late ? "was due" : "due"} ${w.promised}` : w.due ? ` · due ${dueLabel(w.due)}` : "";
-  const said = w.reply ? `${name}: “${w.reply}”` : !prog ? `asked ${since(w.at)} · no reply yet` : "";
+  const said = quiet ? `quiet ${quietDays(w)} days` : w.reply ? `${name}: “${w.reply}”` : !prog ? `asked ${since(w.at)} · no reply yet` : "";
   const nudged = !!w.nudgedAt && Date.now() - Date.parse(w.nudgedAt) < 6 * 3600e3;
   const text = ui.drafts[`w:${w.id}`] ?? "";
   const send = () => { const t = text.trim(); if (t) void ui.run(w.id, "followup", { itemId: w.id, kind: "reply", text: t }, () => { setWriting(false); ui.setDraft(`w:${w.id}`, ""); }); };
@@ -55,6 +56,12 @@ function Row({ w, ui, open, setOpen }: { w: FeedWaiting; ui: NeedsUi; open: bool
   );
 }
 
+/** Waiting on vs Gone quiet (no word in 2 weeks: folded, not counted). */
+export function splitWaiting(all: FeedWaiting[], now = Date.now()) {
+  const quiet = all.filter((w) => isQuiet(w, now));
+  return { live: all.filter((w) => !quiet.includes(w)), quiet };
+}
+
 /** A promise Pen found outside Papr (a meeting, chat, email). Track it = Pen drafts a real ask you approve. */
 function Said({ i, onReview }: { i: BriefItem; onReview: OnReview }) {
   const what = i.message || itemTitle(i);
@@ -76,11 +83,18 @@ function Said({ i, onReview }: { i: BriefItem; onReview: OnReview }) {
  */
 export function WaitingSection({ feed, ui, notes, onReview }: { feed: FocusFeed; ui: NeedsUi; notes?: Section | null; onReview: OnReview }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [showQuiet, setShowQuiet] = useState(false);
   const said = (notes?.items ?? []).filter((i) => !i._review);
+  const { live, quiet } = splitWaiting(feed.waiting);
   if (!feed.waiting.length && !said.length) return null;
   return (
-    <section className="hsec hwait" id="waiting"><h4>You&apos;re waiting on <em>{feed.waiting.length + said.length}</em></h4>
-      {feed.waiting.map((w) => <Row key={w.id} w={w} ui={ui} open={open === w.id} setOpen={setOpen} />)}
+    <section className="hsec hwait" id="waiting"><h4>You&apos;re waiting on <em>{live.length + said.length}</em></h4>
+      {live.map((w) => <Row key={w.id} w={w} ui={ui} open={open === w.id} setOpen={setOpen} />)}
+      {quiet.length ? <>
+        <button type="button" className="t3link hwait-notes hwait-quiet" aria-expanded={showQuiet} onClick={() => setShowQuiet(!showQuiet)}
+          title="No word in 2 weeks. Not counted. Nudge or Close them.">Gone quiet {quiet.length} · {showQuiet ? "Hide" : "Show"}</button>
+        {showQuiet ? quiet.map((w) => <Row key={w.id} w={w} ui={ui} open={open === w.id} setOpen={setOpen} quiet />) : null}
+      </> : null}
       {said.length ? <><small className="hwait-notes">They said they would</small>{said.map((i) => <Said key={i._id} i={i} onReview={onReview} />)}</> : null}
     </section>
   );

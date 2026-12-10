@@ -31,6 +31,8 @@ const send = (type: string, payload: Record<string, unknown>) =>
 
 export const putOff = (key: string) => send("notifications:later", { key });
 export const bringBack = (key: string) => send("notifications:unlater", { key });
+export const closeNotice = (key: string) => send("notifications:close", { key });
+export const reopenNotice = (key: string) => send("notifications:reopen", { key });
 export const muteSource = (sourceId: string) => send("notifications:mute", { sourceId });
 export const unmuteSource = (sourceId: string) => send("notifications:unmute", { sourceId });
 export const setFocusMode = (sourceId: string, focus: FocusMode) =>
