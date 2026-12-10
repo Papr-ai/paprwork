@@ -412,7 +412,7 @@
 .fpage-shell .detail-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); font-weight: 600; margin-bottom: 3px; }
 .fpage-shell .detail-text, .fpage-shell .intel-bullet, .fpage-shell .alert-msg, .fpage-shell .freeform { font-size: 13px; color: var(--detail-text); line-height: 1.5; }
 .fpage-shell .pri-rank { font-size: 28px; font-weight: 800; color: var(--accent); min-width: 36px; }
-.fpage-shell .pri-body { flex: 1; }
+.fpage-shell .pri-body { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fpage-shell .pri-why, .fpage-shell .tracker-ctx, .fpage-shell .intel-src, .fpage-shell .alert-action, .fpage-shell .review-note, .fpage-shell .reviewed-kicker { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
 .fpage-shell .tracker-bar-bg { height: 6px; background: var(--tracker-bar-bg); border-radius: 3px; overflow: hidden; margin-top: 8px; }
 .fpage-shell .tracker-bar-fill { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent), #60a5fa); transition: width 1s var(--ease); }
@@ -1000,8 +1000,10 @@
 /* One plan (Today): plan rows 2+, an ask row (who · Pen's why · Reply), and the link to the asks not in it. */
 .fpage-shell .hplan .card + .card { margin-top: 0; }
 .fpage-shell .hplan-ask .pri-head { align-items: center; }
-.fpage-shell .hplan-meta { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 4px; font-size: 12.5px; color: var(--mid); }
-.fpage-shell .hplan-meta span:not(.hpill) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* "Then" rows: the why wraps under the person, never runs off the edge. */
+.fpage-shell .hplan-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; margin-top: 4px; font-size: 12.5px; color: var(--mid); line-height: 1.45; }
+.fpage-shell .hplan-meta .hpill { flex: none; align-self: center; }
+.fpage-shell .hplan-meta span:not(.hpill) { flex: 1 1 240px; min-width: 0; white-space: normal; }
 .fpage-shell .hplan-more { width: 100%; border: none; cursor: pointer; text-align: left; font: inherit; font-size: 12.5px; }
 .fpage-shell .hplan-more b { font-weight: 600; color: var(--ink); }
 .fpage-shell .hplan-more .t3link { display: inline-flex; align-items: center; gap: 4px; flex: none; }
