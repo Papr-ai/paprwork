@@ -59,6 +59,22 @@ describe("build view", () => {
     expect(r({})).toContain("Thinking…");
   });
 
+  it("live line: Pen's mark animates beside it, time on the right; no Live chip", () => {
+    const h = view().renderBuild({ status: "running", startedAt: new Date().toISOString(), progress: { say: "Setting up the list." } });
+    expect(h).toMatch(/bv-now[\s\S]*bv-pen[\s\S]*Setting up the list\.[\s\S]*bv-time/);
+    expect(h).not.toContain("Live");
+  });
+
+  it("long lists fold: +N earlier on Made so far, +N done on a long plan", () => {
+    const items = Array.from({ length: 8 }, (_, i) => ({ kind: "screen", label: "f" + i, detail: "" }));
+    const plan = Array.from({ length: 7 }, (_, i) => ({ id: "s" + i, text: "Step " + i, status: i < 4 ? "completed" : i === 4 ? "in_progress" : "pending" }));
+    const h = view().renderBuild({ status: "running", progress: { items, plan } }, { limit: 5 });
+    expect(h).toContain("+3 earlier");
+    expect(h).toContain("+3 done");
+    expect(h).not.toContain(">Step 0<");
+    expect(h).toContain(">Step 3<");
+  });
+
   it("receipt tallies what was made", () => {
     expect(view().renderBuild({ ...run, status: "done" }, { receipt: true })).toContain("1 data change");
   });

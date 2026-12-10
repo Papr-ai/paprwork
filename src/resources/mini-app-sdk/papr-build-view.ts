@@ -22,10 +22,14 @@ const ICON: Record<string, string> = {
 
 export const BUILD_CSS = `
 .bv{display:grid;gap:12px;min-width:0;font-size:13px;line-height:1.45}
-.bv-top{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pc-mu);font-variant-numeric:tabular-nums}
-.bv-live{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
-.bv-live i{width:7px;height:7px;border-radius:50%;background:#0f9d58;animation:bv-ping 1.6s infinite}
-@keyframes bv-ping{0%{box-shadow:0 0 0 0 rgba(15,157,88,.45)}100%{box-shadow:0 0 0 8px rgba(15,157,88,0)}}
+.bv-now{display:flex;align-items:center;gap:9px;min-width:0}
+.bv-now .bv-say{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bv-time{flex:none;font-size:12px;color:var(--pc-mu);font-variant-numeric:tabular-nums}
+.bv-pen{flex:none;width:18px;height:20px;display:inline-grid;place-items:center}.bv-pen svg{width:100%;height:100%;overflow:visible}
+.bv-pen .b{opacity:.26}.bv-pen .tr{filter:drop-shadow(0 0 1.6px #00ACFA)}
+.bv-pen .tr path{stroke-dasharray:calc(var(--L) * 1px) 3px;stroke-dashoffset:calc(var(--L) * 1px);animation:bv-replay 2.8s cubic-bezier(.5,.05,.25,1) infinite}
+.bv-pen .t1{--L:.32;opacity:.2}.bv-pen .t2{--L:.17;opacity:.5}.bv-pen .t3{--L:.06}
+@keyframes bv-replay{0%{stroke-dashoffset:calc(var(--L) * 1px)}76%,100%{stroke-dashoffset:calc((var(--L) - 1.34) * 1px)}}
 .bv-say{margin:0;font-size:13px;font-weight:400;line-height:1.4;min-height:18px;color:var(--pc-mu)}
 .bv-shim{background:linear-gradient(90deg,var(--pc-mu) 0%,var(--pc-mu) 35%,var(--pc-fg) 50%,var(--pc-mu) 65%,var(--pc-mu) 100%);background-size:300% 100%;
 -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:bv-shimmer 2s ease-in-out infinite}
@@ -45,7 +49,7 @@ export const BUILD_CSS = `
 .bv-k-backend .bv-ic{color:#d97706;background:rgba(217,119,6,.1)}.bv-k-data .bv-ic{color:#7c3aed;background:rgba(124,58,237,.1)}
 .bv-k-brief .bv-ic{color:#db2777;background:rgba(219,39,119,.1)}.bv-k-job .bv-ic{color:#0891b2;background:rgba(8,145,178,.1)}.bv-k-check .bv-ic{color:#0f9d58;background:rgba(15,157,88,.1)}
 .bv-plan{list-style:none;margin:0;padding:0;display:grid;gap:5px;font-size:13px}
-.bv-plan li{display:flex;gap:8px;color:var(--pc-mu)}.bv-plan li.on{color:var(--pc-fg);font-weight:600}.bv-plan li.ok{text-decoration:line-through;opacity:.7}
+.bv-plan li{display:flex;gap:8px;color:var(--pc-mu)}.bv-plan li.on{color:var(--pc-fg);font-weight:600}.bv-plan li.ok{text-decoration:line-through;opacity:.7}.bv-plan li.bv-more{text-decoration:none;opacity:1;font-size:12px}
 .bv-ask{display:grid;gap:8px;padding:16px 18px;border-radius:20px;border:1px solid var(--pc-bd);color:var(--pc-fg);
 background:linear-gradient(160deg,rgba(0,96,224,.075),rgba(0,172,250,.035) 60%,rgba(255,255,255,.7));box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 12px 32px rgba(0,96,224,.08)}
 [data-theme=dark] .bv-ask{background:linear-gradient(160deg,rgba(76,157,255,.13),rgba(0,172,250,.05) 60%,rgba(255,255,255,.02));box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 12px 32px rgba(0,0,0,.3)}
@@ -66,14 +70,19 @@ border:1px solid var(--pc-bd);background:var(--pc-ac-bg);color:var(--pc-ac);font
 .bv-said{margin:0;padding:10px 12px;border-radius:12px;background:var(--pc-ac-bg);color:var(--pc-mu)}.bv-said b{color:var(--pc-fg);font-weight:600}
 .bv-bad{color:var(--pc-err);font-size:14px;margin:0}
 .bv-tally{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--pc-mu)}
-.bv-more{font-size:12px;color:var(--pc-mu)}
-@media (prefers-reduced-motion:reduce){.bv-live i,.bv-helper i,.bv-items li,.bv-shim,.bv-flip{animation:none}.bv-shim{-webkit-text-fill-color:currentColor}}
+.bv-more{font-size:11px;font-style:normal;font-weight:500;letter-spacing:0;text-transform:none;color:var(--pc-mu)}
+@media (prefers-reduced-motion:reduce){.bv-pen .tr path{animation:none;stroke-dashoffset:0}.bv-pen :is(.t2,.t3){opacity:0}.bv-pen .b{opacity:1}.bv-helper i,.bv-items li,.bv-shim,.bv-flip{animation:none}.bv-shim{-webkit-text-fill-color:currentColor}}
 `;
 
 export const BUILD_VIEW_JS = String.raw`
 const BV_ICON = ${JSON.stringify(ICON)};
 const bvEsc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const bvIcon = (k) => '<span class="bv-ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="' + (BV_ICON[k] || BV_ICON.screen) + '"/></svg></span>';
+const BV_PEN_D = "M27.9998 101.5C-11.5 158 6.99988 51 43.4008 60.5002C99.2884 75.0861 115.18 20.7781 83.6804 8.27816C40.2693 -8.94844 51.9998 65 27.9998 101.5Z";
+const BV_PEN = '<span class="bv-pen" aria-hidden="true"><svg viewBox="-6 -6 117 136" fill="none"><defs><linearGradient id="bvPenG" x1="17" y1="89" x2="69" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#0060E0"/><stop offset=".6" stop-color="#00ACFA"/><stop offset="1" stop-color="#0BCDFF"/></linearGradient></defs>' +
+  '<path class="b" d="' + BV_PEN_D + '" stroke="url(#bvPenG)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<g class="tr" stroke="url(#bvPenG)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round">' +
+  ['t1', 't2', 't3'].map((c) => '<path class="' + c + '" pathLength="1" d="' + BV_PEN_D + '"/>').join('') + '</g></svg></span>';
 const BV_WORD = { brief: ["brief", "briefs"], data: ["data change", "data changes"], screen: ["screen", "screens"], backend: ["server action", "server actions"], job: ["job", "jobs"], check: ["check", "checks"] };
 function bvElapsed(run) {
   // Memory sends naive UTC ("2026-12-08T08:43:00.151"); without a zone the browser reads it as local time.
@@ -81,6 +90,15 @@ function bvElapsed(run) {
   const t = Date.parse(raw && !/(Z|[+-]\d\d:?\d\d)$/.test(raw) ? raw + "Z" : raw); if (!t) return "";
   const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+/** The app's own icon for the header tile, once Pen made one; else its first letter. */
+function bvTile(el, app) {
+  if (!el || !app) return;
+  const ic = String(app.icon || "");
+  const src = /^data:image\/(png|jpeg|webp);base64,/.test(ic) ? ic : /^\s*<svg[\s>]/i.test(ic)
+    ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(/\bxmlns=/.test(ic) ? ic : ic.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"')) : "";
+  if (src) { if (el.dataset.src !== src) { el.dataset.src = src; el.innerHTML = '<img alt="" src="' + bvEsc(src) + '">'; } }
+  else if (app.title) el.textContent = app.title.trim().charAt(0).toUpperCase();
 }
 function buildTitle(run) {
   const app = run.progress?.app?.title;
@@ -92,8 +110,7 @@ function buildTitle(run) {
 }
 function bvItems(items, limit) {
   const list = limit ? items.slice(-limit) : items;
-  const more = items.length - list.length;
-  return (more > 0 ? '<span class="bv-more">+' + more + ' earlier</span>' : "") + '<ul class="bv-items">' + list.map((i) =>
+  return '<ul class="bv-items">' + list.map((i) =>
     '<li class="bv-k-' + bvEsc(i.kind) + '">' + bvIcon(i.kind) + "<span><b>" + bvEsc(i.label) + "</b>" + (i.detail ? "<small>" + bvEsc(i.detail) + "</small>" : "") + "</span></li>").join("") + "</ul>";
 }
 function bvTally(items) {
@@ -119,6 +136,13 @@ function bvAsk(ask, fallback, choose) {
   return head + '<div class="bv-acts">' + opts.join("") + "</div>" + other +
     (choose.error ? '<p class="bv-bad">' + bvEsc(choose.error) + "</p>" : choose.next ? '<p class="bv-ask-next">' + bvEsc(choose.next) + "</p>" : "") + "</section>";
 }
+function bvPlan(plan) {
+  const li = (s) => '<li class="' + (s.status === "completed" ? "ok" : s.status === "in_progress" ? "on" : "") + '">' + bvEsc(s.text) + "</li>";
+  const done = plan.filter((s) => s.status === "completed").length;
+  // Up to 5 steps show in full. Past that, finished steps fold into one line so what's happening now stays in view.
+  const fold = plan.length > 5 ? Math.min(done, plan.length - 4) : 0;
+  return '<ul class="bv-plan">' + (fold > 0 ? '<li class="bv-more">+' + fold + " done</li>" : "") + plan.filter((s, i) => !(fold > 0 && s.status === "completed" && plan.slice(0, i + 1).filter((x) => x.status === "completed").length <= fold)).map(li).join("") + "</ul>";
+}
 /** opts.receipt: the done view's "How Pen built it" side. opts.limit: rows shown while live. */
 function renderBuild(run, opts) {
   opts = opts || {};
@@ -129,20 +153,20 @@ function renderBuild(run, opts) {
     out.push(bvTally(items), '<p class="bv-h">What Pen made and checked</p>', bvItems(items, 0));
     return out.join("") + "</div>";
   }
-  out.push('<div class="bv-top"><span class="tab">' + bvElapsed(run) + "</span>" + (live ? '<span class="bv-live"><i></i>Live</span>' : "") + "</div>");
   if (run.status === "failed") out.push('<p class="bv-bad">' + bvEsc(run.error || "Pen stopped before finishing.") + "</p>");
   else if (run.status === "needs_input") out.push(bvAsk(p.ask, run.message || p.say, opts.choose));
   else if (run.status === "answered") out.push('<p class="bv-say">You answered Pen. It\'s carrying on.</p>');
   else if (live) {
     // Pen's latest words (its reply text or its thinking), else what it's doing, like Working in Papr Work.
     const line = p.say || p.doing || "Thinking…";
-    out.push('<p class="bv-say"><span class="bv-flip bv-shim" data-k="' + bvEsc(line.length + ":" + line.slice(0, 12)) + '">' + bvEsc(line) + "</span></p>");
+    out.push('<div class="bv-now">' + BV_PEN + '<p class="bv-say"><span class="bv-flip bv-shim" data-k="' + bvEsc(line.length + ":" + line.slice(0, 12)) + '">' + bvEsc(line) + '</span></p><span class="bv-time tab">' + bvElapsed(run) + "</span></div>");
   }
   const l = [p.say && p.doing ? p.doing : "", looks.files ? "read " + looks.files + (looks.files === 1 ? " file" : " files") : "", looks.searches ? looks.searches + (looks.searches === 1 ? " search" : " searches") : ""].filter(Boolean);
   if (l.length && live) out.push('<div class="bv-looks">' + l.join(" · ") + "</div>");
   if (p.helper && live) out.push('<div class="bv-helper"><i></i><span><b>' + bvEsc(p.helper) + "</b> is working on part of this</span></div>");
-  if (p.plan && p.plan.length) out.push('<ul class="bv-plan">' + p.plan.map((s) => '<li class="' + (s.status === "completed" ? "ok" : s.status === "in_progress" ? "on" : "") + '">' + bvEsc(s.text) + "</li>").join("") + "</ul>");
-  if (items.length) out.push('<p class="bv-h">Made so far</p>', bvItems(items, opts.limit ?? 5));
+  if (p.plan && p.plan.length) out.push(bvPlan(p.plan));
+  const lim = opts.limit ?? 5, more = lim ? Math.max(0, items.length - lim) : 0;
+  if (items.length) out.push('<p class="bv-h">Made so far' + (more ? ' <em class="bv-more">+' + more + " earlier</em>" : "") + "</p>", bvItems(items, lim));
   return out.join("") + "</div>";
 }
 `;
