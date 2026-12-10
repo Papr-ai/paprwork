@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { focusApi, openChat, type FocusGoal, type Task } from "./focusApi";
 import { daysLeft, fmtDue, goalSub, pace } from "./fmt";
-import { AgentIcon, BackIcon, SparkIcon } from "./icons";
+import { PenIcon, BackIcon, SparkIcon } from "./icons";
 import { GoalHero } from "./GoalHero";
 import { TaskRow } from "./TasksView";
 import { GoalReadouts } from "./Readouts";
@@ -73,7 +73,7 @@ export function GoalDetail({ g, three, tasks, onClose, onEdit, onPromote, onChan
         {mine.length ? mine.map((t) => <TaskRow key={t.id} t={t} three={three} onToggled={onChanged} />) : <p className="t3sub">No tasks yet. Ask Pen for the next step.</p>}
       </section>
       <footer className="t3foot">
-        <button type="button" className="hfocus-primary" onClick={() => chatAbout(g)}><AgentIcon />Work on it</button>
+        <button type="button" className="hpen-work" onClick={() => chatAbout(g)}><PenIcon />Work on it</button>
         {inThree
           ? <button type="button" className="hfocus-ghost" onClick={() => onEdit(g.id)}>Edit goal</button>
           : <button type="button" className="hfocus-ghost" onClick={() => onPromote(g.id)}>Make it one of three</button>}

@@ -1133,6 +1133,9 @@
 .fpage-shell .hwait-btns .hmenu, .fpage-shell .hcard-a .hmenu { margin-left: 0; }
 @media (max-width: 640px) { .fpage-shell .hwait-top { align-items: flex-start; } .fpage-shell .hwait-btns { padding-top: 8px; } }
 
-/* One "do it with Pen" button everywhere: Pen mark + "Work on it". */
-.fpage-shell .hfocus-primary, .fpage-shell .hpen-go { display: inline-flex; align-items: center; gap: 6px; }
-.fpage-shell .hfocus-primary svg, .fpage-shell .hpen-go svg, .fpage-shell .hgoal-work svg { width: 14px; height: 14px; flex: none; }
+/* One "do it with Pen" button everywhere (cards, to-dos, decisions, goals): the goal row's pill + Pen's logo. */
+.fpage-shell .hpen-work { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 8px; border-radius: 999px; border: 1px solid transparent;
+  background: rgba(0,96,224,.08); color: var(--blue); font: 600 12.5px var(--font); cursor: pointer; white-space: nowrap; }
+.fpage-shell .hpen-work:hover { border-color: var(--blue); }
+.fpage-shell .hpen-work svg { width: 15px; height: 15px; flex: none; }
+@media (prefers-color-scheme: dark) { .fpage-shell .hpen-work { background: rgba(76,157,255,.14); color: #8ab8ff; } }

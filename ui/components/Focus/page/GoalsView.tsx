@@ -6,7 +6,7 @@ import { useState } from "react";
 import { focusApi, openChat, type FocusGoal, type Task } from "./focusApi";
 import { goalLabel, goalSub, hours } from "./fmt";
 import { todayKey } from "./brief";
-import { AgentIcon } from "./icons";
+import { AgentIcon, PenIcon } from "./icons";
 import { picksFrom } from "./EditThree";
 import { GoalsEmpty, GoalsTree } from "./GoalsTree";
 import type { FocusData } from "./useFocusData";
@@ -44,7 +44,7 @@ function GoalCard({ g, i, s, open, move, drop }: { g: FocusGoal; i: number; s: S
         {meta ? <p className="hgoal-m">{meta}</p> : null}
         <p className="hgoal-next">{s.next ? `Next: ${s.next}` : "Pen will suggest a next step"}</p>
       </div>
-      <button type="button" className="hgoal-work" title="Work on it with Pen" onClick={work}><AgentIcon />Work on it</button>
+      <button type="button" className="hgoal-work hpen-work" title="Work on it with Pen" onClick={work}><PenIcon />Work on it</button>
       <div className="hmenu" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setMenu(false); }}>
         <button type="button" className="hmenu-dots" aria-label="Goal options" aria-expanded={menu} onClick={() => setMenu(!menu)}>&hellip;</button>
         {menu ? <div className="hmenu-pop" role="menu">{item("Edit", () => open("edit", g.id))}{move ? item("Move up", move) : null}{item("Remove from priorities", drop)}</div> : null}
