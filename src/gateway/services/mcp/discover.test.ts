@@ -68,7 +68,7 @@ describe("papr_discover_apps ranking", () => {
   });
 
   it("has a plain-text answer for hosts without cards", () => {
-    expect(discoverText({ view: "discover", apps: [], categories: [] })).toMatch(/papr_build/);
+    expect(discoverText({ view: "discover", apps: [], categories: [] })).toMatch(/papr_build_app/);
     expect(discoverText(rankDiscover([app("scout", 9)], []))).toContain("scout (9 teams)");
   });
 });

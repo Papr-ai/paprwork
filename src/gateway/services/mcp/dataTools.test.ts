@@ -31,7 +31,7 @@ describe("data and job tools", () => {
   it("registers the data tools with read-only vs destructive hints", async () => {
     const c = await connect(async () => ({ status: 200, body: {} }));
     const tools = (await c.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toEqual(["papr_db_query", "papr_db_read", "papr_db_schema", "papr_db_write", "papr_job_status", "papr_list_jobs", "papr_run_job", "papr_run_read_action"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["papr_db_migrate", "papr_db_query", "papr_db_read", "papr_db_schema", "papr_db_write", "papr_job_status", "papr_list_jobs", "papr_run_job", "papr_run_read_action"]);
     const hint = (n: string) => tools.find((t) => t.name === n)!.annotations;
     expect(hint("papr_db_query")?.readOnlyHint).toBe(true);
     expect(hint("papr_db_write")?.destructiveHint).toBe(true);
@@ -59,6 +59,18 @@ describe("data and job tools", () => {
     const c = await connect(async () => ({ status: 200, body: { rowsAffected: 3 } }));
     const r = await c.callTool({ name: "papr_db_write", arguments: { slug: "crm", sql: "UPDATE leads SET a = 1" } });
     expect(txt(r)).toBe("Done: 3 row(s) changed.");
+  });
+
+  it("migrate sends the DDL to /api/db/migrate and reports the role error plainly", async () => {
+    const seen: TunnelRequest[] = [];
+    const ok = await connect(async (req) => (seen.push(req), { status: 200, body: { ok: true } }));
+    const r = await ok.callTool({ name: "papr_db_migrate", arguments: { slug: "crm", sql: "ALTER TABLE leads ADD COLUMN score INTEGER" } });
+    expect(txt(r)).toMatch(/Schema updated/);
+    expect(seen[0]).toMatchObject({ method: "POST", path: "/api/db/migrate", body: { sql: "ALTER TABLE leads ADD COLUMN score INTEGER" } });
+    const denied = await connect(async () => ({ status: 403, body: { error: "Only the app's owner, team or contributors can change its schema.", code: "role_cannot_migrate" } }));
+    const d = await denied.callTool({ name: "papr_db_migrate", arguments: { slug: "crm", sql: "CREATE TABLE t (id TEXT PRIMARY KEY)" } });
+    expect(d.isError).toBe(true);
+    expect(txt(d)).toMatch(/owner, team or contributors/);
   });
 
   it("write denied for view-only users says so", async () => {

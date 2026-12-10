@@ -17,17 +17,18 @@ async function connect(api: BuildApi) {
 const txt = (r: { content: unknown }) => (r.content as { text: string }[])[0].text;
 
 describe("build tools", () => {
-  it("papr_build is marked as making changes; status is read-only", async () => {
+  it("papr_build_app and papr_ask_pen are marked as making changes; status is read-only", async () => {
     const c = await connect({ start: async () => ({ runId: RID, chatId: "claude-1", status: "running" }), get: async () => ({ runId: RID, chatId: "claude-1", status: "running" }) });
     const tools = (await c.listTools()).tools;
-    expect(tools.find((t) => t.name === "papr_build")!.annotations?.destructiveHint).toBe(true);
+    expect(tools.find((t) => t.name === "papr_build_app")!.annotations?.destructiveHint).toBe(true);
+    expect(tools.find((t) => t.name === "papr_ask_pen")!.annotations?.destructiveHint).toBe(true);
     expect(tools.find((t) => t.name === "papr_build_status")!.annotations?.readOnlyHint).toBe(true);
   });
 
   it("start returns the run and chat ids", async () => {
     let seen: [string, string | undefined] | undefined;
     const c = await connect({ start: async (p, chat) => { seen = [p, chat]; return { runId: RID, chatId: "claude-1", status: "running" }; }, get: async () => { throw new Error(); } });
-    const r = await c.callTool({ name: "papr_build", arguments: { request: "build a CRM", chatId: "claude-1" } });
+    const r = await c.callTool({ name: "papr_build_app", arguments: { request: "build a CRM", chatId: "claude-1" } });
     expect(seen).toEqual(["build a CRM", "claude-1"]);
     expect(r.structuredContent).toMatchObject({ runId: RID, chatId: "claude-1", status: "running", buildUrl: `https://apps.papr.ai/build/${RID}` });
     expect(txt(r)).toContain(`https://apps.papr.ai/build/${RID}`);
@@ -35,7 +36,7 @@ describe("build tools", () => {
 
   it("rejects a chat id from another channel", async () => {
     const c = await connect({ start: async () => { throw new Error("should not run"); }, get: async () => { throw new Error(); } });
-    const r = await c.callTool({ name: "papr_build", arguments: { request: "x", chatId: "imessage-1" } });
+    const r = await c.callTool({ name: "papr_build_app", arguments: { request: "x", chatId: "imessage-1" } });
     expect(r.isError).toBe(true);
   });
 
@@ -47,14 +48,14 @@ describe("build tools", () => {
 
   it("errors come back as plain text", async () => {
     const c = await connect({ start: async () => { throw new BuildError("Too many builds started in a minute. Wait a moment and try again."); }, get: async () => { throw new Error(); } });
-    const r = await c.callTool({ name: "papr_build", arguments: { request: "x" } });
+    const r = await c.callTool({ name: "papr_build_app", arguments: { request: "x" } });
     expect(r.isError).toBe(true);
     expect(txt(r)).toMatch(/Too many builds/);
   });
 });
 
 describe("build card", () => {
-  it("papr_build opens the build card; the card may poll papr_build_status", async () => {
+  it("papr_build_app opens the build card; the card may poll papr_build_status", async () => {
     const server = new McpServer({ name: "t", version: "0" });
     registerBuildTools(server, { start: async () => ({ runId: RID, chatId: "claude-1", status: "running" }), get: async () => ({ runId: RID, chatId: "claude-1", status: "running" }) }, { cardUri: "ui://papr/card/build.x.html" });
     const [a, b] = InMemoryTransport.createLinkedPair();
@@ -62,7 +63,7 @@ describe("build card", () => {
     await Promise.all([server.connect(a), client.connect(b)]);
     const tools = (await client.listTools()).tools;
     const meta = (n: string) => (tools.find((t) => t.name === n)!._meta as { ui: { resourceUri: string; visibility?: string[] } }).ui;
-    expect(meta("papr_build").resourceUri).toBe("ui://papr/card/build.x.html");
+    expect(meta("papr_build_app").resourceUri).toBe("ui://papr/card/build.x.html");
     expect(meta("papr_build_status").visibility).toEqual(["model", "app"]);
   });
 });
@@ -78,7 +79,7 @@ describe("runText", () => {
     expect(t).toContain("- Let me check first (Pen's pick)");
     expect(t).toContain("own words");
     expect(t).not.toMatch(/Reply 1/);
-    expect(runText({ runId: RID, chatId: "c", status: "failed", error: "no answer" })).toBe("The build didn't finish: no answer You can try again with papr_build.");
+    expect(runText({ runId: RID, chatId: "c", status: "failed", error: "no answer" })).toBe("The build didn't finish: no answer You can try again with papr_build_app.");
   });
 });
 
