@@ -1,7 +1,8 @@
 /**
  * collab:* — mentions between people.
  *   collab:members → teammates for the @ picker (you excluded)
- *   collab:answer  → { itemId, status, reply? } send the (approved) reply; open = I'm on it (in progress), done, dismissed = can't
+ *   collab:answer  → { itemId, status, reply?, needsReply? } send the (approved) reply; open = I'm on it (in progress), done, dismissed = can't.
+ *                    A reply that asks them a question (or needsReply) makes it their turn: it moves to your Waiting on.
  *   collab:notify  → { ids, note? } the user said yes to Pen's "Ask Shawkat?": tell them now
  *   collab:card    → { itemId } the Focus card for a mention that arrived here
  *   collab:approve-plan → { itemId } the user OK'd Pen's plan for a mention (the chat then runs it)
@@ -33,8 +34,10 @@ export async function setupCollabHandlers(ws: WebSocket, message: WSMessage): Pr
         if (typeof p.itemId !== "string" || !p.itemId) throw new Error("itemId required");
         const reply = typeof p.reply === "string" && p.reply.trim() ? p.reply.trim().slice(0, 4000) : undefined;
         const { answerMention } = await import("../services/collab/mentions.js");
-        const m = await answerMention(p.itemId, status, reply);
-        sendResponse(ws, { id: message.id, success: true, data: { status: m.status } });
+        const { asksBack } = await import("../../core/collab/replyMove.js");
+        const theirs = status === "open" && (p.needsReply === true || asksBack(reply));
+        const m = await answerMention(p.itemId, status, reply, theirs);
+        sendResponse(ws, { id: message.id, success: true, data: { status: m.status, progress: m.progress ?? null } });
         return;
       }
       case "collab:notify": {
