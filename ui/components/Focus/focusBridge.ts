@@ -39,6 +39,8 @@ function item(n: Notice, reason: string, card: Card | undefined, goal: string | 
     from: card?.fromName ?? n.owner.name, reason, action: (n.actions ?? []).find((a) => a.intent !== "open")?.label ?? n.actions?.[0]?.label ?? "Open",
     menu: { source: l.source, type: l.type, focus: hasFocusMode(l.sourceId), laterWhen: whenLabel(laterUntil()) },
     /** papr.notify({ needsAction }): the app's buttons, then Done. Pressing one opens the app and tells it. */
+    /** Papr credits as a backup (proxyConsent.ts): the notice's own buttons answer it. */
+    proxy: (n.actions ?? []).filter((a) => a.intent.startsWith("proxy:")).map((a) => ({ label: a.label, answer: a.intent.slice(6) })),
     app: isAppAction(n) ? { buttons: (n.actions ?? []).filter((a) => a.intent.startsWith("app:")).map((a) => ({ label: a.label, id: a.intent.slice(4) })),
       when: dueTag(n.due)?.text ?? "" } : null,
     mention: id ? { itemId: id, ready: !!card, took, draft: card?.suggestedReply ?? "",
@@ -147,6 +149,11 @@ export function useFocusFeed() {
           // Published-only app: it runs the press next time it's open (the item stays until it resolves it).
           const name = n.owner.name || n.source.name || "the app";
           return { ok: true, toast: action === "done" ? { text: "Marked done" } : where.local === false ? { text: `Sent to ${name}` } : undefined };
+        }
+        case "proxy-consent": {
+          const answer = a.answer === "allow" ? "allow" : "block";
+          const r = await gateway.send("notifications:proxy-consent", { answer }).catch((e: Error) => ({ success: false, error: e.message }));
+          return r.success ? { ok: true, toast: { text: answer === "allow" ? "Papr credits on as a backup" : "Papr credits off as a backup" } } : { ok: false, error: err(r) };
         }
         case "later": if (!n) break; await putOff(n.key); return { ok: true, toast: { text: `Back ${whenLabel(laterUntil())}`, undo: { op: "unlater", args: { key: n.key } } } };
         case "unlater": await bringBack(String(a.key)); return { ok: true };
