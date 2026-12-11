@@ -230,8 +230,11 @@ if __name__ == "__main__":
     if on("memory") and os.environ.get("CTX_BENCH_SKIP_MEMORY") != "1":
         out += evaluate("papr memory search (prod)", r_memory, kind="texts", workers=3)
     if on("structured"):
-        out += evaluate("sql/graphql (schema tool)", r_structured, kind="texts", Ks=(10,), only={"graph_or_db"})
+        # GraphQL reads the graph of the workspace the dataset came from, so this arm (like memory search) only
+        # means something with that workspace's key. With the bench key (an empty CI tenant) it is skipped, and the
+        # gate reports it as "needs the workspace key" (the baseline row is optional).
         if os.environ.get("CTX_BENCH_SKIP_MEMORY") != "1":
+            out += evaluate("sql/graphql (schema tool)", r_structured, kind="texts", Ks=(10,), only={"graph_or_db"})
             out += evaluate("papr memory search on graph Qs", r_memory, kind="texts", only={"graph_or_db"}, workers=3)
         out += evaluate("bm25 on graph Qs", r_bm25, only={"graph_or_db"}, expands=("message",))
     if JEV_FAIL[0]:
