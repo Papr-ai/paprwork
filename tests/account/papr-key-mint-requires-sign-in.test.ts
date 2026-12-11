@@ -39,6 +39,18 @@ describe("Papr API key minting needs a sign-in", () => {
     expect(b).toContain("throw new PaprSignInRequiredError(");
   });
 
+  it("only an Auth0 rejection (not a 5xx) asks for sign-in", () => {
+    const b = body("parseGraphQLWithRefresh");
+    expect(b).toContain("instanceof SessionRefreshRejectedError)) throw refreshError");
+    const once = body("refreshSessionTokenOnce");
+    expect(once).toMatch(/response\.status === 403[\s\S]*invalid_grant/);
+    expect(once).toContain("rejected ? SessionRefreshRejectedError : Error");
+  });
+
+  it("parallel session refreshes share one Auth0 call", () => {
+    expect(src).toMatch(/if \(!refreshInFlight\) \{\s*refreshInFlight = refreshSessionTokenOnce\(/);
+  });
+
   it("namespace key lookup only returns active keys", () => {
     expect(src).toMatch(/GET_NAMESPACE_API_KEYS = `[\s\S]*?is_active: \{ equalTo: true \}/);
   });
