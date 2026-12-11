@@ -136,6 +136,12 @@ describe("nextHeldFiles", () => {
     });
   });
 
+  it("a file the user resolved (Keep mine, after a hand merge) is no longer held", () => {
+    const prev = { "a.ts": "c0" };
+    // syncTrackApp leaves "mine" files out of `kept`.
+    expect(nextHeldFiles(prev, { touched: ["a.ts"], kept: [], baseSha: "c1" })).toEqual({});
+  });
+
   it("is empty when nothing is held", () => {
     expect(nextHeldFiles(undefined, { touched: ["a.ts"], kept: [], baseSha: "c1" })).toEqual({});
   });

@@ -755,7 +755,9 @@ export class CloudAppTrackSyncService {
         heldFiles: heldOrUndefined(
           nextHeldFiles(lineage.heldFiles, {
             touched: [...upstreamFiles.keys()],
-            kept: [...conflictFiles, ...failedFiles],
+            // "Keep mine" is a decision made against the publisher's latest
+            // (often a hand merge): that file is based on the latest now.
+            kept: [...conflictFiles.filter((f) => options.fileResolutions?.[f] !== "mine"), ...failedFiles],
             baseSha: base?.sha ?? null,
           }),
         ),
