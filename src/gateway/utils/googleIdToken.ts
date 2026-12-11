@@ -75,7 +75,16 @@ const DEFAULT_CALLERS = [
   "papr-app-repo-writer@gen-lang-client-0873281406.iam.gserviceaccount.com",
   "papr-cloud-agent-gateway@gen-lang-client-0873281406.iam.gserviceaccount.com",
 ];
-const DEFAULT_AUDIENCES = ["https://apps.papr.ai", "https://apps-dev.papr.ai"];
+// Callers use the run.app address too (memory dev, agent gateway dev), and the
+// token audience is the origin they called.
+const DEFAULT_AUDIENCES = [
+  "https://apps.papr.ai",
+  "https://apps-dev.papr.ai",
+  "https://papr-cloud-app-host-7dckb3v3oa-uw.a.run.app",
+  "https://papr-cloud-app-host-dev-7dckb3v3oa-uw.a.run.app",
+  "https://papr-cloud-app-host-223473570766.us-west1.run.app",
+  "https://papr-cloud-app-host-dev-223473570766.us-west1.run.app",
+];
 
 function listEnv(name: string, fallback: string[]): string[] {
   const raw = process.env[name]?.trim();

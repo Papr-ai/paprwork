@@ -74,6 +74,14 @@ describe("checkInternalCaller", () => {
     expect(res).toMatchObject({ ok: false });
   });
 
+  test("accepts the app host's run.app address as audience (memory dev, gateway dev call it)", async () => {
+    const token = await sign(
+      { email: WRITER, email_verified: true },
+      { aud: "https://papr-cloud-app-host-dev-223473570766.us-west1.run.app" },
+    );
+    expect((await checkInternalCaller(`Bearer ${token}`)).ok).toBe(true);
+  });
+
   test("rejects a token minted for another audience", async () => {
     const token = await sign(
       { email: WRITER, email_verified: true },
