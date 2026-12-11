@@ -4,6 +4,8 @@ import {
   handoffLanding,
   HandoffRedeemError,
   isHandoffUrl,
+  isOpenUrl,
+  parseOpenLink,
   memoryBaseUrl,
   parseHandoffCode,
   pickHandoffWindow,
@@ -141,5 +143,25 @@ describe("pickHandoffWindow", () => {
     expect(pickHandoffWindow(null, [w("preview", false), w("other", true)])?.name).toBe("other");
     expect(pickHandoffWindow(null, [w("preview", false)])).toBeNull();
     expect(pickHandoffWindow(w("main", true, true), [w("preview", false)])).toBeNull();
+  });
+});
+
+describe("papr://open links (no credential)", () => {
+  it("parses app, view and source", () => {
+    const url = "papr://open?ns=n1AbC&slug=linkedin-outreach&view=outreach:c_123&source=claude";
+    expect(isOpenUrl(url)).toBe(true);
+    expect(parseOpenLink(url)).toEqual({ appNamespaceId: "n1AbC", appSlug: "linkedin-outreach", view: "outreach:c_123", source: "claude" });
+  });
+  it("bare papr://open just focuses (empty intent)", () => {
+    expect(parseOpenLink("papr://open")).toEqual({});
+  });
+  it("drops junk params and never reads a code or token", () => {
+    expect(parseOpenLink("papr://open?ns=a%20b&slug=x&code=AbC_dEf-1234567890abcdef&token=r:x&source=evil")).toEqual({});
+    expect(parseOpenLink("papr://open?slug=only-slug")).toEqual({});
+  });
+  it("rejects other hosts and paths", () => {
+    expect(parseOpenLink("papr://auth/handoff?code=x")).toBeNull();
+    expect(parseOpenLink("papr://open/elsewhere?ns=a&slug=b")).toBeNull();
+    expect(parseOpenLink("https://open?ns=a&slug=b")).toBeNull();
   });
 });
