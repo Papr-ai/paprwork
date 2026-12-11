@@ -3731,12 +3731,16 @@ async function startGateway(): Promise<void> {
         const memoryServerBase = getMemoryServerBaseUrl();
 
         const cloudPath = req.originalUrl.replace(/^\/api\/cloud/, "/v1/cloud");
-        const { appendCloudActingUserQuery, mergeCloudActingUserBody } =
-          await import("./utils/cloudActingUser.js");
+        const {
+          appendCloudActingUserQuery,
+          mergeCloudActingUserBody,
+          cloudActingUserProofHeaders,
+        } = await import("./utils/cloudActingUser.js");
 
         const headers: Record<string, string> = {
           "X-API-Key": paprApiKey,
           "Content-Type": "application/json",
+          ...(await cloudActingUserProofHeaders()),
         };
 
         const isVaultSync = cloudPath.includes("/vault/sync");

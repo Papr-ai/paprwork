@@ -5,6 +5,7 @@
  */
 
 import { getPaprUserId } from "./paprUserId.js";
+import { getApiKey } from "./keyResolver.js";
 
 export function cloudActingUserId(): string | undefined {
   const id = getPaprUserId()?.trim();
@@ -36,4 +37,19 @@ export function mergeCloudActingUserBody<T extends Record<string, unknown>>(
     return body;
   }
   return { ...body, ...fields };
+}
+
+/**
+ * Proof that the acting user is really signed in on this machine.
+ * A shared workspace key naming another member must also carry that member's
+ * Parse session; the server rejects vault/OAuth/connection calls without it.
+ */
+export async function cloudActingUserProofHeaders(): Promise<Record<string, string>> {
+  if (!cloudActingUserId()) return {};
+  try {
+    const session = (await getApiKey("PAPR_SESSION_TOKEN"))?.trim();
+    return session ? { "X-Session-Token": session } : {};
+  } catch {
+    return {};
+  }
 }
