@@ -4,6 +4,7 @@
  * separate Cloud Run service and must call Cloud App Host over HTTP.
  */
 import { getServiceSecret } from "../../../core/utils/serviceSecrets.js";
+import { fetchGoogleIdentityToken } from "../../utils/googleIdToken.js";
 
 export interface NotifyCloudDbChangedInput {
   jobId?: string;
@@ -23,14 +24,18 @@ export async function notifyCloudDbChanged(
   }
 
   const host =
-    process.env.PAPR_CLOUD_APPS_HOST?.replace(/\/$/, "") ?? "https://apps.papr.ai";
+    process.env.PAPR_CLOUD_APPS_HOST?.replace(/\/$/, "") ??
+    "https://apps.papr.ai";
 
+  const url = `${host}/internal/db-changed`;
+  const idToken = await fetchGoogleIdentityToken(url);
   try {
-    const response = await fetch(`${host}/internal/db-changed`, {
+    const response = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Cloud-App-Host-Key": hostKey,
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       },
       body: JSON.stringify({
         ...(input.jobId ? { jobId: input.jobId } : {}),
