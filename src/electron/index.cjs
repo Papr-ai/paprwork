@@ -1786,6 +1786,29 @@ class GatewayProcessSupervisor {
             });
           }
         }
+      } else if (msg && msg.type === "REFRESH_PAPR_API_KEY" && typeof msg.requestId === "string") {
+        // Gateway got 401 for the stored key (rotated server-side). Re-run the
+        // startup sync: authenticates with the Auth0/Parse session, stores the
+        // new key and pushes it to the gateway before we reply.
+        const reply = (body) => {
+          if (proc === this.process && proc.connected) {
+            proc.send({ type: "REFRESH_PAPR_API_KEY_RESULT", requestId: msg.requestId, ...body });
+          }
+        };
+        try {
+          if (!ensureActiveNamespaceApiKey || !resolveActivePaprApiKey) {
+            reply({ ok: false, error: "Papr login module not loaded" });
+          } else {
+            const before = (await resolveActivePaprApiKey(storage))?.trim() || "";
+            const after = (
+              await ensureActiveNamespaceApiKey(storage, settings, { refreshFromParse: true })
+            )?.trim() || "";
+            console.log(`[Electron] PAPR_API_KEY refresh after 401: ${after && after !== before ? "new key" : "unchanged"}`);
+            reply({ ok: !!after, changed: !!after && after !== before });
+          }
+        } catch (error) {
+          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+        }
       } else if (msg.type === "CUSTOM_KEYS_LIST") {
         try {
           const organizationId = this.getActiveOrganizationId?.()?.trim();
