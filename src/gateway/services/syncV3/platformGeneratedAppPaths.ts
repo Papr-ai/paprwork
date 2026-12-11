@@ -29,7 +29,13 @@ const LOCALLY_REBUILT_FILES: ReadonlySet<string> = new Set(["db.ts", "backend/pa
 
 export function isLocallyRebuiltAppPath(relativePath: string): boolean {
   const rel = norm(relativePath);
-  return LOCALLY_REBUILT_FILES.has(rel) || LOCALLY_REBUILT_PREFIXES.some((p) => rel.startsWith(p));
+  return (
+    LOCALLY_REBUILT_FILES.has(rel) ||
+    LOCALLY_REBUILT_PREFIXES.some((p) => rel.startsWith(p)) ||
+    // Python bytecode is written by whatever machine ran the handler.
+    /(^|\/)__pycache__\//.test(rel) ||
+    rel.endsWith(".pyc")
+  );
 }
 
 /** Seeded by the writer when it creates the per-app repo. Only noise while we have no local copy. */

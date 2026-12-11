@@ -12,6 +12,12 @@ export function normalizeMoonshotModelId(modelId: string): string {
   return modelId;
 }
 
+/** OpenRouter id for a Kimi picker id (Kimi runs through OpenRouter's ZDR routing). */
+export function toOpenRouterKimiModelId(modelId: string): string {
+  const id = normalizeMoonshotModelId(modelId.trim());
+  return id.startsWith("moonshotai/") ? id : `moonshotai/${id}`;
+}
+
 /** Kimi K3 only supports reasoning_effort=max (thinking always on). */
 export function getMoonshotReasoningEffort(): "max" {
   return "max";

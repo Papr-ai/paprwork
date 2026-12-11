@@ -1,5 +1,7 @@
 // Must stay first: prefer post-quantum TLS before any connection opens.
 import "./utils/postQuantumTls.js";
+// Windows: bundled Git on PATH before anything spawns `git` (spawn git ENOENT).
+import { gatewayGitAvailable } from "./utils/windowsGitPath.js";
 import { recordGatewayHealthEvent } from "./services/gatewayHealthEvents.js";
 /**
  * Gateway Process Entry Point
@@ -19,6 +21,7 @@ import { recordGatewayHealthEvent } from "./services/gatewayHealthEvents.js";
 // because dotenv never overwrites an already-set variable, so the first file
 // to define a key wins. Both are gitignored and absent in packaged/cloud
 // builds, where dotenv no-ops and the platform supplies the environment.
+import { jobInputNames } from "./utils/normalizeRuntimeParams.js";
 import dotenv from "dotenv";
 import { resolve } from "path";
 dotenv.config({ path: resolve(process.cwd(), ".env.local") });
@@ -619,6 +622,7 @@ async function startGateway(): Promise<void> {
       const eventLoopLagMs = Math.round(sampleEventLoopLagMs(false));
       res.json({
         status: gatewayReady ? "ok" : "starting",
+        git: gatewayGitAvailable(),
         timestamp: Date.now(),
         ...(syncBusy ? { syncBusy: true } : {}),
         ...(eventLoopLagMs >= 200 ? { eventLoopLagMs } : {}),
@@ -2197,6 +2201,7 @@ async function startGateway(): Promise<void> {
           status: j.status,
           lastRunAt: j.lastRunAt,
           completedAt: j.completedAt,
+          inputs: jobInputNames(j as Parameters<typeof jobInputNames>[0]),
         }));
         res.json({ jobs: summary, count: summary.length });
       } catch (err) {
@@ -4579,6 +4584,14 @@ async function startGateway(): Promise<void> {
         const { getPaprClient } = await import("../core/tools/paprClient.js");
         return getPaprClient().catch(() => null);
       },
+    });
+
+    // Gmail/Drive training check: Recheck forgets the cached answer so the next
+    // Gmail/Drive call reads the user's training setting again.
+    app.post("/api/google-data/recheck", async (_req, res) => {
+      const { clearTrainingCheckCache } = await import("./services/googleDataGuard/index.js");
+      clearTrainingCheckCache();
+      res.json({ ok: true });
     });
 
     // Renderer telemetry: validate sync, respond immediately, forward async (never block hot path).

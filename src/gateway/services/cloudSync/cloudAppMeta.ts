@@ -42,7 +42,7 @@ export interface CloudAppMetaFile extends CloudAppMetaRevision {
  * timeout (observed 5.2s freeze during publish). Replica files are read through the
  * worker; plain local files keep a short-timeout read-only open.
  */
-async function listAppliedMigrationIds(dbPath: string, dbId?: string): Promise<string[]> {
+export async function listAppliedMigrationIds(dbPath: string, dbId?: string): Promise<string[]> {
   if (!fs.existsSync(dbPath)) {
     return [];
   }

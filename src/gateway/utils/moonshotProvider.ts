@@ -51,11 +51,10 @@ export function extractMoonshotReasoningDelta(rawValue: unknown): string | null 
     return null;
   }
 
-  const reasoningContent = (delta as { reasoning_content?: unknown })
-    .reasoning_content;
-  return typeof reasoningContent === "string" && reasoningContent.length > 0
-    ? reasoningContent
-    : null;
+  // Moonshot direct streams reasoning_content; via OpenRouter it arrives as reasoning.
+  const d = delta as { reasoning_content?: unknown; reasoning?: unknown };
+  const text = typeof d.reasoning_content === "string" ? d.reasoning_content : d.reasoning;
+  return typeof text === "string" && text.length > 0 ? text : null;
 }
 
 /** Wrap fetch to inject Moonshot options on chat/completions POSTs. */

@@ -36,8 +36,13 @@ import {
   type CloudAppInstallInput,
 } from "./CloudAppInstallService.js";
 import { getAppService } from "./AppService.js";
-import { isUnlinkedDatabaseMigrationPath } from "./syncV3/syncPulledSchemaOwnerMigrations.js";
+import {
+  isUnlinkedDatabaseMigrationPath,
+  mirrorLinkedMigrationForPull,
+  registryMigrationMatches,
+} from "./syncV3/syncPulledSchemaOwnerMigrations.js";
 import { isLocallyRebuiltAppPath } from "./syncV3/platformGeneratedAppPaths.js";
+import { sameExceptGeneratedAt } from "./cloudSync/contributeChangeSet.js";
 import { decideTrackPullAction } from "./cloudSync/trackPullOnPublishLogic.js";
 import type { InstallDeniedReason } from "./CloudAppInstallService.js";
 import { fetchPublisherRevisionSignedIn } from "./syncV3/checkPublisherUpstreamRevision.js";
@@ -486,7 +491,7 @@ export class CloudAppTrackSyncService {
       const incoming: NonNullable<TrackSyncResult["incoming"]> = [];
       const dryRun = options.dryRun === true;
       const write = async (rel: string, content: string): Promise<boolean> =>
-        dryRun ? true : Boolean(await appService.writeAppFile(appId, rel, content));
+        dryRun ? true : Boolean(await appService.writeAppFile(appId, rel, content, { pulledFromUpstream: true }));
 
       const appService = getAppService();
       // Every write below goes through AppService, which answers false for an
@@ -545,11 +550,36 @@ export class CloudAppTrackSyncService {
           skippedFiles.push(filename);
           continue;
         }
+        // Migrations live in the database's folder, not the app folder: one
+        // already there unchanged is not an update.
+        if (
+          localContent === undefined &&
+          /^databases\/[^/]+\/migrations\/[^/]+\.sql$/.test(filename) &&
+          (await registryMigrationMatches(appId, filename, upstreamContent))
+        ) {
+          skippedFiles.push(filename);
+          continue;
+        }
 
         const localUnchanged =
           localHash === null ||
           localHash === snapshotHash ||
           snapshotHash === undefined;
+
+        // migrations/snapshot.json is generated from the schema, never hand-edited.
+        // One that differs from the web's only in generatedAt (stamped by
+        // whichever desktop regenerated it) is the same snapshot: take the web's
+        // bytes so it stops counting as a local edit (#1426 did this for the
+        // publisher's pull; teammate copies come through here).
+        if (
+          localContent !== undefined &&
+          /^databases\/[^/]+\/migrations\/snapshot\.json$/.test(filename) &&
+          sameExceptGeneratedAt(localContent, upstreamContent)
+        ) {
+          const written = await write(filename, upstreamContent);
+          (written ? updatedFiles : failedFiles).push(filename);
+          continue;
+        }
 
         // Platform-written files are never a collaborator's edit, so they can't
         // conflict. Generated output (dist/, __papr__/, backend bundle) follows
@@ -613,6 +643,20 @@ export class CloudAppTrackSyncService {
         if (await isUnlinkedDatabaseMigrationPath(appId, filename)) {
           skippedFiles.push(filename);
           continue;
+        }
+
+        // A linked database this copy doesn't schema-own (team data): the
+        // owner's new migrations go into the database folder, missing only.
+        if (localContent === undefined && /^databases\/[^/]+\/migrations\/[^/]+\.sql$/.test(filename)) {
+          const outcome = await mirrorLinkedMigrationForPull(appId, filename, upstreamContent, { dryRun });
+          if (outcome.kind === "unchanged") {
+            skippedFiles.push(filename);
+            continue;
+          }
+          if (outcome.kind === "written") {
+            updatedFiles.push(filename);
+            continue;
+          }
         }
 
         const written = await write(filename, upstreamContent);

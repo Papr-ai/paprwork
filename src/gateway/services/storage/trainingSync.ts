@@ -20,6 +20,7 @@
  * a read-through: one lookup per 5 minutes, fails closed.
  */
 
+import { chatHasGoogleData } from "../googleDataGuard/googleDataChats.js";
 import crypto from "crypto";
 import type { StoredMessage } from "./IStorageProvider.js";
 import {
@@ -271,6 +272,12 @@ export function resetSearchTagsForTests(): void {
  * Add the training block + join keys to a store body, in place, when the user
  * is opted in. Never throws: a failure leaves the body as today's sync built it.
  */
+function chatIdOf(body: PaprMessageStoreBody): string | undefined {
+  const b = body as unknown as { chat_id?: unknown; sessionId?: unknown; metadata?: { customMetadata?: { chat_id?: unknown; chatId?: unknown } } };
+  const id = b.chat_id ?? b.sessionId ?? b.metadata?.customMetadata?.chat_id ?? b.metadata?.customMetadata?.chatId;
+  return typeof id === "string" ? id : undefined;
+}
+
 export async function attachTrainingPayload(
   body: PaprMessageStoreBody,
   message: StoredMessage,
@@ -280,6 +287,11 @@ export async function attachTrainingPayload(
     // The client id is the join key for QueryLog.clientMessageId. Harmless for
     // everyone (it is our own id), so it is sent regardless of consent.
     body.metadata.customMetadata.clientMessageId = message.id;
+    // Gmail/Drive content never goes to training, consent or not (Google Limited Use).
+    if (chatHasGoogleData(chatIdOf(body))) {
+      body.metadata.customMetadata.trainingExcluded = "google_data";
+      return false;
+    }
     if (message.role !== "assistant" || !message.toolCalls?.length) {
       if (await isTrainingOptedIn()) body.metadata.customMetadata.trainingEligible = true;
       return false;

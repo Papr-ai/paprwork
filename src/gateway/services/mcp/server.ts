@@ -37,7 +37,7 @@ import { dispatchTunnel, fetchPublishedCard, fetchPublishedCardsManifest, Tunnel
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { inputSchemaToZodShape, MAX_APP_TOOLS, planAppTools, toolResultFor, appTitle, type AppToolSpec } from "./appTools.js";
 import { asClaudeApp, loadClaudeCatalog, loadClaudeCatalogWithin, memoryAccessibleApps, parseCardsManifest, type CatalogDeps, type ClaudeApp, withSvgNs } from "./catalog.js";
-import { loadMcpEndpointConfig, MCP_PATH, protectedResourceMetadataUrl, type McpEndpointConfig } from "./config.js";
+import { loadMcpEndpointConfig, MCP_PATH, protectedResourceMetadataUrl, type McpEndpointConfig, appPublicUrl } from "./config.js";
 import { renderSpikeCardHtml } from "./spikeCard.js";
 import { renderAppsCardHtml } from "./appsCard.js";
 import { discoverText, memoryCommunityApps, rankDiscover, signDiscover, type CommunityAppsFn } from "./discover.js";
@@ -55,6 +55,7 @@ import { memoryAccountApi, registerAccountTools, type AccountApi } from "./accou
 import { memoryWorkspaceApi, registerWorkspaceTools, type WorkspaceApi } from "./workspaceTools.js";
 import { loopbackTunnel, registerDataTools, type Tunnel } from "./dataTools.js";
 import { memoryBuildApi, registerBuildTools, type BuildApi } from "./buildTools.js";
+import { renderBuildCardHtml } from "./buildCard.js";
 import { memoryCommons, registerCompanyTools } from "./companyTools.js";
 import type { CommonsCall } from "../../../core/scout/companies.js";
 
@@ -76,6 +77,9 @@ export function appConnectorUrl(cfg: McpEndpointConfig, namespaceId: string, slu
  */
 /** The "Your apps" card (papr_list_apps, papr_discover_apps). Content-hashed like the open-app card. */
 export const APPS_CARD_URI = `ui://papr/card/apps.${createHash("sha256").update(renderAppsCardHtml()).digest("hex").slice(0, 10)}.html`;
+
+/** The papr_build_app card: live build that becomes the app card when published. */
+export const BUILD_CARD_URI = `ui://papr/card/build.${createHash("sha256").update(renderBuildCardHtml()).digest("hex").slice(0, 10)}.html`;
 
 export const SPIKE_CARD_URI = `ui://papr/card/open-app.${createHash("sha256").update(renderSpikeCardHtml()).digest("hex").slice(0, 10)}.html`;
 
@@ -102,7 +106,7 @@ export function appCardUri(namespaceId: string, slug: string, view: string, rev?
   return `ui://papr/app/${namespaceId}/${slug}/${view}${v}`;
 }
 
-/** Accepts https://apps.papr.ai/{namespaceId}/{slug}[/...] or explicit ids. */
+/** Accepts the app's link on any Papr apps host (https://<host>/{namespaceId}/{slug}[/...]) or explicit ids. */
 export function parseAppRef(
   input: { url?: string; namespaceId?: string; slug?: string },
   known: Array<{ namespaceId: string; slug: string }> = [],
@@ -120,19 +124,28 @@ export function parseAppRef(
     const parts = new URL(input.url).pathname.split("/").filter(Boolean);
     if (parts.length >= 2) return { namespaceId: parts[0], slug: parts[1] };
   }
-  throw new TunnelError("Give the app's apps.papr.ai link, or its namespaceId and slug.");
+  throw new TunnelError("Give the app's Papr link, or its namespaceId and slug.");
 }
 
 export const MCP_INSTRUCTIONS =
-  "Papr runs the user's ongoing work as apps (outreach, research, ops). Each app's tools open a live card in the chat. " +
-  "Use papr_find_tools to find which app can do a task, then call the tool it names (usually papr_open_app with that view). " +
-  "Use papr_list_apps to see which apps the user has (scope \"community\" for public Papr Community apps), and papr_discover_apps when they want new apps to try. " +
-  "When the user names one item loosely (a video, a lead), call papr_search first and pass its args to the card tool. " +
-  "Cards show the app to the user, not to you: you can't see what a card displays. To answer questions about an app's data, " +
-  "read it yourself with papr_db_schema then papr_db_query (or papr_db_read for private tables) and papr_run_read_action, and its jobs with papr_list_jobs. " +
-  "Never ask the user to read a card to you. " +
-  "To make or change an app or job, use papr_build (Pen builds it in Papr Cloud) and check it with papr_build_status. " +
-  "Confirm with the user before papr_build, papr_db_write, papr_run_job or anything that spends money.";
+  "Papr runs the user's ongoing work. Tools come in six groups; mix them freely as the work grows.\n" +
+  "1. Find (start here): papr_find_tools finds which app or job can already do a task; papr_search finds one item named loosely (a lead, a video) " +
+  "so you can pass its args on; papr_find_companies / papr_enrich_companies look up companies.\n" +
+  "2. Apps: Papr apps with a UI that live in Papr and can be shared. papr_list_apps (scope \"community\" for public apps), papr_discover_apps for new ones, " +
+  "papr_open_app shows a live card. Cards are drawn for the user, not you: read the data yourself (Database) and never ask the user to read a card to you. " +
+  "papr_build_app has Pen build or change an app (takes minutes); check it with papr_build_status.\n" +
+  "3. Database: real, persistent data in Papr. papr_db_schema first, then papr_db_query (papr_db_read for private tables) and papr_run_read_action; " +
+  "papr_db_write to change rows; papr_db_migrate to add tables, columns or indexes (additive only).\n" +
+  "4. Automations: jobs that do the work. Python/Node scripts or agent jobs (an LLM with tools), on demand or on a schedule. " +
+  "papr_list_jobs shows what each does and which inputs to pass; papr_run_job runs one, papr_job_status checks it. " +
+  "papr_create_job adds one (a script or an agent prompt), papr_get_job reads its code, papr_update_job changes it.\n" +
+  "5. Ask Pen: papr_ask_pen for research, the user's memory, or multi-step work no single tool covers; papr_continue_on_mac when it needs the user's Mac.\n" +
+  "6. Account: who the user is, usage, credits, plan and workspaces.\n" +
+  "Artifacts and sites: you draw the UI (a Claude artifact, a ChatGPT site or canvas); Papr is its backend. Database and Automations make them far more powerful: " +
+  "real data that persists across chats, and jobs that fetch, enrich, research or write on a schedule, with results shown in your artifact or site. " +
+  "Use an existing app's database and jobs, or add to them, and use them right away. Do small, exact steps (a table, a column, a query, a job run) " +
+  "yourself with these tools; hand work that needs judgment, a Papr UI, browsing or many steps to Pen.\n" +
+  "Confirm with the user before papr_build_app, papr_ask_pen, papr_db_write, papr_db_migrate, papr_create_job, papr_update_job, papr_run_job or anything that spends money.";
 
 /** papr_open_app's reply to Claude. The card is drawn for the user only, so say how to read the data. */
 export function openText(title: string, view: string | undefined, slug: string): string {
@@ -171,6 +184,8 @@ export interface BuildDeps {
   community?: () => Promise<ClaudeApp[]>;
   /** How many dedicated {slug}_{view} tools to register. 0 = search-first (papr_find_tools → papr_open_app). */
   maxAppTools?: number;
+  /** ?toolset=database: only Find + Database + Automations, for backing artifacts and sites. */
+  toolset?: Toolset;
 }
 
 /**
@@ -203,6 +218,34 @@ function instrumentTools(server: McpServer, track: McpTracker): void {
   };
 }
 
+export type Toolset = "all" | "database";
+
+/** The ?toolset=database view: what an artifact or site needs as its backend, nothing else. */
+export const DATABASE_TOOLSET = new Set([
+  "papr_find_tools", "papr_search", "papr_list_apps", "papr_whoami",
+  "papr_db_schema", "papr_db_query", "papr_db_read", "papr_db_write", "papr_db_migrate", "papr_run_read_action",
+  "papr_list_jobs", "papr_run_job", "papr_job_status", "papr_get_job", "papr_create_job", "papr_update_job",
+]);
+
+export const DATABASE_TOOLSET_INSTRUCTIONS =
+  "Papr is the backend for the artifacts and sites you draw (a Claude artifact, a ChatGPT site or canvas): real data that persists across chats, " +
+  "and automations (Python/Node or agent jobs, on demand or scheduled) that fetch, enrich, research or write, with results you show in the UI.\n" +
+  "Find: papr_find_tools / papr_search / papr_list_apps to find the app whose database and jobs to use.\n" +
+  "Database: papr_db_schema first, then papr_db_query / papr_db_read; papr_db_write to change rows; papr_db_migrate to add tables, columns or indexes.\n" +
+  "Automations: papr_list_jobs (what each does, which inputs), papr_run_job, papr_job_status; papr_create_job / papr_get_job / papr_update_job to add or fix one.\n" +
+  "Confirm with the user before papr_db_write, papr_db_migrate, papr_create_job, papr_update_job or papr_run_job.";
+
+export function parseToolset(raw: unknown): Toolset {
+  return String(Array.isArray(raw) ? raw[0] : raw ?? "").trim().toLowerCase() === "database" ? "database" : "all";
+}
+
+/** Drop every tool the toolset doesn't include, before any registers (also hides per-app tools). */
+function limitToToolset(server: McpServer, keep: Set<string>): void {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  (server as unknown as { registerTool: (...args: unknown[]) => unknown }).registerTool = (...args: unknown[]) =>
+    keep.has(String(args[0])) ? register(...args) : undefined;
+}
+
 export function buildMcpServer(
   cfg: McpEndpointConfig,
   caller: McpCaller,
@@ -217,8 +260,14 @@ export function buildMcpServer(
     personalConnectorNote(cfg.resourceUrl, [title]) || `${title} isn't available in this connector.`;
   const server = new McpServer(
     { name: "papr", title: "Papr", version: "0.1.0", websiteUrl: "https://papr.ai", icons: paprIcons(cfg.resourceUrl) },
-    { instructions: [buildInstructions(MCP_INSTRUCTIONS, apps, appTitle), personalNote].filter(Boolean).join("\n\n") },
+    {
+      instructions:
+        deps.toolset === "database"
+          ? DATABASE_TOOLSET_INSTRUCTIONS
+          : [buildInstructions(MCP_INSTRUCTIONS, apps, appTitle), personalNote].filter(Boolean).join("\n\n"),
+    },
   );
+  if (deps.toolset === "database") limitToToolset(server, DATABASE_TOOLSET);
 
   if (deps.track) instrumentTools(server, deps.track);
 
@@ -311,7 +360,7 @@ export function buildMcpServer(
         ...(app.icon ? { icon: withSvgNs(app.icon) } : {}),
         ...(app.updatedAt ? { updatedAt: app.updatedAt } : {}),
         hasCard: Object.keys(app.cards.views).length > 0,
-        url: `${cfg.appsBaseUrl}/${app.namespaceId}/${app.slug}`,
+        url: appPublicUrl(cfg.appsBaseUrl, app.namespaceId, app.slug),
         connectorUrl: appConnectorUrl(cfg, app.namespaceId, app.slug),
         tools: tools.filter((t) => t.app === app).map((t) => t.name),
         actions: (app.actions ?? []).map((a) => a.name),
@@ -331,9 +380,9 @@ export function buildMcpServer(
           ? FIRST_RUN_NOTE
           : personalNote
             ? ""
-            : "No published Papr apps yet. Use papr_build to make one, or publish an app from Papr Work.";
+            : "No published Papr apps yet. Use papr_build_app to make one, or publish an app from Papr Work.";
       const text = [list, personalNote].filter(Boolean).join("\n\n");
-      const personalOnly = (deps.personalOnly ?? []).map((a) => ({ title: appTitle(a), url: `${cfg.appsBaseUrl}/${a.namespaceId}/${a.slug}` }));
+      const personalOnly = (deps.personalOnly ?? []).map((a) => ({ title: appTitle(a), url: appPublicUrl(cfg.appsBaseUrl, a.namespaceId, a.slug) }));
       return {
         content: [{ type: "text", text }],
         structuredContent: { connector: mode, scope, apps: rows, ...(personalOnly.length ? { personalOnly, personalConnectorUrl: cfg.resourceUrl } : {}) },
@@ -347,10 +396,10 @@ export function buildMcpServer(
     {
       title: "Open a Papr app",
       description:
-        "Open a Papr app's live card in the chat: the user's own apps or Papr Community apps. Pass the app's apps.papr.ai link or " +
+        "Open a Papr app's live card in the chat: the user's own apps or Papr Community apps. Pass the app's Papr link (the url from papr_list_apps) or " +
         "namespaceId + slug (from papr_find_tools or papr_list_apps), and the view papr_find_tools named.",
       inputSchema: z.object({
-        url: z.string().url().optional().describe("https://apps.papr.ai/{namespaceId}/{slug}"),
+        url: z.string().url().optional().describe("The app's Papr link: https://<apps host>/{namespaceId}/{slug}"),
         namespaceId: z.string().optional(),
         slug: z.string().optional(),
         view: z.string().max(80).optional().describe("Card view to open (from papr_find_tools). Default: the app's first view."),
@@ -369,7 +418,7 @@ export function buildMcpServer(
       if (access.status >= 400 || !body.canRead) {
         return { isError: true, content: [{ type: "text", text: "You don't have access to that Papr app." }] };
       }
-      const openUrl = `${cfg.appsBaseUrl}/${ref.namespaceId}/${ref.slug}`;
+      const openUrl = appPublicUrl(cfg.appsBaseUrl, ref.namespaceId, ref.slug);
       const known = apps.find((a) => a.namespaceId === ref.namespaceId && a.slug === ref.slug);
       // The app's own card when it has one, even if its tools weren't in this conversation's list.
       const cards = known?.cards ?? parseCardsManifest(await fetchPublishedCardsManifest(cfg.loopbackPort, caller, ref).catch(() => null));
@@ -504,7 +553,12 @@ export function buildMcpServer(
 
   if (deps.account) registerAccountTools(server, caller, deps.account);
   if (deps.workspace) registerWorkspaceTools(server, deps.workspace);
-  if (deps.build) registerBuildTools(server, deps.build);
+  if (deps.build) {
+    registerAppResource(server, "Papr build", BUILD_CARD_URI, { description: "Pen building a Papr app, live" }, async () => ({
+      contents: [{ uri: BUILD_CARD_URI, mimeType: RESOURCE_MIME_TYPE, text: renderBuildCardHtml(), _meta: { ui: { csp: CARD_CSP } } }],
+    }));
+    registerBuildTools(server, deps.build, { cardUri: BUILD_CARD_URI });
+  }
   if (deps.companies) registerCompanyTools(server, deps.companies);
   if (deps.tunnel !== null) {
     registerDataTools(server, {
@@ -514,6 +568,7 @@ export function buildMcpServer(
       actionsOf: (ref) =>
         [...apps, ...(deps.personalOnly ?? [])].find((a) => a.namespaceId === ref.namespaceId && a.slug === ref.slug)?.actions,
       changed: (ref) => void bumpAppVersion(ref),
+      appsBaseUrl: cfg.appsBaseUrl,
     });
   }
 
@@ -522,10 +577,10 @@ export function buildMcpServer(
     server.registerTool(
       "papr_continue_on_mac",
       {
-        title: "Continue in Papr on Mac",
+        title: "Ask Pen · Continue on Mac",
         description:
           "Give the user a one-time link that opens Papr on their Mac, signed in, optionally at a specific app. " +
-          "Use when they want to work in Papr itself or run something that needs their Mac (to build or change apps, prefer papr_build). The link works once, for 10 minutes.",
+          "Use when they want to work in Papr itself or run something that needs their Mac (to build or change apps, prefer papr_build_app). The link works once, for 10 minutes.",
         inputSchema: z.object({
           namespaceId: z.string().optional(),
           slug: z.string().optional().describe("App slug, to open that app"),
@@ -637,6 +692,7 @@ async function handleMcpPost(
   }
   // Per-app connector: that app's own tools. Main connectors: search-first unless configured.
   deps.maxAppTools = scope ? MAX_APP_TOOLS : dedicatedAppToolCap();
+  if (!scope) deps.toolset = parseToolset(req.query?.toolset);
   const connector = scope ? "app" : listing.mode;
   const track = mcpTracker(caller.userId, mcpClientFrom(req.headers["user-agent"]), connector);
   if (isConnectNotification(req.body)) track.connected();

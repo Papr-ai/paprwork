@@ -6,6 +6,7 @@
  *     when  — now | today | this_week | fyi
  *     goal  — which priority goal it moves (or NONE)
  *     slot  — where it goes in today's plan: before item 1, 2, 3…, at the end, or not today
+ *     topic — what it's about (incidents, releases, …): Focus folds related asks into one group
  *   Code only applies the answers: an ask joins today's plan when Jev is confident it's now/today
  *   AND confident about the slot (>= PLACE). Unsure asks still show in All tasks with their draft.
  *
@@ -21,6 +22,17 @@ export { buildPlan, dayKey, type PlanEntry };
 export const PLACE = 0.6;
 export const WHEN = ["now", "today", "this_week", "fyi"] as const;
 export type When = (typeof WHEN)[number];
+/** Focus groups: Jev picks one per ask; below PLACE the ask stays ungrouped. */
+export const TOPICS: Record<string, string> = {
+  incidents: "Something is broken or degraded in production: alerts, outages, errors, security incidents",
+  releases: "Shipping code: pull requests, reviews, merges, deploys, release sign-off",
+  compliance: "Security and compliance work: SOC 2, HIPAA, access, training, policies, audits",
+  product: "Building or deciding product features, design, specs, integrations",
+  customers: "A customer, prospect, deal, support request or partner",
+  finance: "Money: invoices, billing, financials, fundraising, investors",
+  people: "Hiring, onboarding, team, scheduling, 1:1s",
+  other: "None of the above",
+};
 const NONE = "NONE";
 const NOT_TODAY = "not_today";
 const BATCH = 6;
@@ -29,7 +41,7 @@ const QUEUE_MS = 3_000;
 export interface TriageGoal { id: string; title: string; scope?: string }
 export interface AskInput { item: MentionItem; findings?: string; why?: string }
 export interface Triage {
-  when: When; p: number; goalId?: string; goalTitle?: string; goalP?: number; why?: string;
+  when: When; p: number; goalId?: string; goalTitle?: string; goalP?: number; why?: string; topic?: string; topicP?: number;
   placed: boolean; before?: string; placeP?: number; planDate: string;
 }
 interface Answer { choice?: string; confidence?: number; probabilities?: Record<string, number> }
@@ -73,6 +85,7 @@ export async function rankAsks(asks: AskInput[], goals: TriageGoal[], plan: Plan
       this_week: "Matters but can wait a few days", fyi: "No action needed from the user" } };
     if (goals.length) questions[`goal_${n}`] = { type: "choice", instructions: `Which priority goal does doing ask #${n} move forward? NONE if it serves no goal.`, criteria: goalCriteria };
     questions[`slot_${n}`] = { type: "choice", instructions: `Where does ask #${n} belong in today's plan?`, criteria: slots };
+    questions[`topic_${n}`] = { type: "choice", instructions: `What is ask #${n} about?`, criteria: TOPICS };
   });
   const answers = await jev(state, questions);
   const out: Record<string, Triage> = {};
@@ -83,12 +96,14 @@ export async function rankAsks(asks: AskInput[], goals: TriageGoal[], plan: Plan
     const g = best(answers[`goal_${n}`]);
     const goal = g.choice && g.choice !== NONE && g.p >= PLACE ? goals.find((x) => x.id === g.choice) : undefined;
     const s = best(answers[`slot_${n}`]);
+    const t = best(answers[`topic_${n}`]);
+    const topic = t.choice && t.choice !== "other" && t.choice in TOPICS && t.p >= PLACE ? t.choice : undefined;
     const soon = (w.choice === "now" || w.choice === "today") && w.p >= PLACE;
     const placed = soon && !!s.choice && s.choice !== NOT_TODAY && s.p >= PLACE;
     const idx = placed && s.choice!.startsWith("before_") ? Number(s.choice!.slice(7)) - 1 : -1;
     out[a.item.id] = {
       when: w.choice as When, p: w.p, ...(goal ? { goalId: goal.id, goalTitle: goal.title, goalP: g.p } : {}),
-      ...(a.why ? { why: a.why.slice(0, 300) } : {}), placed, placeP: s.p, planDate: today,
+      ...(a.why ? { why: a.why.slice(0, 300) } : {}), ...(topic ? { topic } : {}), topicP: t.p, placed, placeP: s.p, planDate: today,
       ...(placed ? { before: idx >= 0 && plan[idx] ? plan[idx].key : "end" } : {}),
     };
   });
@@ -116,7 +131,8 @@ const waiters = new Map<string, ((t: Triage | null) => void) | undefined>();
 const tried = new Set<string>();
 export function rankMissing(asks: (MentionItem & { findings?: string })[]): void {
   for (const a of asks) {
-    if (a.triage || tried.has(a.id)) continue;
+    // Ranked before topics existed: rank again once so it can join a group.
+    if (a.triage?.topicP !== undefined || tried.has(a.id)) continue;
     tried.add(a.id);
     queueTriage({ item: a, findings: a.findings });
   }

@@ -8,20 +8,31 @@ import type { MentionItem } from "../../gateway/services/collab/mentions.js";
 
 export interface Teammate { userId: string; displayName: string; email: string; imageUrl?: string | null }
 
-/** Match "Shawkat", "shawkat@papr.ai", or a user id to exactly one teammate. */
-export function matchTeammate(query: string, team: Teammate[]): Teammate | { error: string } {
+const firstOf = (name: string) => name.toLowerCase().split(/\s+/)[0] ?? "";
+
+/** Match "Shawkat", "shawkat@papr.ai", or a user id to exactly one teammate.
+ *  An email or user id is exact. A name only counts when it's the only person it could mean: "Amir" with both
+ *  "Amir" (a test account) and "Amir Kabbara" in the workspace is ambiguous, even though one is an exact name match.
+ *  Picking the exact match silently is how asks ended up on someone's test account for weeks. */
+export function matchTeammate(query: string, team: Teammate[]): Teammate | { error: string; candidates?: Teammate[] } {
   const q = query.trim().replace(/^@/, "").toLowerCase();
   if (!q) return { error: "empty name" };
-  const exact = team.filter((m) => m.userId.toLowerCase() === q || m.email.toLowerCase() === q || m.displayName.toLowerCase() === q);
-  if (exact.length === 1) return exact[0];
-  const first = team.filter((m) => m.displayName.toLowerCase().split(/\s+/)[0] === q || m.email.toLowerCase().split("@")[0] === q);
-  if (first.length === 1) return first[0];
-  const loose = team.filter((m) => m.displayName.toLowerCase().includes(q) || m.email.toLowerCase().includes(q));
-  if (loose.length === 1) return loose[0];
-  const pool = exact.length ? exact : first.length ? first : loose;
+  const id = team.filter((m) => m.userId.toLowerCase() === q || m.email.toLowerCase() === q);
+  if (id.length === 1) return id[0];
+  const qFirst = firstOf(q);
+  const named = team.filter((m) => m.displayName.toLowerCase() === q || firstOf(m.displayName) === q
+    || m.email.toLowerCase().split("@")[0] === q || (q.includes(" ") && firstOf(m.displayName) === qFirst && m.displayName.toLowerCase().startsWith(q)));
+  const pool = named.length ? named : team.filter((m) => m.displayName.toLowerCase().includes(q) || m.email.toLowerCase().includes(q));
+  if (pool.length === 1) return pool[0];
   return pool.length
-    ? { error: `"${query}" matches ${pool.map((m) => `${m.displayName} <${m.email}>`).join(", ")}. Use their email.` }
+    ? { error: `"${query}" could be ${pool.map((m) => `${m.displayName} <${m.email}>`).join(" or ")}. ` +
+        "Ask the user which one (show each email), then call again with that email. Don't guess.", candidates: pool }
     : { error: `No one called "${query}" in this workspace.` };
+}
+
+/** True when someone else in the workspace shares this person's first name, so cards must show the email too. */
+export function sharesName(m: Teammate, team: Teammate[]): boolean {
+  return team.some((o) => o.userId !== m.userId && firstOf(o.displayName) === firstOf(m.displayName));
 }
 
 /** Teammates you can mention. Server list first (same backend as mentions); dashboard team list as fallback. */
@@ -51,16 +62,16 @@ export async function team(): Promise<Teammate[]> {
   try { return withTeamPhotos(m, await workspaceTeam()); } catch { return m; }
 }
 
-async function pickPeople(people: string[]): Promise<Teammate[] | { error: string }> {
+async function pickPeople(people: string[]): Promise<(Teammate & { shared: boolean })[] | { error: string }> {
   const members = await team();
   const { getPaprUserId } = await import("../../gateway/utils/paprUserId.js");
   const me = getPaprUserId();
-  const picked: Teammate[] = [];
+  const picked: (Teammate & { shared: boolean })[] = [];
   for (const p of people) {
     const m = matchTeammate(p, members);
-    if ("error" in m) return m;
+    if ("error" in m) return { error: m.error };
     if (m.userId === me) return { error: "That's you. Mention someone else." };
-    if (!picked.some((x) => x.userId === m.userId)) picked.push(m);
+    if (!picked.some((x) => x.userId === m.userId)) picked.push({ ...m, shared: sharesName(m, members) });
   }
   return picked;
 }
@@ -88,9 +99,10 @@ export const mentionPersonTool = createTool({
     "Suggest asking a teammate to do something. Records the ask quietly and shows the user a card: \"Ask Shawkat?\" " +
     "with your drafted ask, which they can edit, then Ask or No. Nothing reaches the teammate until the user says yes. " +
     "Use it when the user mentions someone and you think that person should do something, or a decision creates work for them. " +
-    "Set notify: true only when the user explicitly told you to ask, tell or ping them (\"ask Shawkat to…\"). Saying someone should do something is not that: suggest. people: names, emails or user ids.",
+    "Set notify: true only when the user explicitly told you to ask, tell or ping them (\"ask Shawkat to…\"). Saying someone should do something is not that: suggest. people: names, emails or user ids. " +
+    "If a name could mean more than one person, ask the user which one (show their emails) and pass the email: never guess.",
   inputSchema: z.object({
-    people: z.array(z.string().min(1)).min(1).max(10).describe("Teammates: name, email or user id"),
+    people: z.array(z.string().min(1)).min(1).max(10).describe("Teammates: name, email or user id. Use the email when two people share a name."),
     message: z.string().min(1).max(4000).describe("The ask, written to them in the user's voice: one clear request with the context they need"),
     action: z.object({
       title: z.string().min(1).max(200), due: z.string().optional().describe("YYYY-MM-DD"),
@@ -123,7 +135,11 @@ export const mentionPersonTool = createTool({
       });
       return { success: true, data: {
         type: "mention_ask", ask: args.message,
-        mentioned: sent.map((s) => ({ name: s.toName, mentionId: s.id })), notified: args.notify, action: args.action ?? null,
+        mentioned: sent.map((s) => {
+          const p = picked.find((x) => x.userId === s.toUserId);
+          // Same first name as someone else here: the card shows the email so the user sees who it's going to.
+          return { name: s.toName, mentionId: s.id, ...(p?.shared ? { email: p.email } : {}) };
+        }), notified: args.notify, action: args.action ?? null,
         ...(args.notify ? {} : { next: "Not sent. The user sees an Ask card and decides. Don't call notify_people for these unless they say so in chat." }),
       } };
     } catch (e) {

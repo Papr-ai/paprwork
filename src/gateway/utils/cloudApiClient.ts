@@ -11,6 +11,7 @@ import {
   mergeCloudActingUserBody,
 } from "./cloudActingUser.js";
 import { getPaprApiKey } from "./keyResolver.js";
+import { refreshPaprApiKeyAfter401 } from "./paprApiKeyRefresh.js";
 import { Agent } from "undici";
 
 export function getMemoryServerBaseUrl(): string {
@@ -125,7 +126,21 @@ export async function cloudApiFetch(
       (fetchOpts as unknown as { dispatcher: unknown }).dispatcher =
         longRequestDispatcher(timeoutMs);
     }
-    return await fetch(`${getMemoryServerBaseUrl()}${pathWithActingUser}`, fetchOpts);
+    const url = `${getMemoryServerBaseUrl()}${pathWithActingUser}`;
+    const res = await fetch(url, fetchOpts);
+    // Stored key rotated server-side: fetch the new one (via the Auth0/Parse
+    // session) and retry once. Skipped for request-scoped keys we don't own.
+    if (res.status === 401 && !opts.apiKey && !signal.aborted) {
+      if (await refreshPaprApiKeyAfter401()) {
+        const freshKey = await getPaprApiKey();
+        if (freshKey && freshKey !== apiKey) {
+          await res.body?.cancel().catch(() => {});
+          (fetchOpts.headers as Record<string, string>)["X-API-Key"] = freshKey;
+          return await fetch(url, fetchOpts);
+        }
+      }
+    }
+    return res;
   } finally {
     if (timer) {
       clearTimeout(timer);

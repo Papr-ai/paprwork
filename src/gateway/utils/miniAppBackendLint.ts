@@ -280,7 +280,51 @@ export function stripCommentsForVaultEnvScan(source: string): string {
     .join("\n");
 }
 
-export function extractVaultEnvReferences(handlerSource: string): Set<string> {
+const ENV_VAR_ASSIGNMENT_PATTERNS: RegExp[] = [
+  /os\.environ\[['"]([A-Z][A-Z0-9_]*)['"]\]\s*=(?!=)/g,
+  /os\.environ\.setdefault\s*\(\s*['"]([A-Z][A-Z0-9_]*)['"]/g,
+  /os\.putenv\s*\(\s*['"]([A-Z][A-Z0-9_]*)['"]/g,
+  /process\.env\.([A-Z][A-Z0-9_]*)\s*=(?!=)/g,
+  /process\.env\[['"]([A-Z][A-Z0-9_]*)['"]\]\s*=(?!=)/g,
+];
+
+/**
+ * Env names the backend code assigns itself (e.g. a shared helper sets
+ * SB_SRC_EMAILS before a handler reads it). Those are runtime variables passed
+ * between modules, not vault keys, so they never belong in manifest "keys".
+ */
+export function extractSelfSetEnvNames(sources: Iterable<string>): Set<string> {
+  const names = new Set<string>();
+  for (const source of sources) {
+    const scan = stripCommentsForVaultEnvScan(source);
+    for (const pattern of ENV_VAR_ASSIGNMENT_PATTERNS) {
+      pattern.lastIndex = 0;
+      for (const match of scan.matchAll(pattern)) if (match[1]) names.add(match[1]);
+    }
+  }
+  return names;
+}
+
+/** Every backend source file's text (handlers + helpers), for extractSelfSetEnvNames. */
+export async function readBackendSources(appPath: string): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (dir: string): Promise<void> => {
+    const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (e.name === "__pycache__" || e.name === "node_modules" || e.name.startsWith(".")) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) await walk(full);
+      else if (/\.(py|js|mjs|cjs|ts)$/.test(e.name)) out.push(await fs.readFile(full, "utf8").catch(() => ""));
+    }
+  };
+  await walk(path.join(appPath, BACKEND_FOLDER));
+  return out;
+}
+
+export function extractVaultEnvReferences(
+  handlerSource: string,
+  selfSet: ReadonlySet<string> = new Set(),
+): Set<string> {
   const names = new Set<string>();
   const scanSource = stripCommentsForVaultEnvScan(handlerSource);
   for (const pattern of ENV_VAR_REFERENCE_PATTERNS) {
@@ -290,6 +334,7 @@ export function extractVaultEnvReferences(handlerSource: string): Set<string> {
       if (
         !name ||
         IGNORED_BACKEND_ENV_NAMES.has(name) ||
+        selfSet.has(name) ||
         name.startsWith("PAPR_PARAM_") ||
         // Set by Paprwork itself (telemetry, runtime) — never a user/owner vault key.
         name.startsWith("PAPRWORK_")
@@ -307,8 +352,9 @@ function checkBackendVaultKeyDeclarations(
   handlerRelativePath: string,
   handlerSource: string,
   declaredKeys: readonly string[] | undefined,
+  selfSet: ReadonlySet<string> = new Set(),
 ): ValidationIssue[] {
-  const referenced = extractVaultEnvReferences(handlerSource);
+  const referenced = extractVaultEnvReferences(handlerSource, selfSet);
   if (referenced.size === 0) {
     return [];
   }
@@ -442,6 +488,7 @@ export async function checkBackendManifestIntegrity(
       ...checkBackendKeysInRequirements(backendKeys, requirementsFile),
       ...checkWebhookSecretsAreOwnerKeys(manifest, requirementsFile),
     );
+    const selfSet = extractSelfSetEnvNames(await readBackendSources(appPath));
     for (const [actionName, spec] of Object.entries(manifest.actions)) {
       const handlerPath = path.join(appPath, BACKEND_FOLDER, spec.handler);
       try {
@@ -454,6 +501,7 @@ export async function checkBackendManifestIntegrity(
             spec.handler,
             handlerSource,
             spec.keys,
+            selfSet,
           ),
         );
       } catch {

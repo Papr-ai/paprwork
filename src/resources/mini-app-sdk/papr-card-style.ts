@@ -8,7 +8,7 @@
 
 /** Papr mark with its own gradient (cards are standalone documents, no shared <defs>). */
 export const PAPR_SEAL =
-  '<svg class="seal-mk" viewBox="0 0 105 124" fill="none" aria-hidden="true"><defs><linearGradient id="pcGrad" x1="17" y1="89" x2="69" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#0060E0"/><stop offset=".6" stop-color="#00ACFA"/><stop offset="1" stop-color="#0BCDFF"/></linearGradient></defs><path d="M27.9998 101.5C-11.5 158 6.99988 51 43.4008 60.5002C99.2884 75.0861 115.18 20.7781 83.6804 8.27816C40.2693 -8.94844 51.9998 65 27.9998 101.5Z" stroke="url(#pcGrad)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  '<svg class="seal-mk" viewBox="-6 -6 117 136" fill="none" aria-hidden="true"><defs><linearGradient id="pcGrad" x1="17" y1="89" x2="69" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#0060E0"/><stop offset=".6" stop-color="#00ACFA"/><stop offset="1" stop-color="#0BCDFF"/></linearGradient></defs><path d="M27.9998 101.5C-11.5 158 6.99988 51 43.4008 60.5002C99.2884 75.0861 115.18 20.7781 83.6804 8.27816C40.2693 -8.94844 51.9998 65 27.9998 101.5Z" stroke="url(#pcGrad)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 /** Header + body + footer. Ids are what the kit and the generic card fill in. */
 export function frameHtml(): string {
@@ -38,17 +38,17 @@ background:linear-gradient(160deg,#fff 0%,#eef3fa 100%);box-shadow:inset 0 1px 0
 .pt::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(180deg,rgba(255,255,255,.38),rgba(255,255,255,0) 50%)}
 .pt-ic{position:relative;z-index:1;display:grid;place-items:center;width:62%;height:62%;font:700 12px/1 inherit;color:var(--pc-ac)}
 .pt-ic img{width:100%;height:100%;display:block}
-.pt-seal{position:absolute;z-index:2;right:-24%;bottom:-24%;width:62%;height:62%;border-radius:50%;display:grid;place-items:center;
-background:#fff;box-shadow:0 0 0 1.5px #fff,0 2px 6px rgba(1,40,110,.28)}
-.seal-mk{width:62%;height:62%;display:block}
+.pt-ic.pt-photo{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;overflow:hidden}
+.pt-ic.pt-photo img{object-fit:cover}
+.pt-seal{position:absolute;z-index:2;right:-24%;bottom:-24%;width:62%;height:62%;display:grid;place-items:center}
+.seal-mk{display:block}.pt-seal .seal-mk{width:100%;height:100%;filter:drop-shadow(0 1px 1.5px rgba(1,40,110,.35))}
 [data-theme=dark] .pt{color:#f2f5fa;background:linear-gradient(160deg,#2a3140,#1b2130);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 0 0 1px rgba(255,255,255,.08),0 4px 12px rgba(0,0,0,.3)}
-[data-theme=dark] .pt-ic img{filter:invert(1)}
-[data-theme=dark] .pt-seal{background:#1b2130;box-shadow:0 0 0 1.5px #1b2130,0 2px 6px rgba(0,0,0,.4)}
+[data-theme=dark] .pt-ic:not(.pt-photo) img{filter:invert(1)}
 .pc-id{display:grid;gap:2px;line-height:1.2;min-width:0}
 .pc-id b{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pc-id em{font-style:normal;font-size:11.5px;color:var(--pc-mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pc-by{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--pc-mu);white-space:nowrap}
-.pc-by .seal-mk{width:11px;height:13px}
+.pc-by .seal-mk{width:12px;height:14px}
 .pc-by b{font-weight:600;background:linear-gradient(135deg,#00c6ff,#0161e0);-webkit-background-clip:text;background-clip:text;color:transparent}
 .pc-b{padding:var(--pc-pad);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-height:40px;min-width:0}
 .pc-b>*{min-width:0}

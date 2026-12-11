@@ -569,6 +569,9 @@ export interface RuntimeJobSummary {
   lastRunAt?: string;
   completedAt?: string;
   lastOutput?: string;
+  description?: string;
+  /** Param names the job reads; pass them to a run as params. */
+  inputs?: string[];
   /** "local-only" → the cloud refuses to run it; show "Open in Papr Work". */
   executionCapability?: string | null;
   localOnlyReason?: string | null;
@@ -720,6 +723,69 @@ export async function getRuntimeJobStatus(
   }
   const payload = (await res.json()) as { job: RuntimeJobSummary };
   return payload.job;
+}
+
+/** What papr_create_job / papr_update_job send (memory job-save). Omitted fields stay as they are. */
+export interface RuntimeJobSpec {
+  name?: string;
+  description?: string;
+  type?: "python" | "node" | "agent";
+  command?: string;
+  /** Path in the job folder → text; null deletes the file (updates only). */
+  files?: Record<string, string | null>;
+  inputs?: Array<{ name: string; description?: string; example?: string; required?: boolean }>;
+  requirements?: string[];
+  requiredKeys?: string[];
+  schedule?: { enabled?: boolean; cron?: string } | null;
+}
+
+/** Memory's own error (status + its detail), passed back to the caller unchanged. */
+export class RuntimeJobAuthoringError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function jobAuthoringPost(auth: AppRuntimeRouteAuth, route: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const res = await runtimeFetch(`${getMemoryServerBaseUrl()}/v1/cloud/apps/runtime/${route}`, {
+    method: "POST",
+    headers: runtimeHeaders(auth),
+    body: JSON.stringify({ ...runtimeAuthPayload(auth), ...body }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let detail = text.slice(0, 300);
+    try {
+      const parsed = JSON.parse(text) as { detail?: unknown };
+      if (typeof parsed.detail === "string") detail = parsed.detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new RuntimeJobAuthoringError(detail, res.status >= 500 ? 502 : res.status);
+  }
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+/** One job's definition and code (owner or team only). */
+export function getRuntimeJob(auth: AppRuntimeRouteAuth, jobId: string): Promise<Record<string, unknown>> {
+  return jobAuthoringPost(auth, "job-get", { jobId });
+}
+
+/** Create (no jobId) or change a job linked to this app (owner or team only). */
+export function saveRuntimeJob(auth: AppRuntimeRouteAuth, jobId: string | undefined, spec: RuntimeJobSpec): Promise<Record<string, unknown>> {
+  return jobAuthoringPost(auth, "job-save", { ...spec, ...(jobId ? { jobId } : {}) });
+}
+
+/**
+ * Additive schema change as a migration file on main + its ledger row on the
+ * database (memory db-migrate): the same shape as papr_db_create_migration, so
+ * desktops pull the file already applied and fresh installs replay it.
+ */
+export function migrateRuntimeDb(
+  auth: AppRuntimeRouteAuth,
+  input: { dbId: string; sql: string; name?: string },
+): Promise<Record<string, unknown>> {
+  return jobAuthoringPost(auth, "db-migrate", { dbId: input.dbId, sql: input.sql, ...(input.name ? { name: input.name } : {}) });
 }
 
 /** Desktop gateway alive ping — cloud scheduler defers when heartbeat is fresh. */

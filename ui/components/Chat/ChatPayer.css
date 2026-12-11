@@ -1,0 +1,15 @@
+/* Who pays for this chat. One color, follows text color in dark and light. */
+.chat-payer-mark {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  background-color: currentColor;
+  opacity: 0.8;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}

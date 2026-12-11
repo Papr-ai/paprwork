@@ -94,7 +94,7 @@ describe("story arc", () => {
     expect(baseMoves(f)).toEqual([
       { goal: "Close pre-seed Tranche 1", move: "Send term sheet to Acme Ventures" },
       { goal: "Ship Stage-A pretraining", move: "Pick the next step" },
-      { goal: "Distribution via content cr…", move: "Post the launch thread" },
+      { goal: "Distribution via content…", move: "Post the launch thread" },
     ]);
     expect(s.moments.at(-1)?.ms).toBeUndefined();
   });
@@ -150,6 +150,12 @@ describe("writer guardrails", () => {
     expect(up.writer).toBe("anthropic/claude");
     expect(buildStory(f, up.copy).moments.find((m) => m.kind === "wins")?.title).toBe("Tranche 1 had its best week yet.");
   });
+  it("an empty or unusable reply is plain copy, not the model's", async () => {
+    let max = 0;
+    const empty = await writeCopy(f, async (i) => { max = i.maxTokens; return { text: "", provider: "openai", model: "gpt-5.6-sol" }; });
+    expect(empty).toEqual({ copy: {}, writer: "facts" });
+    expect(max).toBeGreaterThanOrEqual(4000);
+  });
 });
 
 describe("art: a picture per card", () => {
@@ -203,5 +209,72 @@ describe("art: older weeks", () => {
   it("parseArt reads a single cover file name as the first card", async () => {
     const { parseArt } = await import("../../src/gateway/services/weekReview/art.js");
     expect(parseArt("week-2026-11-23.jpg")[0]).toBe("week-2026-11-23.jpg");
+  });
+});
+
+describe("v2 sources: agents, work, people, daily logs", async () => {
+  const { parseLog, summarizeAgents, summarizeWork } = await import("../../src/gateway/services/weekReview/sources.js");
+  it("reads what you worked on, what you decided, and your own words from a daily log", () => {
+    const md = `# 2026-12-03\n\n## User Work\n- **SOC 2 board-meeting prep (G1).** Scope decisions made.\n  > "Decided: Hassan Adra out of scope, Ryan Saleh in scope" — Chats/SOC 2.txt\n- Researched OTT lookalikes of Hulu — Chats/OTT.txt\n\n## Decisions Pending\n- Close or keep G1.\n\n## Key Decisions / Insights\n- Reranker memory use is the OOM root cause; verify on dev before release.\n`;
+    const p = parseLog(md);
+    expect(p.highlights).toEqual(["SOC 2 board-meeting prep", "Researched OTT lookalikes of Hulu"]);
+    expect(p.decisions).toEqual(["Reranker memory use is the OOM root cause; verify on dev before release"]);
+    expect(p.quotes).toEqual(["Decided: Hassan Adra out of scope, Ryan Saleh in scope"]);
+  });
+  it("counts background runs and names the jobs that ran most", () => {
+    const a = summarizeAgents([{ id: "job:j1:r1", ms: 3_600_000 }, { id: "job:j1:r1", ms: 0 }, { id: "job:j1:r2", ms: 1_800_000 }, { id: "job:j2:r1", ms: 0 }, { id: "delegation:x", ms: 0 }],
+      new Map([["j1", "Ops Monitor"], ["j2", "Release Desk"]]))!;
+    expect(a.runs).toBe(4);
+    expect(a.hours).toBe(1.5);
+    expect(a.top[0]).toEqual({ name: "Ops Monitor", runs: 2 });
+  });
+  it("puts your time on apps and repos, folding worktrees into the repo", () => {
+    const w = summarizeWork([{ app: "A1", repo: null, ms: 2 * H }, { app: null, repo: "paprwork-wt-aiaccess", ms: 1 * H }, { app: null, repo: "paprwork", ms: 1 * H }, { app: null, repo: "tiny", ms: 0.1 * H }],
+      new Map([["a1", "Release Desk"]]))!;
+    expect(w).toEqual([{ name: "Release Desk", hours: 2 }, { name: "paprwork", hours: 2 }]); // "tiny" is under 30 min
+  });
+  it("adds work, agents, people and decided cards, still ending on three moves", () => {
+    const f = { ...buildFacts(raw), work: [{ name: "paprwork", hours: 5 }, { name: "memory", hours: 3 }],
+      agents: { runs: 12, hours: 2, top: [{ name: "Ops Monitor", runs: 9 }] },
+      people: { forThem: [{ name: "Shawkat", title: "Review the DKIM fix" }], forYou: [] },
+      logs: { highlights: ["SOC 2 prep"], decisions: ["Hassan out of scope"], quotes: ["Decided: Hassan Adra out of scope"] } };
+    const s = buildStory(f, { quote: "made up line" });
+    const kinds = s.moments.map((m) => m.kind);
+    expect(kinds).toEqual(expect.arrayContaining(["work", "agents", "people", "decided"]));
+    expect(kinds.at(-1)).toBe("next");
+    const d = s.moments.find((m) => m.kind === "decided")!;
+    expect(d.quote).toBe("Decided: Hassan Adra out of scope"); // a model quote not in the logs is never used
+    expect(s.moments.find((m) => m.kind === "agents")!.value).toBe(12);
+  });
+  it("the writer may only quote the logs word for word", () => {
+    const f = { ...buildFacts(raw), logs: { highlights: [], decisions: [], quotes: ["Ship it Friday"] } };
+    expect(sanitizeCopy({ quote: "Ship it Friday" }, f).quote).toBe("Ship it Friday");
+    expect(sanitizeCopy({ quote: "Ship it Monday" }, f).quote).toBeUndefined();
+  });
+});
+
+describe("v2 log filler", async () => {
+  const { parseLog } = await import("../../src/gateway/services/weekReview/sources.js");
+  it("drops 'None new today' style lines", () => {
+    expect(parseLog("## Key Decisions\n- None new today.\n- None new\n- Ship Friday, not Monday\n").decisions).toEqual(["Ship Friday, not Monday"]);
+  });
+});
+
+describe("v2 agents: housekeeping left out", async () => {
+  const { summarizeAgents } = await import("../../src/gateway/services/weekReview/sources.js");
+  it("counts real jobs, skips Papr upkeep", () => {
+    const names = new Map([["a", "Daily Brief Generator (1a2b3c4d)"], ["b", "Wiki Writer"], ["c", "AI stage review · Watch videos"]]);
+    const out = summarizeAgents([{ id: "job:a:1", ms: 1000 }, { id: "job:b:1", ms: 1000 }, { id: "job:c:1", ms: 3_600_000 }, { id: "job:c:2", ms: 0 }], names);
+    expect(out?.runs).toBe(2);
+    expect(out?.top.map((t) => t.name)).toEqual(["AI stage review · Watch videos"]);
+  });
+});
+
+describe("v2 slide copy fits", async () => {
+  const { fits, TITLE_MAX, SUB_MAX } = await import("../../src/gateway/services/weekReview/writer.js");
+  it("never cuts mid-word: too long is dropped, short is kept", () => {
+    expect(fits("The Founder OS pilot unblocked", TITLE_MAX)).toBe("The Founder OS pilot unblocked");
+    expect(fits("One decision made in an otherwise quiet week of work with Pen", TITLE_MAX)).toBe("");
+    expect(fits("x ".repeat(60), SUB_MAX)).toBe("");
   });
 });

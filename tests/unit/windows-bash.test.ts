@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import path from "node:path";
-import { resolveWindowsBash, resetWindowsBashCache, withGitPath } from "../../src/core/utils/windowsBash.js";
+import { ensureGitOnProcessPath, gitExeDirs, resolveWindowsBash, resetWindowsBashCache, withGitAppended, withGitPath } from "../../src/core/utils/windowsBash.js";
 import { getAgentShellCommand } from "../../src/core/utils/platform.js";
 import { execShellCommand } from "../../src/core/utils/shellExec.js";
 
@@ -71,5 +71,40 @@ describe("getAgentShellCommand", () => {
     expect(sh.name).toBe("git-bash");
     const { stdout } = await execShellCommand("echo hi | tr a-z A-Z && ls / | head -1 >/dev/null && echo $((1+2))", { agentShell: true });
     expect(stdout.trim().split(/\r?\n/)).toEqual(["HI", "3"]);
+  });
+});
+
+describe("gateway git PATH (spawn git ENOENT on Cloud install)", () => {
+  const root = "C:\\Program Files\\Papr Work\\resources\\git";
+  const bash = {
+    shell: J(root, "usr", "bin", "sh.exe"),
+    pathPrefix: [J(root, "usr", "bin"), J(root, "mingw64", "bin"), J(root, "cmd")],
+    source: "bundled" as const,
+  };
+
+  it("only uses dirs that contain git.exe, never usr/bin", () => {
+    const exists = has(J(root, "cmd", "git.exe"), J(root, "mingw64", "bin", "git.exe"), J(root, "usr", "bin", "git.exe"));
+    expect(gitExeDirs(bash, exists)).toEqual([J(root, "mingw64", "bin"), J(root, "cmd")]);
+  });
+
+  it("appends after the user's PATH so their own git still wins", () => {
+    const out = withGitAppended({ Path: "C:\\Windows\\system32;C:\\tools" }, [J(root, "cmd")]);
+    expect(out).toEqual({ Path: `C:\\Windows\\system32;C:\\tools;${J(root, "cmd")}` });
+  });
+
+  it("is a no-op when the dir is already on PATH (case/trailing-slash insensitive)", () => {
+    const already = `C:\\Windows;${J(root, "cmd").toUpperCase()}\\`;
+    expect(withGitAppended({ PATH: already }, [J(root, "cmd")])).toBeNull();
+    expect(withGitAppended({ Path: "C:\\Windows" }, [])).toBeNull();
+  });
+
+  it("creates Path when the env has none", () => {
+    expect(withGitAppended({}, [J(root, "cmd")])).toEqual({ Path: J(root, "cmd") });
+  });
+
+  it.skipIf(process.platform === "win32")("never touches PATH off Windows", () => {
+    const before = process.env.PATH;
+    expect(ensureGitOnProcessPath()).toEqual([]);
+    expect(process.env.PATH).toBe(before);
   });
 });

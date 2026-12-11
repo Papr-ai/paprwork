@@ -28,6 +28,7 @@ import {
 } from "../DatabaseRegistryService.js";
 import { computeBlobOidForContent } from "./computeParentHash.js";
 import { readOidCache } from "./OidCache.js";
+import { appliedSet, isAppliedMigration, ledgerForFolder, type AppliedMigrations } from "../jobs/migrationOwnership.js";
 import { readSyncManifest, updateSyncManifest } from "./SyncManifest.js";
 import {
   isUnderScannedRoot,
@@ -402,6 +403,57 @@ async function walkAppForSync(paprDir: string, appId: string): Promise<AppWalk> 
   return { candidates, present: new Set(candidates.map((c) => c.repoPath)), roots };
 }
 
+/** Applied migrations per schema-owned database folder; null when the ledger can't be read. */
+async function appliedMigrationsBySlug(
+  paprDir: string,
+  appId: string,
+): Promise<Map<string, AppliedMigrations>> {
+  const out = new Map<string, AppliedMigrations>();
+  const { listAppliedMigrationIds } = await import("../cloudSync/cloudAppMeta.js");
+  for (const record of await readSchemaOwnerRecords(paprDir, appId)) {
+    const slug = registrySlugFromLocalPath(record.localPath);
+    if (!slug) continue;
+    try {
+      const files = await fs.readdir(path.join(paprDir, "data", "databases", slug, "migrations")).catch(() => []);
+      out.set(slug, ledgerForFolder(appliedSet(await listAppliedMigrationIds(record.localPath, record.dbId)), files));
+    } catch {
+      out.set(slug, null);
+    }
+  }
+  return out;
+}
+
+/**
+ * Cloud ledger lookup for migration deletes, read lazily (once per database,
+ * only when a delete is actually planned). Any doubt — no cloud name, bridge
+ * off, unreadable or empty ledger — answers "not confirmed", so the file stays.
+ */
+async function cloudLedgerCheck(
+  paprDir: string,
+  appId: string,
+): Promise<(slug: string, file: string) => Promise<boolean>> {
+  const records = await readSchemaOwnerRecords(paprDir, appId);
+  const cache = new Map<string, Promise<AppliedMigrations>>();
+  const ledgerFor = (slug: string): Promise<AppliedMigrations> => {
+    let hit = cache.get(slug);
+    if (!hit) {
+      const record = records.find((r) => registrySlugFromLocalPath(r.localPath) === slug);
+      hit = record?.tursoShortName
+        ? import("../tursoReplica/tursoReplicaMigrationConflict.js")
+            .then((m) => m.readRemoteTursoMigrationIds(record.tursoShortName))
+            .then((ids) => appliedSet(ids))
+            .catch(() => null)
+        : Promise.resolve(null);
+      cache.set(slug, hit);
+    }
+    return hit;
+  };
+  return async (slug, file) => {
+    const cloud = await ledgerFor(slug);
+    return cloud !== null && !isAppliedMigration(file, cloud);
+  };
+}
+
 async function planDeletesFor(
   paprDir: string,
   appId: string,
@@ -409,6 +461,8 @@ async function planDeletesFor(
   cachedOids: Readonly<Record<string, string>>,
 ): Promise<LocalDeletePlan> {
   const manifest = await readSyncManifest(appId);
+  const appliedBySlug = await appliedMigrationsBySlug(paprDir, appId);
+  const cloudConfirmsNeverRan = await cloudLedgerCheck(paprDir, appId);
   const plan = await planLocalDeletes({
     paprDir,
     appId,
@@ -417,6 +471,8 @@ async function planDeletesFor(
     roots: walk.roots,
     cachedOids,
     manifest,
+    appliedBySlug,
+    cloudConfirmsNeverRan,
   });
   if (plan.alreadyGone.length > 0) {
     await updateSyncManifest(appId, { remove: plan.alreadyGone });

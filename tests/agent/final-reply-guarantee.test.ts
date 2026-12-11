@@ -220,6 +220,16 @@ describe("buildNoReplyFallback", () => {
 });
 
 describe("shortErrorForUser / summarizeToolNames", () => {
+  it("reads the sentence out of a provider JSON body (#1493)", () => {
+    expect(
+      shortErrorForUser(
+        '401 {"type":"error","error":{"type":"authentication_error","message":"OAuth access token has been revoked."},"request_id":"req_011ChtJhm6xud9Twn21rev1Y"}',
+      ),
+    ).toBe("401: OAuth access token has been revoked.");
+    expect(shortErrorForUser('{"error":{"message":"Overloaded"}}')).toBe("Overloaded");
+    expect(shortErrorForUser("prompt is too long")).toBe("prompt is too long");
+  });
+
   it("redacts Google keys and long tokens, bounds length", () => {
     const out = shortErrorForUser(`bad key AIzaSyA1234567890abcdefghijklmn ${"z".repeat(300)}`);
     expect(out).toContain("[redacted]");
@@ -592,6 +602,39 @@ describe("a dropped connection during the wrap-up", () => {
         providerStreamFailed: true,
       }),
     ).toBe(false);
+  });
+
+  it("a refused token goes to the input pill: no text-first retry, error passed through, no note (#1493)", async () => {
+    const calls = { n: 0 };
+    const body =
+      '401 {"type":"error","error":{"type":"authentication_error","message":"OAuth access token has been revoked."},"request_id":"req_x"}';
+    const { chunks, result } = await drain(
+      runWrapUpWithRetry({
+        chatId: "chat-3",
+        abortSignal: new AbortController().signal,
+        attempt: failingAttempt(calls, body),
+      }),
+    );
+    // The attempt already sought a fresh token; asking again with a softer
+    // prompt cannot change the credential.
+    expect(calls.n).toBe(1);
+    expect(result.outcome).toEqual({ kind: "refused", attempts: 1, message: body });
+    const errors = chunks.filter((c) => (c as { type: string }).type === "error");
+    expect(errors).toHaveLength(1);
+    expect((errors[0] as { payload: { error: string } }).payload.error).toContain("authentication_error");
+  });
+
+  it("does not treat a usage limit as a refused token", async () => {
+    const calls = { n: 0 };
+    const { result } = await drain(
+      runWrapUpWithRetry({
+        chatId: "chat-3",
+        abortSignal: new AbortController().signal,
+        attempt: failingAttempt(calls, "401 usage limit reached"),
+      }),
+    );
+    expect(result.outcome.kind).toBe("error");
+    expect(calls.n).toBe(2);
   });
 
   it("a model error is still retried and still closes with a note", async () => {

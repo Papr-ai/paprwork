@@ -15,7 +15,7 @@ import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { assertTunnelAllowed, dispatchTunnel, type TunnelRequest } from "./apiTunnel.js";
 import { callerFromClaims, CLAIM_OBJECT_ID, CLAIM_SESSION } from "./auth.js";
 import type { McpEndpointConfig } from "./config.js";
-import { appCardUri, buildMcpServer, catalogBudgetMs, FIRST_RUN_NOTE, parseAppRef, registerMcpRoutes, requestNeedsCatalog, SPIKE_CARD_URI, APPS_CARD_URI } from "./server.js";
+import { appCardUri, buildMcpServer, DATABASE_TOOLSET, parseToolset, catalogBudgetMs, FIRST_RUN_NOTE, parseAppRef, registerMcpRoutes, requestNeedsCatalog, SPIKE_CARD_URI, APPS_CARD_URI } from "./server.js";
 import { fetchPublishedCardsManifest } from "./apiTunnel.js";
 import { clearCatalogCache, type CatalogDeps } from "./catalog.js";
 import { inlineExtAppsBundle } from "./spikeCard.js";
@@ -285,6 +285,16 @@ describe.each(ERAS)("%s-era client", (e) => {
       expect(() => assertTunnelAllowed(r({ method: "GET", path: "/api/jobs/status/job_1" }))).not.toThrow();
     });
 
+    it("schema changes are for Papr's own tools only, never card code (papr_api)", () => {
+      expect(() => assertTunnelAllowed(r({ path: "/api/db/migrate" }))).toThrow(/not available to cards/);
+      expect(() => assertTunnelAllowed(r({ path: "/api/db/migrate" }), { tools: true })).not.toThrow();
+      for (const [method, path] of [["GET", "/api/jobs/get/j1"], ["POST", "/api/jobs/save"]] as const) {
+        expect(() => assertTunnelAllowed(r({ method, path, ...(method === "GET" ? { body: undefined } : {}) }))).toThrow(/not available to cards/);
+        expect(() => assertTunnelAllowed(r({ method, path, ...(method === "GET" ? { body: undefined } : {}) }), { tools: true })).not.toThrow();
+      }
+      expect(() => assertTunnelAllowed(r({ path: "/api/db/exec" }), { tools: true })).toThrow();
+    });
+
     it("never forwards a body to fetch for a blocked call", async () => {
       let called = false;
       const fake = (async () => { called = true; return new Response("{}"); }) as typeof fetch;
@@ -452,6 +462,35 @@ describe.each(ERAS)("%s-era client", (e) => {
       const { tools } = await client.listTools();
       expect(tools.some((t) => t.name === "papr_continue_on_mac")).toBe(false); // no handoff dep → no tool
       await client.close();
+    });
+  });
+
+  describe("?toolset=database", () => {
+    it("shows only Find + Database + Automations tools, with backend-focused instructions", async () => {
+      const server = buildMcpServer(
+        { resourceUrl: "https://x/mcp", issuer: "https://i/", audience: "a", appsBaseUrl: "https://apps.papr.ai", loopbackPort: 1 },
+        caller,
+        [],
+        { toolset: "database", build: { start: async () => { throw new Error(); }, get: async () => { throw new Error(); } } },
+      );
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "t", version: "1" });
+      await Promise.all([server.connect(a), client.connect(b)]);
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names).toContain("papr_db_migrate");
+      expect(names).toContain("papr_run_job");
+      expect(names).toContain("papr_list_apps");
+      expect(names.every((n) => DATABASE_TOOLSET.has(n))).toBe(true);
+      expect(names).not.toContain("papr_build_app");
+      expect(client.getInstructions()).toMatch(/backend for the artifacts and sites/);
+      await client.close();
+    });
+
+    it("parses the query param; anything else is the full set", () => {
+      expect(parseToolset("database")).toBe("database");
+      expect(parseToolset(["Database"])).toBe("database");
+      expect(parseToolset(undefined)).toBe("all");
+      expect(parseToolset("apps")).toBe("all");
     });
   });
 

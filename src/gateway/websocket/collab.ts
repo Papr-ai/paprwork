@@ -1,7 +1,8 @@
 /**
  * collab:* — mentions between people.
  *   collab:members → teammates for the @ picker (you excluded)
- *   collab:answer  → { itemId, status, reply? } send the (approved) reply; open = I'm on it (in progress), done, dismissed = can't
+ *   collab:answer  → { itemId, status, reply?, needsReply? } send the (approved) reply; open = I'm on it (in progress), done, dismissed = can't.
+ *                    A reply that asks them a question (or needsReply) makes it their turn: it moves to your Waiting on.
  *   collab:notify  → { ids, note? } the user said yes to Pen's "Ask Shawkat?": tell them now
  *   collab:card    → { itemId } the Focus card for a mention that arrived here
  *   collab:approve-plan → { itemId } the user OK'd Pen's plan for a mention (the chat then runs it)
@@ -33,8 +34,11 @@ export async function setupCollabHandlers(ws: WebSocket, message: WSMessage): Pr
         if (typeof p.itemId !== "string" || !p.itemId) throw new Error("itemId required");
         const reply = typeof p.reply === "string" && p.reply.trim() ? p.reply.trim().slice(0, 4000) : undefined;
         const { answerMention } = await import("../services/collab/mentions.js");
-        const m = await answerMention(p.itemId, status, reply);
-        sendResponse(ws, { id: message.id, success: true, data: { status: m.status } });
+        const { answerOutcome } = await import("../../core/collab/replyMove.js");
+        // A question back stays open as their turn (Waiting on), even from Send, which says done.
+        const out = answerOutcome(status, reply, p.needsReply === true);
+        const m = await answerMention(p.itemId, out.status, reply, out.theirs);
+        sendResponse(ws, { id: message.id, success: true, data: { status: m.status, progress: m.progress ?? null } });
         return;
       }
       case "collab:notify": {
@@ -60,10 +64,12 @@ export async function setupCollabHandlers(ws: WebSocket, message: WSMessage): Pr
         return;
       }
       case "collab:waiting": {
-        const { waitingOn } = await import("../services/collab/mentions.js");
-        const rows = await waitingOn().catch(() => []);
+        const { waitingOn, listMembers } = await import("../services/collab/mentions.js");
+        const { toEmail } = await import("../../core/collab/who.js");
+        // Everyone in the org, you included: "Amir (test)" needs the email when you're Amir too.
+        const [rows, org] = await Promise.all([waitingOn().catch(() => []), listMembers().catch(() => [])]);
         sendResponse(ws, { id: message.id, success: true, data: { waiting: rows.map((m) => ({
-          id: m.id, toName: m.toName, title: m.action?.title ?? m.text.slice(0, 120), due: m.action?.due ?? null, blocks: m.action?.blocks ?? null,
+          id: m.id, toName: m.toName, toUserId: m.toUserId, toEmail: toEmail(m, org), title: m.action?.title ?? m.text.slice(0, 120), due: m.action?.due ?? null, blocks: m.action?.blocks ?? null,
           state: m.progress === "in_progress" || (m.progress == null && m.reply) ? "in_progress" : "asked",
           reply: m.reply?.text ?? null, replyAt: m.reply?.at ?? null,
           mine: [...(m.thread ?? [])].reverse().find((t) => t.by === "from") ?? null,

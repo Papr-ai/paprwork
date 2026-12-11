@@ -214,10 +214,18 @@ function updateRow(input: SyncPanelInput): PanelRow {
 
 /** App jobs whose folder differs from the web but that the file list above
  *  doesn't already name (e.g. held for manual publish, or mid auto-publish). */
-function jobsNotOnWeb(status: AppCloudSyncStatus | null, items: ChangeItem[]): ChangeItem[] {
+function jobsNotOnWeb(
+  status: AppCloudSyncStatus | null,
+  items: ChangeItem[],
+  listKnown = true,
+): ChangeItem[] {
   if (!status) return [];
   return status.dependentJobs
     .filter((job) => job.phase === "changed" || job.phase === "not_uploaded" || job.status === "failed")
+    // "changed" only because the app is unpublished: the file list (what Publish
+    // really sends) is the authority. Listing every job as "Edited" when none of
+    // its files differ was the false "3 job files" banner.
+    .filter((job) => !(listKnown && job.inheritedFromApp && job.status !== "failed"))
     .filter((job) => !items.some((i) => i.path.startsWith(`jobs/${job.jobId}/`)))
     .map((job) => ({
       path: job.label,
@@ -229,7 +237,7 @@ function jobsNotOnWeb(status: AppCloudSyncStatus | null, items: ChangeItem[]): C
 function codeRow(input: SyncPanelInput, blockedByUpdate: boolean): PanelRow | null {
   const status = input.status;
   const items = input.codeChanges ?? [];
-  const jobs = input.codeDestination === "publish" ? jobsNotOnWeb(status, items) : [];
+  const jobs = input.codeDestination === "publish" ? jobsNotOnWeb(status, items, input.codeChanges !== null) : [];
   const unpublished = status?.hasLocalChanges === true || items.length > 0 || jobs.length > 0 || !input.live;
   if (!unpublished) return null;
   if (input.codeDestination === "propose" && items.length === 0) return null;

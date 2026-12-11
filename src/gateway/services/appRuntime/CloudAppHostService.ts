@@ -34,10 +34,13 @@ import {
 } from "../../utils/publishJobRunEvents.js";
 import {
   assertExecSql,
+  assertMigrateSql,
+  canMigrateSchema,
+  canAuthorJobs,
   assertReadOnlySql,
   assertWriteSql,
 } from "./sqlValidation.js";
-import { coalesceBatchSourceId, type AppDataSourcesFile } from "../appDataSources.js";
+import { coalesceBatchSourceId, resolveAppDataSource, type AppDataSourcesFile } from "../appDataSources.js";
 import { resolveDbEventTarget } from "../../utils/resolveDbEventTarget.js";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { getPublishedBrandStyleTag, injectBrandStyleTag } from "./cloudAppBrand.js";
@@ -52,6 +55,11 @@ import {
   createDesktopHandoff,
   RuntimeDesktopRequiredError,
   listRuntimeJobs,
+  getRuntimeJob,
+  saveRuntimeJob,
+  migrateRuntimeDb,
+  RuntimeJobAuthoringError,
+  type RuntimeJobSpec,
   recordRuntimeTursoDbChanged,
   runRuntimeJob,
   runtimeFetch,
@@ -70,6 +78,7 @@ import {
   invalidateAccessCacheForPublishedApp,
   invalidateRepoCacheForPublishedApp,
   pinPublishedAppCommit,
+  lookupCachedSlugForApp,
   invalidateRepoCacheForNamespace,
   validateCachedAccess,
 } from "./cloudAppHostCache.js";
@@ -542,6 +551,7 @@ export class CloudAppHostService {
     app.post("/api/db/write", (req, res) => this.handleWrite(req, res));
     app.post("/api/db/write-batch", (req, res) => this.handleWriteBatch(req, res));
     app.post("/api/db/exec", (req, res) => this.handleExec(req, res));
+    app.post("/api/db/migrate", (req, res) => void this.handleMigrate(req, res));
     app.post("/api/bash/run", (req, res) => void this.handleBashRun(req, res));
     app.post("/api/app/backend/:action", (req, res) =>
       void this.handleBackendAction(req, res),
@@ -551,6 +561,8 @@ export class CloudAppHostService {
       void this.handleJobStatus(req, res),
     );
     app.post("/api/jobs/run", (req, res) => void this.handleJobRun(req, res));
+    app.get("/api/jobs/get/:jobId", (req, res) => void this.handleJobAuthoring(req, res, "get"));
+    app.post("/api/jobs/save", (req, res) => void this.handleJobAuthoring(req, res, "save"));
     app.post("/api/desktop-handoff", (req, res) => void this.handleDesktopHandoff(req, res));
     app.post("/api/credentials/client-keys", (req, res) =>
       void this.handleClientKeys(req, res),
@@ -2181,6 +2193,47 @@ export class CloudAppHostService {
     }
   }
 
+  /** Additive schema change (MCP papr_db_migrate). Publisher, team or contributor+ only; never a share link. */
+  /**
+   * MCP papr_db_migrate. Not a direct DDL exec: memory writes it as a migration
+   * file on main (app-repo-writer) and applies it with its ledger row, like Pen's
+   * papr_db_create_migration, so no copy of the database drifts from the code.
+   */
+  private async handleMigrate(req: Request, res: Response): Promise<void> {
+    try {
+      const { appId: requestedAppId, sourceId, sql, name } = req.body as { appId?: string; sourceId?: string; sql?: string; name?: string };
+      if (!sql) {
+        res.status(400).json({ error: "sql is required" });
+        return;
+      }
+      assertMigrateSql(sql);
+      if (!this.enforceDbRateLimit(req, res, "write")) return;
+      const ctx = await this.resolveDbAppContext(req, res, requestedAppId);
+      if (!ctx) return;
+      const { runtimeAuth, access, appId } = ctx;
+      if (!canMigrateSchema(access)) {
+        if (!access.canRead) await this.respondAccessDenied(req, res, runtimeAuth);
+        else res.status(403).json({ error: "Only people who can change the live app (owner, team, maintainers) can change its schema. Contributors propose the change instead.", code: "role_cannot_migrate" });
+        return;
+      }
+      const config = await this.loadDataSources(runtimeAuth);
+      const source = await resolveAppDataSource(config, { sourceId, sql, operation: "write" });
+      if (!source.dbId) {
+        res.status(409).json({ error: "This app keeps its data in an older job database; change its schema in Papr Work.", code: "legacy_job_database" });
+        return;
+      }
+      const result = await migrateRuntimeDb(runtimeAuth, { dbId: source.dbId, sql, ...(typeof name === "string" && name.trim() ? { name: name.trim().slice(0, 80) } : {}) });
+      console.info(JSON.stringify({ message: "[CloudAppHost] schema migrate", namespaceId: runtimeAuth.namespaceId, slug: runtimeAuth.slug, dbId: source.dbId, migrationId: result.migrationId ?? null }));
+      invalidateDbCacheForApp(runtimeAuth.namespaceId, runtimeAuth.slug);
+      this.publishDbChangedForSource(config, sourceId, appId, runtimeAuth);
+      res.json(result);
+    } catch (err) {
+      const e = err as Error & { status?: number; code?: string };
+      const status = err instanceof RuntimeJobAuthoringError ? err.status : (e.status ?? 500);
+      res.status(status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
+    }
+  }
+
   private async handleClientKeys(req: Request, res: Response): Promise<void> {
     try {
       const body = req.body as { names?: string[] };
@@ -2398,6 +2451,50 @@ export class CloudAppHostService {
       res.json({ jobs, count });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
+    }
+  }
+
+  /**
+   * Read a job's code, or create / change a job (MCP papr_get_job, papr_create_job, papr_update_job).
+   * Owner or workspace team only: jobs run as the publisher with the publisher's keys.
+   * Memory checks the same rule again and writes the job's files and record.
+   */
+  private async handleJobAuthoring(req: Request, res: Response, op: "get" | "save"): Promise<void> {
+    try {
+      const runtimeAuth = await this.memoryRuntimeAuth(req);
+      if (!runtimeAuth) {
+        res.status(403).json({ error: "Forbidden — open the app in this browser tab first" });
+        return;
+      }
+      const access = await this.resolveAccess(req);
+      if (!access?.canRead) {
+        await this.respondAccessDenied(req, res, runtimeAuth);
+        return;
+      }
+      if (!canAuthorJobs(access)) {
+        res.status(403).json({ error: "Only the app's owner or team can see job code or create and change jobs.", code: "role_cannot_author_jobs" });
+        return;
+      }
+      if (op === "get") {
+        const jobId = String(req.params.jobId ?? "");
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(jobId)) {
+          res.status(400).json({ error: "Invalid job id" });
+          return;
+        }
+        res.json(await getRuntimeJob(runtimeAuth, jobId));
+        return;
+      }
+      const { jobId, ...spec } = (req.body ?? {}) as RuntimeJobSpec & { jobId?: string };
+      if (jobId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(String(jobId))) {
+        res.status(400).json({ error: "Invalid job id" });
+        return;
+      }
+      const result = await saveRuntimeJob(runtimeAuth, jobId, spec);
+      console.info(JSON.stringify({ message: "[CloudAppHost] job saved", namespaceId: runtimeAuth.namespaceId, slug: runtimeAuth.slug, jobId: (result.job as { id?: string } | undefined)?.id ?? jobId ?? null, created: result.created === true }));
+      res.json(result);
+    } catch (err) {
+      const status = err instanceof RuntimeJobAuthoringError ? err.status : 500;
+      res.status(status).json({ error: (err as Error).message });
     }
   }
 
@@ -2699,7 +2796,11 @@ export class CloudAppHostService {
       );
       await receiveAppRepoCommittedEvent(event);
 
-      const slug = await this.resolvePublishSlugForApp(event.appId);
+      // Learned from this instance's own access checks; the memory lookup is
+      // only needed for an app this instance hasn't served yet.
+      const slug =
+        lookupCachedSlugForApp(event.namespaceId, event.appId) ??
+        (await this.resolvePublishSlugForApp(event.appId));
       if (slug) {
         invalidateRepoCacheForPublishedApp(event.namespaceId, slug);
         // The event carries the new commit: serve it by SHA right away instead of
@@ -3231,7 +3332,8 @@ export class CloudAppHostService {
       transpiled = true;
     }
 
-    const cachePolicy = cacheControlForAppAsset(requestedPath, { transpiled });
+    const versioned = typeof req.query?.v === "string" && req.query.v.length > 0;
+    const cachePolicy = cacheControlForAppAsset(requestedPath, { transpiled, versioned });
     if (cachePolicy) {
       res.setHeader("Cache-Control", cachePolicy.cacheControl);
       if (cachePolicy.cdnCacheControl) {
@@ -3303,6 +3405,13 @@ export class CloudAppHostService {
         await import("../../utils/miniAppBuild.js");
       content = appendLegacyTypeScriptCacheBusters(content, revision);
       content = injectPaprAppRevisionMeta(content, revision);
+    }
+
+    if (revision) {
+      // Everything else the page links (plain .css/.js/.svg) gets the publish
+      // revision too, so a new publish is a new URL — no stale hour-long cache.
+      const { appendStaticAssetCacheBusters } = await import("../../utils/miniAppBuild.js");
+      content = appendStaticAssetCacheBusters(content, revision, bundle.fileVersion ?? undefined);
     }
 
     if (access) {

@@ -1721,6 +1721,30 @@ class GatewayProcessSupervisor {
             });
           }
         }
+      } else if (
+        msg &&
+        msg.type === "FORCE_OAUTH_REFRESH" &&
+        typeof msg.requestId === "string" &&
+        (msg.provider === "anthropic" || msg.provider === "openai")
+      ) {
+        // The provider refused a subscription token that has not expired
+        // (renewed elsewhere, e.g. by Claude Code). Renew it now so the turn
+        // that hit the 401 can carry on (gateway keyResolver.forceOAuthRefreshViaIPC).
+        let response;
+        try {
+          const { forceRefreshOAuthToken } =
+            await import("../../dist/electron/electron/ipc/oauth.js");
+          const result = await forceRefreshOAuthToken(
+            msg.provider,
+            typeof msg.rejectedToken === "string" ? msg.rejectedToken : undefined,
+          );
+          response = { success: result.success, accessToken: result.accessToken, error: result.error };
+        } catch (error) {
+          response = { success: false, error: error instanceof Error ? error.message : String(error) };
+        }
+        if (proc === this.process) {
+          proc.send({ type: "FORCE_OAUTH_REFRESH_RESPONSE", requestId: msg.requestId, response });
+        }
       } else if (msg && msg.type === "REQUEST_APP_DEMO_RENDER" && typeof msg.requestId === "string") {
         // App preview video: record the agent-written scene to MP4 (offscreen + WebCodecs).
         let response;
@@ -1761,6 +1785,29 @@ class GatewayProcessSupervisor {
               },
             });
           }
+        }
+      } else if (msg && msg.type === "REFRESH_PAPR_API_KEY" && typeof msg.requestId === "string") {
+        // Gateway got 401 for the stored key (rotated server-side). Re-run the
+        // startup sync: authenticates with the Auth0/Parse session, stores the
+        // new key and pushes it to the gateway before we reply.
+        const reply = (body) => {
+          if (proc === this.process && proc.connected) {
+            proc.send({ type: "REFRESH_PAPR_API_KEY_RESULT", requestId: msg.requestId, ...body });
+          }
+        };
+        try {
+          if (!ensureActiveNamespaceApiKey || !resolveActivePaprApiKey) {
+            reply({ ok: false, error: "Papr login module not loaded" });
+          } else {
+            const before = (await resolveActivePaprApiKey(storage))?.trim() || "";
+            const after = (
+              await ensureActiveNamespaceApiKey(storage, settings, { refreshFromParse: true })
+            )?.trim() || "";
+            console.log(`[Electron] PAPR_API_KEY refresh after 401: ${after && after !== before ? "new key" : "unchanged"}`);
+            reply({ ok: !!after, changed: !!after && after !== before });
+          }
+        } catch (error) {
+          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
         }
       } else if (msg.type === "CUSTOM_KEYS_LIST") {
         try {

@@ -601,9 +601,31 @@ const jobRuntimeTypeSchema = z.enum([
 
 // passthrough(): Groq validates tool args against JSON Schema (additionalProperties: false by default).
 // We coerce common wrong keys in preprocess, then accept extras at the API layer without listing them in properties.
+const jobDescriptionSchema = z
+  .string()
+  .max(300)
+  .describe(
+    "One line: what it does and produces. Shown to Claude/ChatGPT via MCP. Always set.",
+  );
+const jobInputsSchema = z
+  .array(
+    z.object({
+      name: z.string().min(1).max(64).describe("Env var name, e.g. COMPANY"),
+      description: z.string().max(300).optional(),
+      required: z.boolean().optional(),
+      example: z.string().max(200).optional(),
+    }),
+  )
+  .max(20)
+  .describe(
+    "Params callers pass (runJob/run_job/MCP), read as env vars. Declare every one the job reads; [] if none. Not secrets.",
+  );
+
 const createJobSchemaCore = z
   .object({
   name: z.string().min(1),
+  description: jobDescriptionSchema.optional(),
+  inputs: jobInputsSchema.optional(),
   type: jobRuntimeTypeSchema.describe(
     "REQUIRED. Job runtime: shell, bash, node, python, swift, agent, or subagent. Use this field name exactly — not jobType.",
   ),
@@ -1201,6 +1223,8 @@ export const createJobTool = createTool({
     await jobsService.initialize();
     const job = await jobsService.createJob({
       name: args.name,
+      description: args.description,
+      inputs: args.inputs,
       type: args.type,
       appIds: args.appIds,
       writeDbIds: args.writeDbIds,
@@ -1347,10 +1371,13 @@ export const createJobTool = createTool({
     const desktopOnlyReminder = await desktopOnlyReminderFor(job.id);
     const tableRewriteReminder = await tableRewriteReminderFor(job.id);
 
+    const describeJobReminder = buildDescribeJobReminder(job.id, args);
+
     return {
       success: true,
       data: (await jobsService.getJob(job.id)) ?? job,
       _architectReminder: PRODUCT_ARCHITECT_REMINDER,
+      ...(describeJobReminder ? { _describeJobReminder: describeJobReminder } : {}),
       ...(tableRewriteReminder ? { _tableRewriteReminder: tableRewriteReminder } : {}),
       ...(desktopOnlyReminder ? { _desktopOnlyReminder: desktopOnlyReminder } : {}),
       ...(keyReminder ? { _keyPatternReminder: keyReminder } : {}),
@@ -1376,6 +1403,25 @@ export const createJobTool = createTool({
     };
   },
 });
+
+/**
+ * Jobs are listed to Claude/ChatGPT over MCP (papr_list_jobs). Without a description and
+ * declared inputs an outside agent only sees a name and can't tell what to pass.
+ */
+function buildDescribeJobReminder(
+  jobId: string,
+  args: Pick<CreateJobArgs, "description" | "inputs" | "appIds">,
+): string | undefined {
+  if (!(args.appIds ?? []).some((id) => id !== "__standalone__")) return undefined;
+  const missing: string[] = [];
+  if (!args.description?.trim()) missing.push("description (one line: what it does and produces)");
+  if (args.inputs === undefined) missing.push("inputs (every param the job reads from env, or [] if none)");
+  if (!missing.length) return undefined;
+  return (
+    `This job is visible to Claude/ChatGPT via MCP. Add ${missing.join(" and ")}: ` +
+    `update_job({ jobId: "${jobId}", description: "…", inputs: [{ name: "COMPANY", description: "Company domain", example: "acme.com" }] }).`
+  );
+}
 
 /** Warn when create_job is used for work that should stay a one-off bash call. */
 function shouldSuggestBashInstead(args: CreateJobArgs): boolean {
@@ -2055,6 +2101,8 @@ const updateJobSchema = z.object({
     .min(1)
     .describe("ID of the job to update (get it from list_jobs)"),
   name: z.string().min(1).optional().describe("New display name for the job"),
+  description: jobDescriptionSchema.optional(),
+  inputs: jobInputsSchema.optional().describe("Replace the job's declared run inputs (see create_job inputs). Pass [] to clear."),
   appIds: z
     .array(z.string().min(1))
     .min(1)
@@ -3533,13 +3581,7 @@ Use this to share complete mini-apps (with all jobs and schemas) via GitHub, Dro
 
 **Prefer cloud share for Community:** When Cloud Sync + Papr login are on, use \`publish_cloud_app({ loginAccess: "public", codeAccess: "install" })\` instead — listed in Community Apps without a GitHub PR. Use export only for desktop-native apps when cloud is unavailable, or for offline/OSS distribution.
 
-**Publishing to the Papr Work Community (fallback — requires export):**
-After export, publish the bundle to the official community repo so other Paprwork users can discover and install it:
-
-1. Fork & clone: gh repo fork Papr-ai/paprwork-community-apps --clone --remote (NEVER clone the main repo directly)
-2. Copy the exported bundle folder into bundles/{bundleId}/ in the forked clone
-3. Add YOUR entry to registry.json — do NOT modify or remove existing entries. IMPORTANT: Use the pre-built "registryEntry" JSON from the export result (just fill in author and tags). All fields are Zod-validated; entries that fail validation are SILENTLY DROPPED and won't appear in Community Apps. Required: bundleId, name, description, version, author (run "gh api user -q .login" to get the actual GitHub username — NEVER hardcode "paprwork-team"), tags (string[]), minPaprworkVersion, path. Optional: icon (string), requirements (array of strings or RequiredKeySpec objects — pass the "requirements" from the manifest as-is), platform (string[] — MUST be a flat string array like ["macos"], NOT a bare string).
-4. Commit, push to the fork, then open a PR to Papr-ai/paprwork-community-apps
+**Community fallback:** the result's \`tip\` + \`registryEntry\` give the exact steps for a Papr-ai/paprwork-community-apps PR (fork, copy bundle, append registryEntry with your gh login as author, open PR).
 
 This makes the app available in Papr Work's "Community Apps" tab for all users.`,
   inputSchema: exportAppBundleSchema,

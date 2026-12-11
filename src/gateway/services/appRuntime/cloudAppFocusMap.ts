@@ -4,6 +4,7 @@
  */
 export type Row = Record<string, unknown>;
 
+import { toEmail, type Person } from "../../../core/collab/who.js";
 const s = (v: unknown) => (v == null || v === "" ? undefined : String(v));
 
 /** GET /api/focus/today: briefs newest first, reviews flattened (item_key → status). */
@@ -84,7 +85,7 @@ export function applyPicks(state: Row, picks: Row[]): Row {
 }
 
 /** Needs you + Waiting on from mentions (the web has no desktop notices or Pen drafts). */
-export function toFeed(inbox: Row[], sent: Row[]) {
+export function toFeed(inbox: Row[], sent: Row[], org: Person[] = []) {
   const words = (m: Row) => String((m.action as Row | null)?.title ?? m.text ?? "").slice(0, 120);
   const thread = (m: Row) => (Array.isArray(m.thread) ? (m.thread as Row[]) : []);
   return {
@@ -95,7 +96,8 @@ export function toFeed(inbox: Row[], sent: Row[]) {
       triage: (m.triage as Row | null) ?? null, at: String(m.createdAt ?? ""),
     })),
     waiting: sent.filter((m) => m.notified !== false).map((m) => ({
-      id: String(m.id), toName: String(m.toName ?? ""), title: words(m), due: s((m.action as Row | null)?.due) ?? null,
+      id: String(m.id), toName: String(m.toName ?? ""), toUserId: s(m.toUserId),
+      toEmail: toEmail({ toName: String(m.toName ?? ""), toUserId: s(m.toUserId) }, org), title: words(m), due: s((m.action as Row | null)?.due) ?? null,
       state: m.progress === "in_progress" || (m.progress == null && m.reply) ? "in_progress" : "asked",
       reply: s((m.reply as Row | null)?.text) ?? null, replyAt: s((m.reply as Row | null)?.at) ?? null,
       mine: [...thread(m)].reverse().find((t) => t.by === "from") ?? null,

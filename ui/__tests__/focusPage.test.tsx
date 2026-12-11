@@ -45,7 +45,12 @@ describe("Focus page (native)", () => {
     expect(screen.getByRole("heading", { name: "Send metrics to Dale" })).toBeTruthy();
     expect(container.querySelector(".hplan")?.textContent).toContain("Book the review");
     expect(screen.queryByText("Next actions")).toBeNull();
-    expect(container.querySelector(".hthree .t3row")?.textContent).toContain("Close Tranche 2");
+    // Goals live on the Goals tab; Today only asks you to confirm Pen's picks.
+    expect(container.querySelector(".hthree")).toBeNull();
+    expect(screen.getByText(/more need you/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /Tasks/ }));
+    expect(screen.getByText("Confirm your priority goals")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Today" }));
     expect(calls.some((c) => c.includes("/api/db/"))).toBe(false);
   });
 
@@ -66,13 +71,14 @@ describe("Focus page (native)", () => {
     expect(container.querySelector(".reviewed-card")).toBeTruthy();
   });
 
-  it("a row of Your three opens its goal page, and back returns to Today", async () => {
+  it("Goals tab: a priority goal card opens its goal page, and back returns", async () => {
     const { container } = render(<FocusPage />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    fireEvent.click(container.querySelector(".t3row")!);
+    fireEvent.click(screen.getByRole("tab", { name: "Goals" }));
+    fireEvent.click(container.querySelector(".hgoal-t")!);
     expect(screen.getByRole("heading", { name: "Close Tranche 2" })).toBeTruthy();
     fireEvent.click(container.querySelector(".t3back")!);
-    expect(container.querySelector(".hthree")).toBeTruthy();
+    expect(container.querySelector(".hgoal")).toBeTruthy();
   });
 
   it("\"N need you\" is the same number as Pen's count, including Updates (an app's action item)", async () => {
@@ -87,7 +93,7 @@ describe("Focus page (native)", () => {
     const { container } = render(<FocusPage />);
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     const need = [...container.querySelectorAll(".hero-stats .stat")].find((s) => s.textContent?.includes("need you"));
-    expect(container.textContent).toContain("SEV2: Cloud Run memory OOM");
+    expect(container.textContent).toMatch(/more need you.*from apps and Papr/);
     expect(need?.querySelector(".stat-num")?.textContent).toBe("1");
     act(() => useNoticeStore.getState().setNotices([], DEFAULT_NOTICE_PREFS));
   });
@@ -104,13 +110,19 @@ describe("Week in review", () => {
     routes["/api/focus/weeks/2026-11-23"] = story;
     const { container } = render(<FocusPage />);
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    expect(container.querySelectorAll(".wks-banner").length).toBe(1);
+    expect(container.querySelector(".wrbanner")).toBeNull();
     fireEvent.click(container.querySelector(".wks-banner")!);
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     expect(screen.getByTestId("week-story")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "The week Tranche 1 moved." })).toBeTruthy();
     expect([...container.querySelectorAll(".wks-weeks button")].map((b) => b.textContent)).toEqual(["Nov 23–29", "Nov 16–22"]);
     expect(calls).toContain("POST /api/focus/weeks/2026-11-23/seen");
+    // No timer: it stays on the card until you click ›.
     await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(screen.queryByText("Send the term sheet")).toBeNull();
+    expect(container.querySelector(".wks-nav.prev")).toHaveProperty("disabled", true);
+    for (let k = 0; k < 10 && container.querySelector(".wks-nav.next:not(:disabled)"); k++) fireEvent.click(screen.getByRole("button", { name: "Next card" }));
     expect(screen.getByText("Send the term sheet")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Keep these" })).toBeTruthy();
   });

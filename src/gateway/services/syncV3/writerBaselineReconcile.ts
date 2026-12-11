@@ -21,6 +21,13 @@ export interface WriterBaselineReconcileResult {
   remoteCommitSha?: string;
 }
 
+async function localFileExists(appId: string, repoPath: string): Promise<boolean> {
+  const { promises: fs } = await import("node:fs");
+  const { getPaprRoot } = await import("../../../core/utils/paprRoot.js");
+  const { localPathForRepoPath } = await import("./syncDeletes.js");
+  return fs.access(localPathForRepoPath(getPaprRoot(), appId, repoPath)).then(() => true, () => false);
+}
+
 export function oidCacheNeedsRealignWithHead(
   appCache: Record<string, string> | undefined,
   headFiles: ReadonlyArray<{ path: string; blobOid: string }>,
@@ -42,6 +49,7 @@ export function oidCacheNeedsRealignWithHead(
 export async function reconcileOidCacheWithRemoteHead(
   appId: string,
   headFiles: ReadonlyArray<{ path: string; blobOid: string }>,
+  existsHere: (appId: string, repoPath: string) => Promise<boolean> = localFileExists,
 ): Promise<WriterBaselineReconcileResult> {
   const trimmed = appId.trim();
   if (!trimmed || headFiles.length === 0) {
@@ -55,7 +63,15 @@ export async function reconcileOidCacheWithRemoteHead(
   // synced, and the writer's parentHash check is what stops a stale copy from
   // overwriting newer cloud commits (merged proposals, other devices). A
   // stale baseline must 409 into the conflict flow, not be papered over.
-  const missing = headFiles.filter((file) => appCache[file.path] === undefined);
+  //
+  // Only for files this computer has. A path on HEAD that is absent here is an
+  // update still to pull (a teammate's direct publish, an accepted proposal):
+  // stamping HEAD's OID on it told Get updates "already have it", so the owner
+  // never received a Maintainer's migration (dev, Dec 9: B's 0040 on A).
+  // Pushes only send files that exist here, so absent ones need no baseline.
+  const unknown = headFiles.filter((file) => appCache[file.path] === undefined);
+  const missing: typeof unknown = [];
+  for (const file of unknown) if (await existsHere(trimmed, file.path)) missing.push(file);
   if (missing.length === 0) {
     return { realigned: false, pathsUpdated: 0 };
   }

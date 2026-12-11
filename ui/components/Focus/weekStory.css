@@ -125,3 +125,30 @@
   .fpage-shell .wkm-tray i.now b, .fpage-shell .wkm-dots i { animation: none; }
   .fpage-shell .wkm-tray b { transition: none; }
 }
+.fpage-shell .wks-also { flex: none; border: none; background: none; padding: 6px 8px; font: 600 13px var(--font); color: var(--blue); cursor: pointer; }
+.fpage-shell .wks-also:hover { text-decoration: underline; }
+
+/* Click-through: no timer. The bar shows where you are; ‹ › step. */
+.fpage-shell .wks-bar i.now b { width: 100%; animation: none; }
+.fpage-shell .wks-pager { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.fpage-shell .wks-count { min-width: 40px; text-align: center; font-size: 12.5px; color: var(--soft, #5d6675); font-variant-numeric: tabular-nums; }
+.fpage-shell .wks-nav { position: relative; z-index: 4; align-self: center; width: 30px; height: 30px; border: 0; border-radius: 50%; cursor: pointer; padding: 0;
+  display: grid; place-items: center; font: 500 20px/1 var(--font); color: var(--text, #fff); background: rgba(127,127,127,.16); transition: background .15s, transform .15s; }
+.fpage-shell .wks-nav:hover { background: rgba(127,127,127,.28); transform: scale(1.06); }
+.fpage-shell .wks-nav:disabled { opacity: .3; cursor: default; transform: none; background: rgba(127,127,127,.16); }
+.fpage-shell .wks-nav:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* v2 cards: where the time went, agents, people, decisions (+ your own words), and the goal questions. */
+.fpage-shell .wks.is-work { background: radial-gradient(110% 120% at 100% 0%, #0d3a5c 0%, #0F110F 65%); }
+.fpage-shell .wks.is-agents { background: radial-gradient(110% 120% at 0% 0%, #1c2a6b 0%, #0F110F 65%); }
+.fpage-shell .wks.is-people { background: radial-gradient(110% 120% at 100% 100%, #0b4b48 0%, #0F110F 65%); }
+.fpage-shell .wks.is-decided { background: radial-gradient(110% 120% at 0% 100%, #3a2a5c 0%, #0F110F 65%); }
+.fpage-shell .wks.is-decide { background: radial-gradient(120% 120% at 50% 0%, #0161E0 0%, #0a2a5c 45%, #0F110F 85%); }
+.fpage-shell .wks.is-work .wks-scene, .fpage-shell .wks.is-agents .wks-scene, .fpage-shell .wks.is-people .wks-scene, .fpage-shell .wks.is-decided .wks-scene { max-width: none; }
+.fpage-shell .wks-quote { margin: 16px 0 0; padding-left: 14px; border-left: 3px solid #0CCDFF; font-size: clamp(14px, 2.4cqw, 19px); font-style: italic; line-height: 1.4;
+  opacity: 0; animation: wks-rise .7s var(--ease) forwards; animation-delay: calc(var(--i, 0) * 220ms); }
+.fpage-shell .wks-quote small { display: block; margin-top: 6px; font-style: normal; font-size: 12px; opacity: .6; }
+.fpage-shell .wks-q { margin: 18px 0 0; font-size: 15px; font-weight: 600; opacity: 0; animation: wks-rise .6s var(--ease) forwards; animation-delay: calc(var(--i, 0) * 220ms); }
+.fpage-shell .wks-end .wks-cta.is-soft { background: rgba(255,255,255,.9); }
+.fpage-shell .wks-end { flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .fpage-shell .wks-quote, .fpage-shell .wks-q { animation: none; opacity: 1; } }

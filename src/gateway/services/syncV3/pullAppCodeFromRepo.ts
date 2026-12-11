@@ -7,6 +7,7 @@
 
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
+import { sameExceptGeneratedAt } from "../cloudSync/contributeChangeSet.js";
 
 import { getPaprAppsRoot, getPaprRoot } from "../../../core/utils/paprRoot.js";
 import {
@@ -139,18 +140,26 @@ async function collectTextFiles(rootDir: string): Promise<Map<string, string>> {
   return files;
 }
 
-/** Repo paths under jobs/{id}/ whose job is linked here, mapped to the file in Jobs/{id}/. */
+/**
+ * Repo paths under jobs/{id}/ whose job is linked here, mapped to the file in
+ * Jobs/{id}/. A job new to this computer (made in the cloud) is adopted: its
+ * files land in Jobs/{id}/ and reloadJobs() registers it.
+ */
 async function resolveLinkedJobRealPaths(
   paprDir: string,
   appId: string,
-  repoPaths: Iterable<string>,
+  upstreamFiles: ReadonlyMap<string, string>,
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const { ownedRealPathFor } = await import("./collectAppOpFiles.js");
-  for (const repoPath of repoPaths) {
+  const { adoptableJobIds, adoptedJobRealPath } = await import("./adoptPulledJobs.js");
+  const adoptable = await adoptableJobIds(paprDir, appId, upstreamFiles);
+  for (const repoPath of upstreamFiles.keys()) {
     if (!repoPath.startsWith("jobs/")) continue;
     if (repoPath.split("/").some((part) => part === ".." || part === "")) continue;
-    const real = await ownedRealPathFor(paprDir, appId, repoPath).catch(() => null);
+    const real =
+      (await ownedRealPathFor(paprDir, appId, repoPath).catch(() => null)) ??
+      adoptedJobRealPath(paprDir, repoPath, adoptable);
     if (real) out.set(repoPath, real);
   }
   return out;
@@ -200,6 +209,11 @@ async function writeLinkedJobFile(
   } catch {
     return false;
   }
+}
+
+/** databases/{slug}/migrations/snapshot.json — generated, never hand-edited. */
+export function isSchemaSnapshotRepoPath(filePath: string): boolean {
+  return /^databases\/[^/]+\/migrations\/snapshot\.json$/.test(filePath);
 }
 
 function hashContent(content: string): string {
@@ -420,7 +434,7 @@ export async function pullAppCodeFromRepo(
       : new Map<string, string>();
     // A linked job runs from Jobs/{id}/ and that's what publish sends; the
     // app folder only holds a copy. Compare and write the real one.
-    const linkedJobPaths = await resolveLinkedJobRealPaths(getPaprRoot(), trimmed, upstreamFiles.keys());
+    const linkedJobPaths = await resolveLinkedJobRealPaths(getPaprRoot(), trimmed, upstreamFiles);
     for (const [repoPath, realPath] of linkedJobPaths) {
       const content = await readLinkedJobFile(repoPath, realPath);
       if (content === null) localFiles.delete(repoPath);
@@ -530,6 +544,19 @@ export async function pullAppCodeFromRepo(
         (lastSyncedOid !== null && localOid === lastSyncedOid) ||
         unchangedSinceAgreed;
 
+      // migrations/snapshot.json is generated from the database schema on every
+      // publish — nobody edits it. Two desktops regenerating it (older builds
+      // stamped a per-desktop generatedAt) made it a "conflict" that held back
+      // the whole all-or-nothing update. Same schema → keep ours; different →
+      // take the web's (our next publish regenerates it from our schema anyway).
+      if (!localUnchanged && localContent !== undefined && isSchemaSnapshotRepoPath(filePath)) {
+        plan.push(
+          sameExceptGeneratedAt(localContent, upstreamContent)
+            ? { action: "skip", filePath }
+            : { action: "write", filePath, content: upstreamContent, isMigration: false },
+        );
+        continue;
+      }
       if (!localUnchanged && remoteOid && localOid !== remoteOid && filePath === "metadata.json") {
         // metadata.json is rebuilt from this machine's app record on every
         // publish, so the local copy wins; the next publish updates the web.
@@ -702,7 +729,7 @@ export async function pullAppCodeFromRepo(
       const linkedJobPath = linkedJobPaths.get(item.filePath);
       const written = linkedJobPath
         ? await writeLinkedJobFile(appDir, item.filePath, linkedJobPath, contentToWrite)
-        : await appService.writeAppFile(trimmed, item.filePath, contentToWrite);
+        : await appService.writeAppFile(trimmed, item.filePath, contentToWrite, { pulledFromUpstream: true });
       if (written && linkedJobPath) jobFilesWritten = true;
       if (written) {
         (item.action === "merge" ? mergedFiles : updatedFiles).push(item.filePath);

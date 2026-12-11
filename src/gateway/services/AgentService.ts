@@ -640,6 +640,29 @@ export class AgentService {
     this.storageManager = getStorageManager();
     timings.ensureKeys = performance.now() - t;
 
+    // Runs before the Cursor branch too: Cursor gets the chat history.
+    // A chat that already holds Gmail/Drive content re-sends it every turn, so
+    // switching it to a route that may train on it is refused (Google Limited Use).
+    {
+      const guard = await import("./googleDataGuard/index.js");
+      if (guard.chatHasGoogleData(chatId)) {
+        const decision = await guard.decideGoogleDataAccess({
+          provider: config.provider,
+          authType: config.authType,
+          usePaprProxy: config.usePaprProxy,
+          accessToken: config.authType === "oauth" ? config.apiKey : undefined,
+        });
+        if (!decision.allowed) {
+          yield {
+            type: "error",
+            chatId,
+            payload: { error: decision.message, code: "google_data_blocked", card: decision.card },
+            timestamp: new Date().toISOString(),
+          } as StreamChunk & { chatId: string };
+          return;
+        }
+      }
+    }
     if (config.provider === "cursor") {
       yield* streamCursorAgentTurn(
         {
@@ -1595,6 +1618,12 @@ export class AgentService {
         turnMetrics,
         userMessage,
         assistantMessageId,
+        googleDataRoute: {
+          provider: config.provider,
+          authType: config.authType,
+          usePaprProxy: config.usePaprProxy,
+          accessToken: config.authType === "oauth" ? config.apiKey : undefined,
+        },
         ...(focusAppId ? { activeAppId: focusAppId } : {}),
         ...(Object.keys(mergedJobEnv).length > 0
           ? { jobEnv: mergedJobEnv }
@@ -2060,6 +2089,12 @@ export class AgentService {
             return true;
           }
 
+          // Pen asked the person something (ask_user): end the turn and wait for the answer.
+          const last = stopOptions.steps[stepCount - 1];
+          if (last?.toolCalls?.some((c: any) => c?.toolName === "ask_user")) {
+            return true;
+          }
+
           if (stepCount >= FORCE_STOP) {
             console.warn(
               `[AgentService] 🛑 Force stopping at step ${stepCount} (threshold: ${FORCE_STOP}/${maxSteps})`,
@@ -2269,7 +2304,7 @@ export class AgentService {
       let fullStream: AsyncIterable<unknown>;
       let aiSdkStreamResult: Awaited<ReturnType<typeof streamText>> | undefined;
       let piWrapUpContext: { messages: unknown[] } | undefined;
-      let piRefreshAuth: (() => Promise<string | null>) | undefined;
+      let piRefreshAuth: ((rejected?: string) => Promise<string | null>) | undefined;
       let piWrapUpDeps:
         | {
             streamSimple: (
@@ -2728,18 +2763,31 @@ export class AgentService {
 
         // A background refresh revokes the token this turn started with; fetch
         // the current one. Shared by the tool loop and the wrap-up path.
-        piRefreshAuth = async (): Promise<string | null> => {
-          const { clearKeyCache, getProviderAuthForModel } = await import(
-            "../utils/keyResolver.js"
+        // When the store still holds the refused token (revoked without
+        // anything here renewing it — e.g. Claude Code renewed the shared
+        // credential), ask main to renew it instead of failing the turn.
+        piRefreshAuth = async (rejected?: string): Promise<string | null> => {
+          const { clearKeyCache, getProviderAuthForModel, forceOAuthRefreshViaIPC } =
+            await import("../utils/keyResolver.js");
+          const { resolveReplacementToken } = await import(
+            "./providers/oauthRevokedRetry.js"
           );
-          clearKeyCache(envKey);
-          const auth = await getProviderAuthForModel(
+          const authProvider =
             config.provider === "openai-codex"
               ? "openai"
-              : (config.provider as "openai" | "anthropic"),
-            { modelId: config.model, modelProvider: config.provider },
-          );
-          return auth?.type === "oauth" ? auth.token : null;
+              : (config.provider as "openai" | "anthropic");
+          return resolveReplacementToken({
+            rejected,
+            reread: async () => {
+              clearKeyCache(envKey);
+              const auth = await getProviderAuthForModel(authProvider, {
+                modelId: config.model,
+                modelProvider: config.provider,
+              });
+              return auth?.type === "oauth" ? auth.token : null;
+            },
+            renew: (refused) => forceOAuthRefreshViaIPC(authProvider, refused),
+          });
         };
 
         fullStream = createPiCodexStreamWithToolLoop(
@@ -3059,7 +3107,11 @@ export class AgentService {
             if (isProviderAuthError(errorText)) {
               markAutoProviderRefused(config.provider);
               const { findReachableProvider } = await import("../utils/reachableProvider.js");
-              const next = await findReachableProvider(autoRefusedProviders());
+              let next = await findReachableProvider(autoRefusedProviders());
+              if (next?.creds.usePaprProxy) {
+                const { proxyFallbackAllowed } = await import("./notifications/proxyConsent.js");
+                if (!(await proxyFallbackAllowed(`Your ${config.provider === "anthropic" ? "Claude" : "ChatGPT"} sign-in was refused.`))) next = null;
+              }
               if (next) {
                 console.warn(
                   `[AgentService] Auto: ${config.provider} refused its credential — retrying on ${next.provider}. chatId=${chatId}`,
@@ -3450,6 +3502,7 @@ export class AgentService {
           : undefined;
 
       let wrapUpOutcome: WrapUpOutcome = { kind: "not_attempted" };
+      let wrapUpRefused = false;
       if (wrapUpNeeded) {
         console.log(
           `[AgentService] Running wrap-up summary for ${chatId} — tools completed without a user-facing reply` +
@@ -3493,6 +3546,12 @@ export class AgentService {
                 : WRAP_UP_TEXT_FIRST_RETRY
               : wrapUpMessage;
             if (usePiAi && piWrapUpContext && piWrapUpDeps) {
+              // The text-first options were copied before the turn; carry over
+              // any token the loop or the first wrap-up adopted since.
+              if (textFirst && piWrapUpDeps.textFirstStreamOpts) {
+                piWrapUpDeps.textFirstStreamOpts.apiKey =
+                  piWrapUpDeps.streamOpts.apiKey;
+              }
               return runPiAiWrapUpContinuation({
                 piContext: piWrapUpContext,
                 streamSimple: piWrapUpDeps.streamSimple,
@@ -3541,6 +3600,12 @@ export class AgentService {
           // The wrap-up lost its connection: the turn is resumable, not
           // finished, so it gets no closing note (finalReplyGuarantee.ts).
           providerStreamFailed = true;
+        }
+        if (wrapUpOutcome.kind === "refused") {
+          // The provider refused the credential even after a fresh token was
+          // sought. The error already went to the client (the input's
+          // reconnect pill); a second copy as raw JSON in the reply is noise.
+          wrapUpRefused = true;
         }
         const wrapUpState = wrapUpResult?.state;
         if (wrapUpState?.assistantText.trim()) {
@@ -3690,7 +3755,7 @@ export class AgentService {
           toolCallCount: toolCalls.length,
           aborted: abortController.signal.aborted,
           isWrapUpContinuation: Boolean(options?._isWrapUpContinuation),
-          providerStreamFailed,
+          providerStreamFailed: providerStreamFailed || wrapUpRefused,
         })
       ) {
         const reason = classifyNoReply({
@@ -5602,6 +5667,12 @@ ${last15.substring(0, 8_000)}`;
     const jobEnv = collectJobEnvFromProcess();
     setToolContext(chatId, {
       ...(Object.keys(jobEnv).length > 0 ? { jobEnv } : {}),
+      googleDataRoute: {
+        provider: config.provider,
+        authType: config.authType,
+        usePaprProxy: config.usePaprProxy,
+        accessToken: config.authType === "oauth" ? config.apiKey : undefined,
+      },
     });
 
     let thinkingBuffer = "";

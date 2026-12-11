@@ -17,6 +17,7 @@ import { getCloudAgentSessionCache } from "./cloudAgentSessionCache.js";
 import { collectAppProposalChanges } from "./appAgentProposal.js";
 import { drainCloudDirectWrites } from "../cloudDirect/cloudDirectWriteLog.js";
 import { drainCloudRunSignInExpired } from "./cloudRunAuthExpiry.js";
+import { appIdsInArgs, readAppMeta } from "./buildCardAppMeta.js";
 import type {
   CloudAgentRunRequest,
   CloudAgentRunResponse,
@@ -146,7 +147,7 @@ export class CloudAgentGatewayService {
     drainCloudRunSignInExpired();
     try {
       handle = await beginCloudAgentRun(request);
-      exitCode = yield* this.yieldAgentStreamChunks(request);
+      exitCode = yield* this.yieldAgentStreamChunks(request, handle.paprHome);
       yield* this.yieldAppProposal(request, handle.paprHome);
     } catch (error) {
       exitCode = 1;
@@ -204,7 +205,7 @@ export class CloudAgentGatewayService {
     drainCloudRunSignInExpired();
     try {
       handle = await cache.acquireForTurn(request);
-      exitCode = yield* this.yieldAgentStreamChunks(request);
+      exitCode = yield* this.yieldAgentStreamChunks(request, handle.paprHome);
       yield* this.yieldAppProposal(request, handle.paprHome);
     } catch (error) {
       exitCode = 1;
@@ -272,8 +273,10 @@ export class CloudAgentGatewayService {
 
   private async *yieldAgentStreamChunks(
     request: CloudAgentRunRequest,
+    paprHome = "",
   ): AsyncGenerator<Record<string, unknown>, number> {
     let exitCode = 0;
+    const metaSent = new Set<string>();
     const agentService = getAgentService();
     const streamInput = await resolveCloudAgentJobStreamInput(request);
     const {
@@ -311,6 +314,16 @@ export class CloudAgentGatewayService {
         })) {
           if (chunk.type === "error") {
             exitCode = 1;
+          }
+          if (chunk.type === "tool-call") {
+            // Build card: name + icon of an existing app Pen is working on.
+            const args = (chunk.payload as { args?: unknown } | undefined)?.args;
+            for (const id of appIdsInArgs(args)) {
+              if (metaSent.has(id)) continue;
+              const meta = await readAppMeta(paprHome, id, args);
+              if (meta) metaSent.add(id);
+              if (meta) yield { ...meta, timestamp: chunk.timestamp, chatId: chunk.chatId };
+            }
           }
           yield {
             type: chunk.type,

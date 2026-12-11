@@ -128,6 +128,17 @@ async function cloneAppSource(
       "This app is still being published — its code or data hasn't finished uploading. Try again in a minute.",
     );
   }
+  const { probeGitInstalled } = await import("./cloudSync/gitRunner.js");
+  if (!(await probeGitInstalled())) {
+    throw Object.assign(
+      new Error(
+        process.platform === "win32"
+          ? "Installing apps needs Git, and Papr Work couldn't find it. Reinstall Papr Work (it includes Git), or install Git for Windows from https://git-scm.com/download/win, then restart Papr Work and try again."
+          : "Installing apps needs Git, and Papr Work couldn't find it. Install Git (on macOS: run `xcode-select --install`), then restart Papr Work and try again.",
+      ),
+      { code: "GIT_NOT_FOUND" },
+    );
+  }
   return cloneCloudAppSource(
     {
       cloneUrl: prepare.cloneUrl,

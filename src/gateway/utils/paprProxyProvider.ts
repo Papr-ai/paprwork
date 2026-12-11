@@ -105,12 +105,16 @@ export async function createProxyModel(
     }
 
     case "moonshot": {
-      const { createMoonshotChatModel } = await import("./moonshotProvider.js");
-      const { normalizeMoonshotModelId } = await import("./moonshotModel.js");
-      return createMoonshotChatModel(normalizeMoonshotModelId(modelId), {
+      // Kimi runs through OpenRouter, not api.moonshot.ai: Moonshot's terms let it use
+      // API content unless agreed otherwise in writing, and the proxy forces
+      // data_collection=deny + zdr on every OpenRouter call (Google Limited Use).
+      const { createOpenRouterChatModel } = await import("./openrouterModel.js");
+      const { toOpenRouterKimiModelId } = await import("./moonshotModel.js");
+      return createOpenRouterChatModel(toOpenRouterKimiModelId(modelId), {
         apiKey: "papr-proxy",
-        baseURL: `${PAPR_PROXY_BASE}/moonshot`,
+        baseURL: `${PAPR_PROXY_BASE}/openrouter`,
         headers,
+        reasoning: { effort: "high" },
       });
     }
 

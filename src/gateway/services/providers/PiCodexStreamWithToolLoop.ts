@@ -15,7 +15,7 @@ import { DiagnosticOperation } from "../../../core/utils/performanceDiagnostics.
  */
 
 import type { AssistantMessageEvent } from "@mariozechner/pi-ai";
-import { adoptRefreshedToken, isOAuthTokenRejection } from "./oauthRevokedRetry.js";
+import { adoptRefreshedToken, isOAuthTokenRejection, type RefreshAuth } from "./oauthRevokedRetry.js";
 import {
   applyForcedTextOnlyWrapUpStep,
   applyPlanContinuationStep,
@@ -534,7 +534,7 @@ export async function* createPiCodexStreamWithToolLoop(
   credential?: {
     provider?: string;
     /** Returns the current token when it differs from the one in use. */
-    refreshAuth?: () => Promise<string | null>;
+    refreshAuth?: RefreshAuth;
   },
 ): AsyncGenerator<OurChunk> {
   const context = {

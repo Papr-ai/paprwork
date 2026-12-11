@@ -4,7 +4,7 @@
 
 import { createHash } from "node:crypto";
 import type { AppRuntimeRouteAuth } from "./types.js";
-import { fetchCachedRuntimeRepoFile } from "./cloudAppHostCache.js";
+import { fetchCachedRuntimeRepoFile, resolveAppContentRevision, resolveAppFileVersions } from "./cloudAppHostCache.js";
 import {
   PAPR_APP_CLOUD_REVISION_PATH,
   parseAppCloudRevisionContent,
@@ -67,6 +67,13 @@ export async function resolvePublishedAppRevision(
     const revision = parseAppCloudRevisionContent(markerFile.content);
     return revision === "0" ? null : revision;
   }
+  // No marker (older or hand-made repos): the commit's content revision is
+  // exact and needs no build output. The marker stays first so the value a
+  // collaborator's clone stores and the value served here can't disagree.
+  const contentRevision = await resolveAppContentRevision(auth);
+  if (contentRevision) {
+    return contentRevision;
+  }
   if (metaFile) {
     const meta = parseCloudAppMetaRevision(metaFile.content);
     if (meta?.distRevision && meta.distRevision !== "0") {
@@ -85,6 +92,8 @@ export interface IndexHtmlRepoPrefetch {
   distJs: { content: string; contentType: string } | null;
   distCss: { content: string; contentType: string } | null;
   revision: string | null;
+  /** Per-file ?v= for the served commit; null when the file list is unavailable. */
+  fileVersion: ((relativePath: string) => string | undefined) | null;
 }
 
 /** Parallel fetch of everything needed to assemble index.html. */
@@ -93,13 +102,14 @@ export async function prefetchIndexHtmlRepoFiles(
   opts?: { bypassFresh?: boolean },
 ): Promise<IndexHtmlRepoPrefetch> {
   const fetchOpts = opts?.bypassFresh ? { bypassFresh: true as const } : undefined;
-  const [indexHtml, distJs, distCss, revision] = await Promise.all([
+  const [indexHtml, distJs, distCss, revision, fileVersion] = await Promise.all([
     fetchCachedRuntimeRepoFile(auth, "index.html", fetchOpts),
     fetchCachedRuntimeRepoFile(auth, "dist/app.js", fetchOpts),
     fetchCachedRuntimeRepoFile(auth, "dist/app.css", fetchOpts),
     resolvePublishedAppRevision(auth, fetchOpts),
+    resolveAppFileVersions(auth),
   ]);
-  return { indexHtml, distJs, distCss, revision };
+  return { indexHtml, distJs, distCss, revision, fileVersion };
 }
 
 export function injectPaprAppRevisionMeta(html: string, revision: string): string {

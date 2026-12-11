@@ -43,6 +43,13 @@ const ALLOWED: Array<[TunnelMethod, RegExp]> = [
   ["POST", /^\/api\/files\/url$/],
 ];
 
+/** Only Papr's own MCP tools (papr_db_migrate, papr_get_job, papr_create_job, papr_update_job) reach these; papr_api, i.e. card code, never does. */
+const TOOL_ONLY: Array<[TunnelMethod, RegExp]> = [
+  ["POST", /^\/api\/db\/migrate$/],
+  ["GET", /^\/api\/jobs\/get\/[A-Za-z0-9_-]{1,64}$/],
+  ["POST", /^\/api\/jobs\/save$/],
+];
+
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const MAX_BODY_BYTES = 1_000_000;
 const TIMEOUT_MS = 30_000;
@@ -53,13 +60,14 @@ export class TunnelError extends Error {
   }
 }
 
-export function assertTunnelAllowed(req: TunnelRequest): void {
+export function assertTunnelAllowed(req: TunnelRequest, opts: { tools?: boolean } = {}): void {
   if (!SLUG.test(req.namespaceId) || !SLUG.test(req.slug)) {
     throw new TunnelError("Invalid app reference");
   }
   const [pathname, query = ""] = req.path.split("?", 2);
   if (pathname.includes("..") || pathname.includes("//")) throw new TunnelError("Invalid path");
-  if (!ALLOWED.some(([m, re]) => m === req.method && re.test(pathname))) {
+  const allowed = opts.tools ? [...ALLOWED, ...TOOL_ONLY] : ALLOWED;
+  if (!allowed.some(([m, re]) => m === req.method && re.test(pathname))) {
     throw new TunnelError(`${req.method} ${pathname} is not available to cards`, 403);
   }
   if (query.length > 2048) throw new TunnelError("Query too long");
@@ -71,8 +79,9 @@ export async function dispatchTunnel(
   caller: McpCaller,
   req: TunnelRequest,
   fetchImpl: typeof fetch = fetch,
+  opts: { tools?: boolean } = {},
 ): Promise<TunnelResponse> {
-  assertTunnelAllowed(req);
+  assertTunnelAllowed(req, opts);
   const payload = req.body === undefined ? undefined : JSON.stringify(req.body);
   if (payload && Buffer.byteLength(payload) > MAX_BODY_BYTES) throw new TunnelError("Body too large", 413);
 

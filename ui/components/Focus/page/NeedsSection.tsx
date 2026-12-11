@@ -2,6 +2,7 @@
  * The reply card ("Do this first" when an ask tops the plan, "You're blocked" when Pen is stuck on you),
  * Updates (notices that aren't asks or blockers), muted sources and Later. Same markup the Home iframe drew.
  */
+import { GoalActCard, type GoalAct } from "./GoalActions";
 import { useEffect, useState } from "react";
 import type { FeedItem, FocusAck, FocusFeed } from "../focusBridge";
 import { AgentIcon } from "./icons";
@@ -33,7 +34,10 @@ export function Pills({ text, feed }: { text: string; feed: FocusFeed }) {
   return <>{out}</>;
 }
 
-function Menu({ i, run, openKey, setOpen }: { i: FeedItem; run: NeedsUi["run"]; openKey: string | null; setOpen: (k: string | null) => void }) {
+export interface MenuExtra { label: string; sub?: string; on: () => void }
+
+/** "…": anything past the two buttons on the card, then Later, mute and settings. */
+function Menu({ i, run, openKey, setOpen, extra = [] }: { i: FeedItem; run: NeedsUi["run"]; openKey: string | null; setOpen: (k: string | null) => void; extra?: MenuExtra[] }) {
   const m = i.menu, open = openKey === i.key;
   const item = (op: string, label: string, sub: string, extra: Record<string, unknown> = {}) => (
     <button type="button" role="menuitem" onClick={() => { setOpen(null); void run(i.key, op, { key: i.key, ...extra }); }}>{label}{sub ? <em>{sub}</em> : null}</button>
@@ -43,6 +47,7 @@ function Menu({ i, run, openKey, setOpen }: { i: FeedItem; run: NeedsUi["run"]; 
       <button type="button" className="hmenu-dots" aria-label="Options" aria-expanded={open} onClick={() => setOpen(open ? null : i.key)}>&hellip;</button>
       {open ? (
         <div className="hmenu-pop" role="menu">
+          {extra.map((x) => <button key={x.label} type="button" role="menuitem" onClick={() => { setOpen(null); x.on(); }}>{x.label}{x.sub ? <em>{x.sub}</em> : null}</button>)}
           {i.urgent ? <p>Always on: this reaches you until it&apos;s fixed.</p> : <>
             {item("later", "Later", `Back ${m.laterWhen}`)}
             {item("mute", `Mute ${m.source} for 1 hour`, "No desktop notifications, out of this list")}
@@ -83,15 +88,22 @@ export function NeedHero({ i, feed, ui, goal, menu, why }: { i: FeedItem; feed: 
     if (status === "open" && !reply) return;
     void ui.run(i.key, "answer", { itemId: m.itemId, status, reply });
   };
-  const P = (label: string, on: () => void, dis = false) => <button type="button" className="hfocus-primary" disabled={dis} onClick={on}>{label}</button>;
-  const Q = (label: string, on: () => void, dis = false) => <button type="button" className="hfocus-ghost" disabled={dis} onClick={on}>{label}</button>;
-  const later = () => void ui.run(i.key, "later", { key: i.key });
   const web = focusEnv.web;
   const open = () => void ui.run(i.key, "open", { key: i.key });
+  // Two buttons on the card; the rest (Can't, Close, extra app buttons) and Later live in "…".
+  type A = [string, () => void, boolean?];
+  const app = (b: { id: string; label: string }): A => [b.label, () => void ui.run(i.key, "app-action", { key: i.key, action: b.id }), busy];
+  const all: A[] = m?.took ? [["Done", () => answer("done"), busy], ["Open chat", open], ["Can't do it", () => answer("dismissed"), busy]]
+    : m ? [[busy ? "Sending…" : "I'm on it", () => answer("open"), busy || !m.ready], ["Open chat", open], ["Can't do it", () => answer("dismissed"), busy || !m.ready]]
+    : i.proxy?.length ? [...i.proxy.map((b): A => [b.label, () => void ui.run(i.key, "proxy-consent", { answer: b.answer }), busy]), ["Reconnect", open]]
+    : i.app ? [...(i.app.buttons.length ? i.app.buttons.map(app) : [["Open", open] as A]), ["Done", () => void ui.run(i.key, "app-action", { key: i.key, action: "done" }), busy]]
+    : [[i.action, open], ...(i.urgent || web ? [] : [["Close", () => void ui.run(i.key, "close", { key: i.key }), busy] as A])];
+  const cut = m || i.app || i.proxy?.length ? 2 : 1;
+  const acts = web ? all : all.slice(0, cut), more = web ? [] : all.slice(cut);
   return (
     <section className={`hfocus hneed-hero${i.urgent ? " is-urgent" : ""}`}>
       <header><small>{i.urgent ? "You're blocked" : "Do this first"}</small>{goal ? <em className="hchip" title={`Moves ${goal}`}>{goal}</em> : null}
-        {web ? null : <Menu i={i} run={ui.run} openKey={menu.openKey} setOpen={menu.setOpen} />}</header>
+        {web ? null : <Menu i={i} run={ui.run} openKey={menu.openKey} setOpen={menu.setOpen} extra={more.map(([label, on]) => ({ label, on }))} />}</header>
       <h3>{i.title}</h3>
       {kind || (!m && !fromDup) ? (
         <span className="hneed-from"><b>{kind}</b>{m ? <><Pill name={i.from} feed={feed} />{m.when ? <span>{m.when}</span> : null}</> : <span>{i.from}</span>}{i.app?.when ? <span>{i.app.when}</span> : null}</span>
@@ -104,27 +116,23 @@ export function NeedHero({ i, feed, ui, goal, menu, why }: { i: FeedItem; feed: 
       ) : null}
       {err ? <p className="hneed-err" role="alert">{err}</p> : null}
       <div className="hfocus-acts">
-        {m?.took ? <>{P("Done", () => answer("done"), busy)}{Q("Can't", () => answer("dismissed"), busy)}</>
-          : m ? <>{P(busy ? "Sending…" : "I'm on it", () => answer("open"), busy || !m.ready)}{Q("Can't", () => answer("dismissed"), busy || !m.ready)}{web ? null : Q("Later", later)}</>
-          : i.app ? <>{i.app.buttons.length ? i.app.buttons.map((b, k) => (k === 0 ? P : Q)(b.label, () => void ui.run(i.key, "app-action", { key: i.key, action: b.id }), busy))
-              : P("Open", open)}{Q("Done", () => void ui.run(i.key, "app-action", { key: i.key, action: "done" }), busy)}{web ? null : Q("Later", later)}</>
-          : <>{P(i.action, open)}{i.urgent || web ? null : Q("Later", later)}</>}
-        {m ? Q("Open chat", open) : null}
+        {acts.map(([l, on, dis], k) => <button key={l} type="button" className={k === 0 ? "hfocus-primary" : "hfocus-ghost"} disabled={!!dis} onClick={on}>{l}</button>)}
       </div>
     </section>
   );
 }
 
 /** Notices that need you but aren't an ask or a blocker (e.g. "Your turn", a key to add). */
-export function AlsoNeeds({ items, feed, ui, goalOf, menu }: { items: FeedItem[]; feed: FocusFeed; ui: NeedsUi; goalOf: (i: FeedItem) => string; menu: ReturnType<typeof useMenu> }) {
+export function AlsoNeeds({ items, feed, ui, goalOf, menu, title = "Updates", extra = [] }: { items: FeedItem[]; feed: FocusFeed; ui: NeedsUi; goalOf: (i: FeedItem) => string; menu: ReturnType<typeof useMenu>; title?: string; extra?: GoalAct[] }) {
   const [more, setMore] = useState(false);
   const [openKeys, setOpenKeys] = useState<Set<string>>(() => new Set());
   const toggle = (k: string) => setOpenKeys((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const rest = items, vis = more ? rest : rest.slice(0, 3);
   return (
     <>
-      {rest.length ? (
-        <section className="hsec halso"><h4>Updates <em>{rest.length}</em></h4>
+      {rest.length || extra.length ? (
+        <section className="hsec halso" id={title === "Updates" ? undefined : "notices"}><h4>{title} <em>{rest.length + extra.length}</em></h4>
+          {extra.map((a) => <GoalActCard key={a.key} a={a} />)}
           {vis.map((i) => {
             const m = i.mention, g = goalOf(i);
             const draft = m?.ready && !m.took ? String(ui.drafts[m.itemId] ?? m.draft ?? "").trim() : "";
@@ -142,12 +150,19 @@ export function AlsoNeeds({ items, feed, ui, goalOf, menu }: { items: FeedItem[]
                   {openKeys.has(i.key) && draft && i.body ? <p className="hcard-body">{m ? <Pills text={i.body} feed={feed} /> : i.body}</p> : null}
                 </div>
                 <div className="hcard-a">
-                  {/* Every button the app sent: the first is primary, the rest quiet (same as the hero row). */}
-                  {i.app?.buttons.length ? i.app.buttons.map((b, k) => <button key={b.id} type="button" className={k === 0 ? "hgo" : "hquiet"} onClick={() => void ui.run(i.key, "app-action", { key: i.key, action: b.id })}>{b.label}</button>)
-                    : <button type="button" className="hgo" onClick={() => void ui.run(i.key, "open", { key: i.key })}>{m ? "Reply" : i.action}</button>}
-                  {i.app ? <button type="button" className="hquiet" onClick={() => void ui.run(i.key, "app-action", { key: i.key, action: "done" })}>Done</button> : null}
-                  {i.urgent || focusEnv.web ? null : <button type="button" className="hquiet" onClick={() => void ui.run(i.key, "later", { key: i.key })}>Later</button>}
-                  {focusEnv.web ? null : <Menu i={i} run={ui.run} openKey={menu.openKey} setOpen={menu.setOpen} />}
+                  {/* Two buttons; extra app buttons, Close and Later live in "…". */}
+                  {(() => {
+                    const btns: [string, () => void][] = i.proxy?.length
+                      ? i.proxy.map((b): [string, () => void] => [b.label, () => void ui.run(i.key, "proxy-consent", { answer: b.answer })])
+                      : i.app
+                      ? [...i.app.buttons.map((b): [string, () => void] => [b.label, () => void ui.run(i.key, "app-action", { key: i.key, action: b.id })]), ["Done", () => void ui.run(i.key, "app-action", { key: i.key, action: "done" })]]
+                      : [[m ? "Reply" : i.action, () => void ui.run(i.key, "open", { key: i.key })]];
+                    const shown = focusEnv.web ? btns : btns.slice(0, 2);
+                    const extra = [...btns.slice(2).map(([label, on]) => ({ label, on })),
+                      ...(i.urgent || m || i.app ? [] : [{ label: "Close", sub: "Done or not needed", on: () => void ui.run(i.key, "close", { key: i.key }) }])];
+                    return <>{shown.map(([l, on], k) => <button key={l} type="button" className={k === 0 ? "hgo" : "hquiet"} onClick={on}>{l}</button>)}
+                      {focusEnv.web ? null : <Menu i={i} run={ui.run} openKey={menu.openKey} setOpen={menu.setOpen} extra={extra} />}</>;
+                  })()}
                 </div>
               </article>
             );

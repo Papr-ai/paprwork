@@ -9,7 +9,11 @@ export type AskWhen = "now" | "today" | "this_week" | "fyi";
 export interface FeedAsk {
   id: string; key: string; fromName: string; title: string; text: string; due: string | null; took: boolean;
   draft: string; findings?: string; chatId?: string | null; at: string;
-  when: AskWhen | null; why?: string; goal?: string; placed: boolean; before?: string; planDate?: string;
+  /** You asked them something back: their move. Out of your list, under Waiting on. */
+  theirs: boolean; reply?: string;
+  when: AskWhen | null; why?: string; goal?: string; placed: boolean;
+  /** Jev's topic (incidents, releases, …): Asked of you folds related asks together. */
+  topic?: string; before?: string; planDate?: string;
 }
 export type PlanItem = { kind: "brief"; item: BriefItem } | { kind: "ask"; ask: FeedAsk };
 
@@ -28,8 +32,9 @@ export function toFeedAsk(m: Row): FeedAsk {
     title: str(m.title) ?? str(action?.title) ?? String(m.text ?? "").slice(0, 120), text: String(m.text ?? ""),
     due: str(m.due) ?? str(action?.due) ?? null,
     took: typeof m.took === "boolean" ? m.took : m.progress === "in_progress" || (m.progress == null && !!m.reply),
+    theirs: m.progress === "needs_reply", reply: str(m.reply && typeof m.reply === "object" ? (m.reply as Row).text : m.reply),
     draft: str(m.draft) ?? "", findings: str(m.findings), chatId: str(m.chatId) ?? null, at: String(m.at ?? m.createdAt ?? ""),
-    when, why: str(t?.why), goal: str(t?.goalTitle)?.replace(/^G\d+\s+/, ""),
+    when, why: str(t?.why), topic: str(t?.topic), goal: str(t?.goalTitle)?.replace(/^G\d+\s+/, ""),
     placed: !!t?.placed, before: str(t?.before), planDate: str(t?.planDate),
   };
 }

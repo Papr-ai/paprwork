@@ -298,6 +298,10 @@ describe("workspace switch — Electron startup invariants", () => {
     const apiKeyAfterGatewayIdx = requireIndex(
       content,
       file,
+      "await ensureActiveNamespaceApiKey(customKeysStorage, settingsStorage, {",
+    );
+    // The startup sync must refresh from Parse (the 401 handler reuses the same call).
+    expect(content.slice(apiKeyAfterGatewayIdx, apiKeyAfterGatewayIdx + 200)).toContain(
       "refreshFromParse: true",
     );
 

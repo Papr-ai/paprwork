@@ -84,3 +84,65 @@ describe("streamWithTokenRetry", () => {
     expect(await collect(streamWithTokenRetry(rate, { apiKey: "a" }, async () => "b"))).toHaveLength(1);
   });
 });
+
+import { resolveReplacementToken } from "../../src/gateway/services/providers/oauthRevokedRetry";
+
+describe("resolveReplacementToken (#1493)", () => {
+  it("uses the stored token when a background refresh already landed — no renewal", async () => {
+    let renewed = 0;
+    const token = await resolveReplacementToken({
+      rejected: "old",
+      reread: async () => "new",
+      renew: async () => { renewed++; return "other"; },
+    });
+    expect(token).toBe("new");
+    expect(renewed).toBe(0);
+  });
+  it("asks for a renewal when the store still holds the refused token", async () => {
+    // The case from the report: revoked by a renewal elsewhere (Claude Code),
+    // so re-reading hands back the same dead token.
+    const asked: Array<string | undefined> = [];
+    const token = await resolveReplacementToken({
+      rejected: "old",
+      reread: async () => "old",
+      renew: async (refused) => { asked.push(refused); return "renewed"; },
+    });
+    expect(token).toBe("renewed");
+    expect(asked).toEqual(["old"]);
+  });
+  it("reports null for a dead login instead of the refused token", async () => {
+    expect(await resolveReplacementToken({ rejected: "old", reread: async () => "old", renew: async () => null })).toBeNull();
+    expect(await resolveReplacementToken({ rejected: "old", reread: async () => null, renew: async () => "old" })).toBeNull();
+    expect(
+      await resolveReplacementToken({
+        rejected: "old",
+        reread: async () => { throw new Error("ipc"); },
+        renew: async () => { throw new Error("ipc"); },
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("adoptRefreshedToken passes the refused token", () => {
+  it("so the resolver can tell a stale re-read from a real replacement", async () => {
+    const seen: Array<string | undefined> = [];
+    const opts = { apiKey: "old" };
+    await adoptRefreshedToken(opts, async (rejected) => { seen.push(rejected); return "new"; });
+    expect(seen).toEqual(["old"]);
+  });
+});
+
+describe("streamWithTokenRetry reports the adopted token", () => {
+  it("so a later attempt built from older options does not start on the refused one", async () => {
+    const adopted: string[] = [];
+    const open = async function* (o: Record<string, unknown>) {
+      if (o.apiKey === "old") yield revoked;
+      else yield { type: "text_delta" };
+    };
+    await collect(streamWithTokenRetry(open, { apiKey: "old" }, async () => "new", (t) => adopted.push(t)));
+    expect(adopted).toEqual(["new"]);
+    const none: string[] = [];
+    await collect(streamWithTokenRetry(async function* () { yield revoked; }, { apiKey: "old" }, async () => null, (t) => none.push(t)));
+    expect(none).toEqual([]);
+  });
+});

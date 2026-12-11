@@ -2326,6 +2326,7 @@ export class AppService {
     appId: string,
     filename: string,
     content: string,
+    options: { pulledFromUpstream?: boolean } = {},
   ): Promise<boolean> {
     const app = await this.getApp(appId);
     if (!app) return false;
@@ -2406,7 +2407,10 @@ export class AppService {
       // Flush to disk immediately to prevent race conditions
       await fs.writeFile(filePath, content, { flush: true });
 
-      if (filename.replace(/\\/g, "/").startsWith("backend/")) {
+      // Pulled code (Get updates, publisher pulls) is written exactly as
+      // published: backend/manifest.json ships with the app, so rewriting it
+      // here made the copy differ from Live and surfaced as a phantom proposal.
+      if (!options.pulledFromUpstream && filename.replace(/\\/g, "/").startsWith("backend/")) {
         try {
           const { syncBackendManifestVaultKeys } = await import(
             "../utils/backendManifestKeySync.js"

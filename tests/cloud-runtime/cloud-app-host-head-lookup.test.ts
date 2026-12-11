@@ -33,6 +33,9 @@ function stubGithub(reply: ApiReply): Gh {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
+      // Commit file lists are covered in cloud-app-host-commit-tree.test.ts;
+      // here they're absent so only head lookups are counted.
+      if (url.includes("/git/trees/")) return new Response("{}", { status: 404 });
       if (url.startsWith("https://api.github.com/")) {
         const h = (init?.headers ?? {}) as Record<string, string>;
         gh.api.push({ url, ifNoneMatch: h["If-None-Match"] });

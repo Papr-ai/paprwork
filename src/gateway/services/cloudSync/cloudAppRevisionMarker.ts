@@ -8,6 +8,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
+import { isRevisionPath, revisionFromTree, type TreeFileEntry } from "./treeRevision.js";
+import { isNeverTrackRepoPath } from "../appRepoWriter/abuseFilter.js";
 
 export const PAPR_APP_CLOUD_REVISION_PATH = ".papr-cloud-revision";
 
@@ -24,50 +26,55 @@ export function distBundleRevisionHash(distAppJsContent: string): string {
   return createHash("sha256").update(distAppJsContent).digest("hex").slice(0, 16);
 }
 
-/**
- * Revision for a whole app. Cloud App Host caches every published file under this
- * marker, so anything it serves must move it:
- * - dist/app.js
- * - backend manifest + bundle.json (carries every handler's sha256) — a backend-only
- *   edit must not keep serving old handlers
- * - Claude cards (dist/cards/*) — a card-only change must not keep serving the old card
- * Apps with neither backend nor cards keep the plain dist hash, so their revision is stable.
- */
-export function appRevisionHash(appDir: string): string | null {
-  const distPath = path.join(appDir, "dist", "app.js");
-  if (!existsSync(distPath)) {
-    return null;
-  }
-  return appCloudRevisionHash(appDir, readFileSync(distPath, "utf8"));
+/** Folders the publish walk never sends (same list as collectAppOpFiles). */
+const SKIP_DIR_NAMES = new Set(["node_modules", ".git", "dist-demo", "__pycache__", ".venv", "venv"]);
+
+function gitBlobSha(content: Buffer): string {
+  return createHash("sha1")
+    .update(`blob ${content.length}\0`)
+    .update(content)
+    .digest("hex");
 }
 
-export function appCloudRevisionHash(appDir: string, distAppJsContent: string): string {
-  const backendParts = ["manifest.json", "bundle.json"]
-    .map((name) => path.join(appDir, "backend", name))
-    .filter((file) => existsSync(file))
-    .map((file) => `${path.basename(file)}\n${readFileSync(file, "utf8")}`);
-  const cardsDir = path.join(appDir, "dist", "cards");
-  const cards = existsSync(cardsDir)
-    ? readdirSync(cardsDir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name).sort()
-    : [];
-  // requirements.json drives the host's credential gate and is cached under this marker
-  // like any published file: editing it alone (e.g. making a key optional) left the host
-  // gating on the old copy until dist/app.js happened to change.
-  const requirementsPath = path.join(appDir, "requirements.json");
-  const requirements = existsSync(requirementsPath) ? readFileSync(requirementsPath) : null;
-  if (backendParts.length === 0 && cards.length === 0 && !requirements) {
-    return distBundleRevisionHash(distAppJsContent);
+/** Every file a publish would send that can change what the app serves or runs. */
+function servedFileEntries(appDir: string): TreeFileEntry[] {
+  const entries: TreeFileEntry[] = [];
+  const walk = (dir: string, prefix: string): void => {
+    let items;
+    try {
+      items = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of items) {
+      if (item.name.startsWith(".")) continue;
+      const rel = prefix ? `${prefix}/${item.name}` : item.name;
+      if (item.isDirectory()) {
+        if (SKIP_DIR_NAMES.has(item.name)) continue;
+        if (!prefix && !isRevisionPath(`${item.name}/x`)) continue; // jobs/, databases/, data/, __papr__/
+        walk(path.join(dir, item.name), rel);
+      } else if (item.isFile() && isRevisionPath(rel) && !isNeverTrackRepoPath(rel)) {
+        entries.push({ path: rel, sha: gitBlobSha(readFileSync(path.join(dir, item.name))) });
+      }
+    }
+  };
+  walk(appDir, "");
+  return entries;
+}
+
+/**
+ * Revision for a whole app: hash of the git blob id of every file it serves or
+ * runs (treeRevision.ts) — the same value the Cloud App Host computes from the
+ * commit. It moves exactly when one of those files changes: a CSS-only or
+ * requirements-only edit moves it; a jobs-only or database-only publish does
+ * not, so collaborators never get a false "update ready".
+ * Null when the app has no index.html (nothing to serve).
+ */
+export function appRevisionHash(appDir: string): string | null {
+  if (!existsSync(path.join(appDir, "index.html"))) {
+    return null;
   }
-  // Same backend-only hash as before cards existed (no needless revision churn).
-  const base =
-    backendParts.length === 0
-      ? distAppJsContent
-      : [distAppJsContent, ...backendParts].join("\n--backend--\n");
-  if (cards.length === 0 && !requirements) return distBundleRevisionHash(base);
-  const h = createHash("sha256").update(base);
-  for (const name of cards) h.update(`\0cards/${name}\0`).update(readFileSync(path.join(cardsDir, name)));
-  if (requirements) h.update("\0requirements.json\0").update(requirements);
-  return h.digest("hex").slice(0, 16);
+  return revisionFromTree(servedFileEntries(appDir));
 }
 
 export function writeAppCloudRevisionMarker(appDir: string): void {

@@ -152,6 +152,25 @@ describe("syncPanelModel: failed publish", () => {
       expect(p.rows[0].groups?.[0]).toMatchObject({ name: "Jobs", items: [{ path: "Collector" }] });
     });
 
+    it("job only 'changed' because the app is unpublished is not listed when the file list is known", () => {
+      // The false "3 job files · Edited" banner: no jobs/{id}/ path differs.
+      const p = buildSyncPanel(base({
+        chip: warn,
+        codeChanges: [],
+        status: status({ overall: "needs_sync", dependentJobs: [job({ status: "synced", inheritedFromApp: true })] as never }),
+      }));
+      expect(p.rows.flatMap((r) => r.groups ?? []).some((g) => g.name === "Jobs")).toBe(false);
+    });
+
+    it("inherited job is still listed while the file list is loading", () => {
+      const p = buildSyncPanel(base({
+        chip: warn,
+        codeChanges: null,
+        status: status({ overall: "needs_sync", dependentJobs: [job({ inheritedFromApp: true })] as never }),
+      }));
+      expect(p.rows[0].groups?.[0]).toMatchObject({ name: "Jobs" });
+    });
+
     it("job already in the file list is not listed twice", () => {
       const p = buildSyncPanel(base({
         chip: warn,

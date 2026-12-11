@@ -23,16 +23,17 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
 export function buildWebFeed(asks: Ask[], waiting: Waiting[]): FocusFeed {
   const people = [...new Set([...asks.map((a) => a.fromName), ...waiting.map((w) => w.toName)].filter(Boolean))];
   return {
-    needs: asks.map((a) => ({
+    needs: asks.filter((a) => !toFeedAsk(a as unknown as Record<string, unknown>).theirs).map((a) => ({
       key: `mention:${a.id}`, goal: undefined, urgent: false, title: a.title, body: a.text, from: a.fromName,
       reason: "Asked of you", action: "Reply",
       menu: { source: "Mentions", type: "mentions", focus: false, laterWhen: "" },
       mention: { itemId: a.id, ready: true, took: a.took, draft: "",
         when: a.took && a.promisedAt ? `you said ${promiseLabel(a.promisedAt)}` : a.due ? `due ${a.due}` : "" },
     })),
-    asks: asks.map((a) => toFeedAsk(a as unknown as Record<string, unknown>)),
+    asks: asks.map((a) => toFeedAsk(a as unknown as Record<string, unknown>)).filter((a) => !a.theirs),
+    theirTurn: asks.map((a) => toFeedAsk(a as unknown as Record<string, unknown>)).filter((a) => a.theirs),
     later: [], muted: [], people, avatars: {},
-    waiting: waiting.map((w) => ({ ...w, promised: w.promisedAt ? promiseLabel(w.promisedAt) : null, late: !!w.promisedAt && Date.parse(w.promisedAt) < Date.now() })),
+    waiting: waiting.map((w) => ({ ...w, toEmail: (w as { toEmail?: string | null }).toEmail ?? null, promised: w.promisedAt ? promiseLabel(w.promisedAt) : null, late: !!w.promisedAt && Date.parse(w.promisedAt) < Date.now() })),
   };
 }
 
