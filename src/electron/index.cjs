@@ -267,26 +267,17 @@ const IS_PRODUCTION = process.env.NODE_ENV === "production" || require("path").d
 
 let mainWindow = null;
 
-let paprSignInNoticeShown = false;
-/** One OS notice per app run when the Papr API key was revoked. */
+/**
+ * Key revoked / session ended: only a sign-in fixes it. The gateway raises one
+ * Urgent notice (Pen leans out with "Sign in", stays until signed in again).
+ */
 function notifyPaprSignInRequired() {
-  if (paprSignInNoticeShown) return;
-  paprSignInNoticeShown = true;
   try {
-    const { Notification } = require("electron");
-    if (!Notification.isSupported()) return;
-    const n = new Notification({
-      title: "Sign in to Papr again",
-      body: "Your access key was revoked. Publishing and cloud jobs are paused until you sign in.",
-    });
-    n.on("click", () => {
-      if (!mainWindow || mainWindow.isDestroyed()) return;
-      mainWindow.show();
-      mainWindow.focus();
-    });
-    n.show();
+    if (gatewayProcess && !gatewayProcess.killed && gatewayProcess.connected) {
+      gatewayProcess.send({ type: "PAPR_SIGN_IN_REQUIRED" });
+    }
   } catch (error) {
-    console.warn("[Electron] Could not show sign-in notice:", error);
+    console.warn("[Electron] Could not raise sign-in notice:", error);
   }
 }
 /** False until Papr/custom-keys IPC is registered in whenReady (macOS activate can fire earlier). */
@@ -3446,6 +3437,12 @@ app.whenReady().then(async () => {
       console.log(
         `[Electron] Startup: namespace API key sync finished (${Date.now() - namespaceKeySyncStartedAt}ms)`,
       );
+      // Key is good: clear a "Sign in to Papr again" notice left from an earlier run.
+      try {
+        if (gatewayProcess?.connected) gatewayProcess.send({ type: "PAPR_SIGNED_IN" });
+      } catch {
+        /* gateway restarting: it re-checks on its own */
+      }
     } catch (error) {
       console.warn(
         "[Electron] Startup namespace API key sync failed:",

@@ -692,13 +692,39 @@ function decodeIdToken(idToken: string): Record<string, any> {
  * Parse sessionToken from the JWT claims.
  * Returns the new sessionToken (already persisted to keychain + profile).
  */
-async function refreshSessionToken(
+/** Auth0 refused the refresh (no token, revoked, expired): only a sign-in fixes it. */
+class SessionRefreshRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SessionRefreshRejectedError";
+  }
+}
+
+let refreshInFlight: Promise<string> | null = null;
+
+/**
+ * One Auth0 refresh at a time. Parallel callers share it: refresh tokens
+ * rotate, so racing refreshes make Auth0 fail all but one (seen as 500s).
+ */
+function refreshSessionToken(
+  customKeysStorage: CustomKeysStorage,
+  settingsStorage: SettingsStorage,
+): Promise<string> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshSessionTokenOnce(customKeysStorage, settingsStorage).finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function refreshSessionTokenOnce(
   customKeysStorage: CustomKeysStorage,
   settingsStorage: SettingsStorage,
 ): Promise<string> {
   const refreshToken = await customKeysStorage.getKeyByName("PAPR_REFRESH_TOKEN");
   if (!refreshToken) {
-    throw new Error("No refresh token available — user must re-login");
+    throw new SessionRefreshRejectedError("No refresh token available — user must re-login");
   }
 
   console.log("[PaprLogin] Refreshing session token via Auth0...");
@@ -716,12 +742,16 @@ async function refreshSessionToken(
   if (!response.ok) {
     const errorData = (await response.json().catch(() => ({}))) as Record<string, string>;
     // If refresh token is revoked/expired, clear it so we don't retry endlessly
-    if (response.status === 403 || response.status === 401) {
+    const rejected =
+      response.status === 403 ||
+      response.status === 401 ||
+      errorData.error === "invalid_grant";
+    if (rejected) {
       const meta = await customKeysStorage.getKeyMetadataByName("PAPR_REFRESH_TOKEN");
       if (meta) await customKeysStorage.deleteKey(meta.id);
       console.error("[PaprLogin] Refresh token revoked or expired, cleared.");
     }
-    throw new Error(
+    throw new (rejected ? SessionRefreshRejectedError : Error)(
       `Token refresh failed: ${response.status} ${errorData.error_description || errorData.error || response.statusText}`,
     );
   }
@@ -797,11 +827,11 @@ async function parseGraphQLWithRefresh(
         newToken = await refreshSessionToken(customKeysStorage, settingsStorage);
       } catch (refreshError) {
         // Session revoked (e.g. after an incident) and no working refresh
-        // token: only a fresh sign-in can recover. Say so instead of letting
-        // callers retry a dead key forever.
-        const detail = refreshError instanceof Error ? refreshError.message : String(refreshError);
+        // token: only a fresh sign-in can recover. A 5xx or network error is
+        // temporary and must not tell the person to sign in again.
+        if (!(refreshError instanceof SessionRefreshRejectedError)) throw refreshError;
         throw new PaprSignInRequiredError(
-          `Your Papr session ended. Sign in again to continue. (${detail})`,
+          `Your Papr session ended. Sign in again to continue. (${refreshError.message})`,
         );
       }
       return await parseGraphQL(newToken, query, variables);
