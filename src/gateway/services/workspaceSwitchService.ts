@@ -77,6 +77,7 @@ import { getCustomKeysService } from "./CustomKeysService.js";
 import { getTursoSyncBridge } from "./TursoSyncBridge.js";
 import { getVaultSyncService } from "./VaultSyncService.js";
 import { resetCommunityCatalogServiceForWorkspaceSwitch } from "./CommunityCatalogService.js";
+import { clearPaprSignInRequired } from "../utils/paprApiKeyRefresh.js";
 
 export interface SwitchWorkspaceInput {
   organizationId: string;
@@ -554,6 +555,7 @@ export async function applyGatewayPaprApiKey(apiKey: string): Promise<void> {
   await abortAllActiveAgentStreams();
 
   process.env.PAPR_API_KEY = apiKey;
+  clearPaprSignInRequired();
   clearKeyCache("PAPR_API_KEY");
   invalidatePaprUserIdCache();
   getCustomKeysService().invalidateCache();
