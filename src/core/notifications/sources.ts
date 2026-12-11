@@ -45,6 +45,7 @@ export const PAPR_SOURCES: NoticeSourceDef[] = [
   ] },
   { id: "updates", name: "App updates", desc: "New versions of Papr Work", types: [
     { id: "app.update_ready", label: "New version ready to install", chip: "New version", cat: "needs" },
+    { id: "app.update_required", label: "Papr needs an update to keep using Papr Cloud", chip: "Update required", cat: "needs" },
   ] },
 ];
 
@@ -73,7 +74,7 @@ export function sourceOf(n: NoticeInput): string {
     case "job.permission": return n.owner.kind === "chat" ? "chats" : "apps";
     case "proposal": return "apps";
     case "connection": return "account";
-    case "app.update_ready": return "updates";
+    case "app.update_ready": case "app.update_required": return "updates";
     case "mention": case "mention.replied": case "mention.done": case "mention.due": return "people";
   }
   if (n.source.type === "billing" || n.owner.kind === "account") return "account";
