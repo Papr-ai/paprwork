@@ -704,7 +704,9 @@ export class VaultSyncService {
               keys: [
                 {
                   name: trimmedName,
-                  ...(targetOrgId?.trim()
+                  // "_shared"/"_local" are local folder names, not orgs.
+                  ...(targetOrgId?.trim() &&
+                  !["_shared", "_local"].includes(targetOrgId.trim())
                     ? { targetOrgId: targetOrgId.trim() }
                     : {}),
                 },
