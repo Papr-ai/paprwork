@@ -41,6 +41,39 @@ export function parseHandoffCode(url: string): string | null {
   }
 }
 
+export const OPEN_URL_PREFIX = `${PAPR_SCHEME}://open`;
+
+export function isOpenUrl(url: string): boolean {
+  return url.startsWith(OPEN_URL_PREFIX);
+}
+
+/**
+ * papr://open?ns=…&slug=…&view=…&source=claude|web — "Open in Papr" with no credential in it.
+ * The Mac uses its own sign-in (or asks the person to sign in), never a session minted from a link.
+ * Returns the same intent shape the old handoff code carried; null when malformed.
+ */
+export function parseOpenLink(url: string): HandoffRedeemResult["intent"] | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== `${PAPR_SCHEME}:` || u.hostname !== "open" || (u.pathname !== "" && u.pathname !== "/")) return null;
+    const get = (k: string, re: RegExp) => {
+      const v = (u.searchParams.get(k) ?? "").trim();
+      return v && re.test(v) ? v : undefined;
+    };
+    const intent: HandoffRedeemResult["intent"] = {};
+    const ns = get("ns", /^[A-Za-z0-9_-]{1,80}$/);
+    const slug = get("slug", /^[a-z0-9][a-z0-9-]{0,80}$/);
+    const view = get("view", /^[\w:-]{1,120}$/);
+    const source = get("source", /^(claude|web)$/);
+    if (ns && slug) Object.assign(intent, { appNamespaceId: ns, appSlug: slug });
+    if (view) intent.view = view;
+    if (source) intent.source = source;
+    return intent;
+  } catch {
+    return null;
+  }
+}
+
 export function memoryBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   return (
     env.PAPR_MEMORY_SERVER_URL ??

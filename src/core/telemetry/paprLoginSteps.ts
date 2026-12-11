@@ -15,6 +15,7 @@ export type PaprLoginStep =
   | "deep_link_flush_started"
   | "callback_received"
   | "handoff_received"
+  | "open_link_received"
   | "handoff_redeemed"
   | "handoff_landing"
   | "pkce_validated"

@@ -125,6 +125,7 @@ let setGatewayRestartAfterWorkspaceSwitch;
 let cleanupPaprLogin;
 let handlePaprAuthCallback;
 let handlePaprHandoffLink;
+let handlePaprOpenLink;
 let trackPaprLoginDeepLinkQueued;
 let trackPaprLoginDeepLinkFlushStarted;
 let syncProfileToGatewaySettings;
@@ -217,6 +218,7 @@ async function loadESMModules() {
   cleanupPaprLogin = paprLoginIpcModule.cleanupPaprLogin;
   handlePaprAuthCallback = paprLoginIpcModule.handlePaprAuthCallback;
   handlePaprHandoffLink = paprLoginIpcModule.handlePaprHandoffLink;
+  handlePaprOpenLink = paprLoginIpcModule.handlePaprOpenLink;
   trackPaprLoginDeepLinkQueued = paprLoginIpcModule.trackPaprLoginDeepLinkQueued;
   trackPaprLoginDeepLinkFlushStarted = paprLoginIpcModule.trackPaprLoginDeepLinkFlushStarted;
   syncProfileToGatewaySettings = paprLoginIpcModule.syncProfileToGatewaySettings;
@@ -2730,6 +2732,21 @@ async function flushPendingDeepLinks() {
         }
       } catch {
         /* malformed link: focusing is enough */
+      }
+      continue;
+    }
+
+    // papr://open?ns=…&slug=…&view=… ("Open in Papr" from Claude / the web): no credential in
+    // the link; uses this Mac's sign-in, or lands right after the person signs in.
+    if (url.startsWith(PAPR_URL + "open")) {
+      if (!authDeepLinksReady || !handlePaprOpenLink || !settingsStorage) {
+        return;
+      }
+      pendingDeepLinks.splice(index, 1);
+      try {
+        await handlePaprOpenLink(url, settingsStorage);
+      } catch (err) {
+        console.error("[Electron] Open deep link handler failed:", err);
       }
       continue;
     }
