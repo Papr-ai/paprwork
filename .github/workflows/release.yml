@@ -187,7 +187,17 @@ jobs:
           node scripts/verify-packaged-job-sdk.mjs release/win-unpacked
           node scripts/verify-packaged-turso-sync.mjs release/win-unpacked/resources win32 x64
           test -f release/win-unpacked/resources/git/usr/bin/sh.exe || { echo "::error::Bundled Git Bash missing"; exit 1; }
-          release/win-unpacked/resources/git/usr/bin/sh.exe -c 'ls / | head -3 && echo ok-git-bash'
+
+      # Run the bundled shell the way the app does: its own usr/bin first, not the
+      # runner's Git Bash (two msys runtimes on PATH -> exit 127 on newer runner images).
+      - name: Check bundled Git Bash runs (Windows)
+        shell: pwsh
+        run: |
+          $usr = Join-Path $PWD "release\win-unpacked\resources\git\usr\bin"
+          $env:PATH = "$usr;$env:SystemRoot\System32"
+          $env:MSYSTEM = "MINGW64"
+          & (Join-Path $usr "sh.exe") -c 'ls / | head -3 && echo ok-git-bash'
+          if ($LASTEXITCODE -ne 0) { Write-Error "Bundled Git Bash failed ($LASTEXITCODE)"; exit 1 }
 
       - name: Install signed installer, check agent shell (bundled Git Bash), launch app
         shell: pwsh
