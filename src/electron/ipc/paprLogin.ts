@@ -21,6 +21,9 @@ import {
   resolveHandoffApp,
   HandoffRedeemError,
   pickHandoffWindow,
+  isOpenUrl,
+  parseOpenLink,
+  type HandoffRedeemResult,
   isHandoffUrl,
   parseHandoffCode,
   redeemHandoffCode,
@@ -3760,6 +3763,7 @@ async function finalizeLoginWithProvisioning(
     name: resolvedDisplayName,
     userId: objectId,
   });
+  landPendingOpenIntent(parseSessionToken);
   trackLoginStep("login_success_notified", { user_id: objectId });
 
   return {
@@ -5465,6 +5469,81 @@ export async function handlePaprAuthCallback(
   }
 }
 
+/** Land on an "Open in Papr" intent: the app beside a new chat with a draft (never auto-sent). */
+async function landOnIntent(
+  intent: HandoffRedeemResult["intent"],
+  sessionToken: string,
+  delayMs: number,
+): Promise<void> {
+  const local = await resolveHandoffApp(intent, sessionToken);
+  const landing = handoffLanding(intent, undefined, local);
+  console.log("[PaprLogin] Handoff landing", { appId: landing.appId ?? null, view: intent.view ?? null });
+  trackLoginStep("handoff_landing", { found_app: !!landing.appId, has_view: !!intent.view });
+  // After a fresh sign-in the renderer leaves the auth wall first; give it a beat.
+  setTimeout(() => void (async () => {
+    const win = pickHandoffWindow(await mainWindowProvider?.(), BrowserWindow.getAllWindows());
+    if (!win) {
+      console.warn("[PaprLogin] Handoff: no main window to land in");
+      return;
+    }
+    if (win.webContents.isLoading()) {
+      await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => setTimeout(resolve, 1500)));
+    }
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (landing.message || landing.appId) {
+      win.webContents.send("chat:open", {
+        title: landing.title,
+        message: landing.message,
+        ...(landing.appId
+          ? { appId: landing.appId, mode: "handoff", view: intent.view ?? null, source: intent.source ?? "claude" }
+          : {}),
+      });
+    }
+  })(), delayMs);
+}
+
+/** Intent from a papr://open link that arrived while signed out; landed after the next sign-in. */
+let pendingOpenIntent: { intent: HandoffRedeemResult["intent"]; at: number } | null = null;
+const PENDING_OPEN_TTL_MS = 30 * 60 * 1000;
+
+function landPendingOpenIntent(sessionToken: string): void {
+  const pending = pendingOpenIntent;
+  pendingOpenIntent = null;
+  if (!pending || Date.now() - pending.at > PENDING_OPEN_TTL_MS) return;
+  void landOnIntent(pending.intent, sessionToken, 1500).catch((err) =>
+    console.error("[PaprLogin] Open link landing after sign-in failed:", err),
+  );
+}
+
+/**
+ * papr://open?ns=…&slug=…&view=… ("Open in Papr" from Claude or the web). Carries no credential:
+ * signed in → land with this Mac's own session; signed out → bring Papr forward on the sign-in
+ * screen and land once they sign in. Replaces papr://auth/handoff, which minted a session.
+ */
+export async function handlePaprOpenLink(url: string, settingsStorage: SettingsStorage): Promise<void> {
+  if (!isOpenUrl(url)) return;
+  const intent = parseOpenLink(url);
+  if (!intent) {
+    notifyLoginError(undefined, "That Papr link is malformed. Open it again from Claude or the web.");
+    return;
+  }
+  trackLoginStep("open_link_received", { signed_in: !!settingsStorage.getPaprProfile()?.sessionToken });
+  const current = settingsStorage.getPaprProfile();
+  if (current?.sessionToken) {
+    await landOnIntent(intent, current.sessionToken, 0);
+    return;
+  }
+  pendingOpenIntent = { intent, at: Date.now() };
+  const win = pickHandoffWindow(await mainWindowProvider?.(), BrowserWindow.getAllWindows());
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+}
+
 /**
  * papr://auth/handoff?code=… from Claude's "Continue on your Mac".
  *
@@ -5519,34 +5598,7 @@ export async function handlePaprHandoffLink(
       );
     }
 
-    // Open the app itself when it lives on this Mac (the publisher's own copy), beside the chat.
-    const local = await resolveHandoffApp(result.intent, result.sessionToken);
-    const landing = handoffLanding(result.intent, undefined, local);
-    console.log("[PaprLogin] Handoff landing", { appId: landing.appId ?? null, view: result.intent.view ?? null });
-    trackLoginStep("handoff_landing", { found_app: !!landing.appId, has_view: !!result.intent.view });
-    // After a fresh sign-in the renderer leaves the auth wall first; give it a beat.
-    setTimeout(() => void (async () => {
-      const win = pickHandoffWindow(await mainWindowProvider?.(), BrowserWindow.getAllWindows());
-      if (!win) {
-        console.warn("[PaprLogin] Handoff: no main window to land in");
-        return;
-      }
-      if (win.webContents.isLoading()) {
-        await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => setTimeout(resolve, 1500)));
-      }
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-      if (landing.message || landing.appId) {
-        win.webContents.send("chat:open", {
-          title: landing.title,
-          message: landing.message,
-          ...(landing.appId
-            ? { appId: landing.appId, mode: "handoff", view: result.intent.view ?? null, source: result.intent.source ?? "claude" }
-            : {}),
-        });
-      }
-    })(), decision === "sign_in" ? 1500 : 0);
+    await landOnIntent(result.intent, result.sessionToken, decision === "sign_in" ? 1500 : 0);
   } catch (err) {
     console.error("[PaprLogin] Handoff failed:", err);
     const message = err instanceof HandoffRedeemError ? err.message : "Couldn't open Papr from Claude. Try again.";
