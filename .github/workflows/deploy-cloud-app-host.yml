@@ -138,7 +138,8 @@ jobs:
       - name: Health check
         run: |
           for i in 1 2 3 4 5 6; do
-            curl -sf --max-time 10 "${{ steps.deploy.outputs.url }}/health" && exit 0
+            # run.app is closed (ingress = internal + load balancer), so check through the LB.
+            curl -sf --max-time 10 "https://apps-dev.papr.ai/health" && exit 0
             sleep 10
           done
           echo "::error::Dev health check failed"; exit 1
@@ -178,7 +179,10 @@ jobs:
       - name: Health check candidate
         run: |
           for i in 1 2 3 4 5 6; do
-            curl -sf --max-time 10 "${{ steps.deploy.outputs.candidate_url }}/health" && exit 0
+            # run.app is closed (ingress = internal + load balancer) and the candidate has 0% traffic,
+            # so check that Cloud Run marked this exact revision Ready (its startup probe passed).
+            READY=$(gcloud run revisions describe "${{ steps.deploy.outputs.revision }}" --region="${GCP_REGION}" --project="${GCP_PROJECT_ID}" --format="value(status.conditions[0].status)")
+            [ "$READY" = "True" ] && exit 0
             sleep 10
           done
           echo "::error::Candidate health check failed; production traffic was not changed"; exit 1
