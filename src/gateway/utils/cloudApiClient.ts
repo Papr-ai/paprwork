@@ -8,6 +8,7 @@ import { gzipSync } from "node:zlib";
 
 import {
   appendCloudActingUserQuery,
+  cloudActingUserProofHeaders,
   mergeCloudActingUserBody,
 } from "./cloudActingUser.js";
 import { getPaprApiKey } from "./keyResolver.js";
@@ -98,6 +99,7 @@ export async function cloudApiFetch(
         "X-API-Key": apiKey,
         "Content-Type": "application/json",
         "Accept-Encoding": "gzip",
+        ...(opts.skipActingUser === true ? {} : await cloudActingUserProofHeaders()),
       },
       signal,
     };
