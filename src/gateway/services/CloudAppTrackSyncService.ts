@@ -19,8 +19,11 @@ import {
 } from "./cloudSync/cloudGitClone.js";
 import {
   mergeFileContents,
+  nextHeldFiles,
+  readFileAtCommit,
   readFilesAtCommit,
   readHeadCommit,
+  readHeldBaseContents,
   resolveBaseCommit,
 } from "./cloudSync/threeWayMerge.js";
 import { dataSourcesForPull, isLocalScratchPath } from "./cloudSync/proposalFileMerge.js";
@@ -148,6 +151,11 @@ async function readLineageFile(appId: string, appsDir: string): Promise<CloudApp
   } catch {
     return null;
   }
+}
+
+/** heldFiles is omitted from the lineage file when nothing is held. */
+function heldOrUndefined(held: Record<string, string>): Record<string, string> | undefined {
+  return Object.keys(held).length > 0 ? held : undefined;
 }
 
 async function writeLineageFile(
@@ -486,6 +494,16 @@ export class CloudAppTrackSyncService {
             ].map(([rel, c]) => [rel, toLocalIds(c)]),
           )
         : new Map<string, string>();
+      // Files an earlier pull kept local are based on an older commit than
+      // baseCommit: merge each against its own base, not the copy's.
+      const heldApp = new Map<string, { repoPath: string; sha: string }>();
+      for (const [rel, sha] of Object.entries(lineage.heldFiles ?? {})) {
+        if (rel.startsWith("jobs/") || sha === base?.sha) continue;
+        heldApp.set(rel, { repoPath: appRepoPrefix ? `${appRepoPrefix}/${rel}` : rel, sha });
+      }
+      for (const [rel, content] of await readHeldBaseContents(repoDir, heldApp, env)) {
+        baseFiles.set(rel, toLocalIds(content));
+      }
       const mergedFiles: string[] = [];
       const takenTheirsFiles: string[] = [];
       const incoming: NonNullable<TrackSyncResult["incoming"]> = [];
@@ -724,13 +742,23 @@ export class CloudAppTrackSyncService {
         schemaVersion: lineage.schemaVersion ?? "1.2.0",
         lastSyncedAt,
         syncSnapshot: nextSnapshot,
-        // Advance the base only when everything applied; with conflicts the
-        // kept local files are still based on the old commit.
-        ...(conflictFiles.length === 0 && failedFiles.length === 0 && upstreamHead
+        // The copy is now based on the publisher's latest. Files kept local
+        // (overlap or failed write) are the only ones still on an older commit:
+        // heldFiles records which, so one held file no longer pins the whole
+        // copy to the old base (GrowthZone, Dec 11: 386 of 394 files updated,
+        // base left at Dec 4, Publish refused for overlaps already pulled).
+        ...(upstreamHead && (base || (conflictFiles.length === 0 && failedFiles.length === 0))
           ? { baseCommit: upstreamHead }
           : base
             ? { baseCommit: base.sha }
             : {}),
+        heldFiles: heldOrUndefined(
+          nextHeldFiles(lineage.heldFiles, {
+            touched: [...upstreamFiles.keys()],
+            kept: [...conflictFiles, ...failedFiles],
+            baseSha: base?.sha ?? null,
+          }),
+        ),
         ...(upstreamRevision ? { upstreamRevision } : {}),
         // The team's databases move with the base: an accepted proposal that
         // added one makes it team data here too (and the draft token goes).
@@ -803,6 +831,7 @@ export class CloudAppTrackSyncService {
         await this.restoreJobEdits({
           localJobFiles,
           baseSha: base?.sha ?? null,
+          heldFiles: lineage.heldFiles ?? {},
           repoDir,
           repoPath: prepare.repoPath,
           env,
@@ -846,11 +875,24 @@ export class CloudAppTrackSyncService {
         );
       }
 
-      if (conflictFiles.some((f) => f.startsWith("jobs/")) && base) {
-        // A job edit conflicted after the base was advanced above: put it back.
+      {
+        // Job edits are merged after the lineage write above: record which job
+        // files are still held (a conflict) and which the merge settled.
+        const jobKeys = [...localJobFiles].flatMap(([jobId, files]) =>
+          [...files.keys()].map((rel) => `jobs/${jobId}/${rel}`),
+        );
         const latest = await readLineageFile(appId, this.appsDir);
-        if (latest && latest.baseCommit !== base.sha) {
-          await writeLineageFile(appId, this.appsDir, { ...latest, baseCommit: base.sha });
+        if (latest && jobKeys.length > 0) {
+          const held = nextHeldFiles(latest.heldFiles, {
+            touched: jobKeys,
+            kept: conflictFiles.filter((f) => f.startsWith("jobs/")),
+            baseSha: base?.sha ?? null,
+          });
+          // An earlier job hold survives a re-conflict with its original commit.
+          for (const k of jobKeys) {
+            if (held[k] && lineage.heldFiles?.[k]) held[k] = lineage.heldFiles[k];
+          }
+          await writeLineageFile(appId, this.appsDir, { ...latest, heldFiles: heldOrUndefined(held) });
         }
       }
 
@@ -878,6 +920,8 @@ export class CloudAppTrackSyncService {
   private async restoreJobEdits(input: {
     localJobFiles: Map<string, Map<string, string>>;
     baseSha: string | null;
+    /** Files still based on an older commit (`jobs/{id}/{rel}` → sha). */
+    heldFiles: Record<string, string>;
     repoDir: string;
     repoPath: string;
     env: NodeJS.ProcessEnv;
@@ -903,10 +947,19 @@ export class CloudAppTrackSyncService {
         if (rel === "job.json") continue;
         const upstream = after.get(rel);
         if (upstream === local) continue;
-        const baseRaw = base.get(rel);
+        const label = `jobs/${jobId}/${rel}`;
+        const heldSha = input.heldFiles[label];
+        const baseRaw =
+          heldSha && heldSha !== input.baseSha
+            ? await readFileAtCommit(
+                input.repoDir,
+                heldSha,
+                `${linkedJobRepoRelativeDir(input.repoPath, jobId)}/${rel}`,
+                input.env,
+              )
+            : base.get(rel);
         const baseContent = baseRaw === undefined ? undefined : input.toLocalIds(baseRaw);
         if (baseContent !== undefined && local === baseContent) continue; // not edited
-        const label = `jobs/${jobId}/${rel}`;
         let next: string | null = null;
         if (upstream === undefined || baseContent === undefined) {
           next = local; // local-only file, or no base: keep the collaborator's
@@ -1041,8 +1094,14 @@ export class CloudAppTrackSyncService {
       const toLocal = (c: string) =>
         publisherAppId && publisherAppId !== appId ? c.split(publisherAppId).join(appId) : c;
       const local = await collectLocalFiles(path.join(this.appsDir, appId));
+      const held = new Map<string, { repoPath: string; sha: string }>();
+      for (const rel of paths) {
+        const heldSha = lineage.heldFiles?.[rel];
+        if (heldSha && heldSha !== sha) held.set(rel, { repoPath: prefix === "." ? rel : `${prefix}/${rel}`, sha: heldSha });
+      }
+      const heldBase = await readHeldBaseContents(repoDir, held, env);
       return paths.map((rel) => {
-        const before = base.get(rel);
+        const before = heldBase.get(rel) ?? base.get(rel);
         return { path: rel, before: before === undefined ? undefined : toLocal(before), after: local.get(rel) };
       });
     } finally {
