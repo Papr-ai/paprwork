@@ -9,7 +9,7 @@ import type {
   DesktopHeartbeatResponse,
 } from "../types/cloudRuntime.js";
 import { cloudApiFetch, getMemoryServerBaseUrl } from "./cloudApiClient.js";
-import { cloudActingUserFields } from "./cloudActingUser.js";
+import { cloudActingUserFields, cloudActingUserProofHeaders } from "./cloudActingUser.js";
 
 function parseErrorMessage(
   status: number,
@@ -65,6 +65,8 @@ export class CloudRuntimeClient {
         "Content-Type": "application/json",
         Accept: "text/event-stream",
         "X-API-Key": paprApiKey,
+        // Loads this user's vault server-side: prove who is calling.
+        ...(await cloudActingUserProofHeaders()),
       },
       body: JSON.stringify({
         chatId: request.chatId,
