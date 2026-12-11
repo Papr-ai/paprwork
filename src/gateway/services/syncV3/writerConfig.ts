@@ -4,7 +4,7 @@
 
 /** Cloud Run writer used by every shipped build (also in packaged-gateway-env.defaults.json). */
 export const PRODUCTION_APP_REPO_WRITER_URL =
-  "https://app-repo-writer-223473570766.us-west1.run.app";
+  "https://writer.papr.ai";
 
 /** Local writer for `npm run start:app-repo-writer`. Opt in via PAPR_APP_REPO_WRITER_URL. */
 export const LOCAL_APP_REPO_WRITER_URL = "http://127.0.0.1:8789";

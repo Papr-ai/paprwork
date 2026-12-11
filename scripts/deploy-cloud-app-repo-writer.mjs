@@ -99,7 +99,7 @@ const gatewayUrl = (
   getArg("gateway-url", process.env.CLOUD_AGENT_GATEWAY_URL) ??
   (isDevService
     ? DEV_DEFAULTS.gatewayUrl
-    : "https://papr-cloud-agent-gateway-223473570766.us-west1.run.app")
+    : "https://gateway.papr.ai")
 ).replace(/\/$/, "");
 const skipWebhook = args.includes("--skip-webhook");
 const committedWebhookUrl = skipWebhook
