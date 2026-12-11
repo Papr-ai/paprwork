@@ -159,6 +159,14 @@ contextBridge.exposeInMainWorld("electronAPI", {
       getOnboardingState: () => ipcRenderer.invoke("papr:get-onboarding-state"),
       setOnboardingState: (update) => ipcRenderer.invoke("papr:set-onboarding-state", update),
       getActiveWorkspace: () => ipcRenderer.invoke("papr:get-active-workspace"),
+      // Key revoked / session ended: only a fresh sign-in fixes it.
+      getSignInRequired: () => ipcRenderer.invoke("papr:get-sign-in-required"),
+      clearSignInRequired: () => ipcRenderer.invoke("papr:clear-sign-in-required"),
+      onSignInRequired: (callback) => {
+        const wrapper = (_event, data) => callback(data);
+        ipcRenderer.on("papr:sign-in-required", wrapper);
+        return () => ipcRenderer.removeListener("papr:sign-in-required", wrapper);
+      },
       
       // Listen for successful login (via deep link callback)
       onLoginSuccess: (callback) => loginSuccessFanout.subscribe(callback),

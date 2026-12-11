@@ -296,6 +296,9 @@ export interface ElectronAPI {
     onLoginSuccess: (callback: (data: { email: string; name?: string; userId?: string }) => void) => void;
     removeLoginSuccessListener: (callback: (data: { email: string; name?: string; userId?: string }) => void) => void;
     onLoginError: (callback: (data: { error: string }) => void) => void;
+    getSignInRequired?: () => Promise<boolean>;
+    clearSignInRequired?: () => Promise<boolean>;
+    onSignInRequired?: (callback: (data: { required: boolean }) => void) => () => void;
     removeLoginErrorListener: (callback: (data: { error: string }) => void) => void;
     onSetupRequired: (callback: (data: {
       orgName: string;

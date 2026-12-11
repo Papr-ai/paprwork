@@ -268,8 +268,17 @@ const IS_PRODUCTION = process.env.NODE_ENV === "production" || require("path").d
 let mainWindow = null;
 
 let paprSignInNoticeShown = false;
-/** One OS notice per app run when the Papr API key was revoked. */
+/** True while the key/session is dead and only a sign-in can fix it. */
+let paprSignInRequired = false;
+/**
+ * Tell the person once per run: an in-app banner (always visible, has a Sign
+ * in button) plus an OS notice as a backup (may be blocked by macOS).
+ */
 function notifyPaprSignInRequired() {
+  paprSignInRequired = true;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("papr:sign-in-required", { required: true });
+  }
   if (paprSignInNoticeShown) return;
   paprSignInNoticeShown = true;
   try {
@@ -289,6 +298,11 @@ function notifyPaprSignInRequired() {
     console.warn("[Electron] Could not show sign-in notice:", error);
   }
 }
+ipcMain.handle("papr:get-sign-in-required", () => paprSignInRequired);
+ipcMain.handle("papr:clear-sign-in-required", () => {
+  paprSignInRequired = false;
+  return true;
+});
 /** False until Papr/custom-keys IPC is registered in whenReady (macOS activate can fire earlier). */
 let electronStartupReady = false;
 let isQuitting = false;

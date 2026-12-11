@@ -119,3 +119,8 @@
 .update-banner__dismiss:hover {
   color: var(--text-primary);
 }
+
+/* Sign-in banner sits above the update banner so both stay readable. */
+.update-banner--signin {
+  bottom: 72px;
+}
