@@ -2322,6 +2322,15 @@ async function createNamespaceAndKey(
 /**
  * Given an org + namespace, reuse an existing namespace API key or create one.
  */
+/** Thrown when only a fresh sign-in may issue a new Papr API key. */
+export class PaprSignInRequiredError extends Error {
+  readonly code = "PAPR_SIGN_IN_REQUIRED";
+  constructor(message: string) {
+    super(message);
+    this.name = "PaprSignInRequiredError";
+  }
+}
+
 async function resolveOrgApiKey(
   sessionToken: string,
   userId: string,
@@ -2333,6 +2342,7 @@ async function resolveOrgApiKey(
     customKeysStorage: CustomKeysStorage;
     settingsStorage: SettingsStorage;
   },
+  options: { allowCreate?: boolean } = {},
 ): Promise<ProvisionResult> {
   const runGraphQL = authStores
     ? (query: string, variables: Record<string, unknown>) =>
@@ -2365,6 +2375,17 @@ async function resolveOrgApiKey(
       namespaceId,
       namespaceName,
     };
+  }
+
+  // Only a person signing in or picking a workspace may mint a key. Background
+  // paths (startup sync, 401 recovery) must not, or a key an admin revoked
+  // comes straight back with nobody approving it.
+  if (options.allowCreate === false) {
+    throw new PaprSignInRequiredError(
+      existingKeys.length > 0
+        ? "Your Papr API key was revoked. Sign in again to continue."
+        : "No Papr API key for this workspace. Sign in again to continue.",
+    );
   }
 
   console.log(
@@ -2778,6 +2799,7 @@ async function applyActiveNamespaceSwitch(input: {
         organizationId: input.organizationId,
         namespaceId: input.namespaceId,
         namespaceName: input.namespaceName,
+        allowCreate: true,
       });
       if (!refreshed) {
         throw new Error("Failed to refresh namespace API key");
@@ -2899,6 +2921,8 @@ async function refreshActiveNamespaceApiKey(input: {
   namespaceId: string;
   namespaceName: string;
   deferGatewayNotify?: boolean;
+  /** true only when the person just signed in or switched workspace. */
+  allowCreate: boolean;
 }): Promise<string | null> {
   const auth = await resolvePaprAuthContext(
     input.customKeysStorage,
@@ -2927,6 +2951,7 @@ async function refreshActiveNamespaceApiKey(input: {
       customKeysStorage: input.customKeysStorage,
       settingsStorage: input.settingsStorage,
     },
+    { allowCreate: input.allowCreate },
   );
 
   await persistNamespaceApiKeys(
@@ -3212,6 +3237,7 @@ async function ensureActiveNamespaceApiKeyInternal(
       namespaceId,
       namespaceName,
       deferGatewayNotify: options?.deferGatewayNotify,
+      allowCreate: false,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

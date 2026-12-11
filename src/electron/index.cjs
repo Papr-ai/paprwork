@@ -266,6 +266,29 @@ const GATEWAY_PORT = parseInt(process.env.GATEWAY_PORT || "18789", 10);
 const IS_PRODUCTION = process.env.NODE_ENV === "production" || require("path").dirname(__dirname).includes("app.asar");
 
 let mainWindow = null;
+
+let paprSignInNoticeShown = false;
+/** One OS notice per app run when the Papr API key was revoked. */
+function notifyPaprSignInRequired() {
+  if (paprSignInNoticeShown) return;
+  paprSignInNoticeShown = true;
+  try {
+    const { Notification } = require("electron");
+    if (!Notification.isSupported()) return;
+    const n = new Notification({
+      title: "Sign in to Papr again",
+      body: "Your access key was revoked. Publishing and cloud jobs are paused until you sign in.",
+    });
+    n.on("click", () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.show();
+      mainWindow.focus();
+    });
+    n.show();
+  } catch (error) {
+    console.warn("[Electron] Could not show sign-in notice:", error);
+  }
+}
 /** False until Papr/custom-keys IPC is registered in whenReady (macOS activate can fire earlier). */
 let electronStartupReady = false;
 let isQuitting = false;
@@ -1807,7 +1830,11 @@ class GatewayProcessSupervisor {
             reply({ ok: !!after, changed: !!after && after !== before });
           }
         } catch (error) {
-          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+          // Key revoked and only a fresh sign-in may mint a new one: tell the
+          // person once instead of retrying a dead key in the background.
+          const signInRequired = !!error && error.code === "PAPR_SIGN_IN_REQUIRED";
+          if (signInRequired) notifyPaprSignInRequired();
+          reply({ ok: false, signInRequired, error: error instanceof Error ? error.message : String(error) });
         }
       } else if (msg.type === "CUSTOM_KEYS_LIST") {
         try {
