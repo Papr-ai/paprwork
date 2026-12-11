@@ -11,6 +11,7 @@ import type {
   CursorRunStreamRequest,
 } from "../types/cursorDelegation.js";
 import { cloudActingUserProofHeaders } from "./cloudActingUser.js";
+import { cloudClientVersionHeaders } from "./cloudClientVersion.js";
 
 function resolveCursorProxyBaseUrl(): string {
   if (process.env.PAPR_AI_PROXY_BASE_URL) {
@@ -84,6 +85,7 @@ export class CursorProxyClient {
         "Content-Type": "application/json",
         Accept: "text/event-stream",
         "X-API-Key": paprApiKey,
+        ...cloudClientVersionHeaders(),
         // Loads this user's vault server-side: prove who is calling.
         ...(await cloudActingUserProofHeaders()),
       },
