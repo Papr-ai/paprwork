@@ -305,3 +305,20 @@ describe("git helpers", () => {
     expect(await previewMergeConflicts(repo, main, "HEAD")).toEqual(["app.ts"]);
   });
 });
+
+describe("Publish now: build outputs never block on overlap", () => {
+  it("merging main with -X ours clears build-output-only conflicts and keeps this copy's build", async () => {
+    const repo = repoWith({ "app.ts": "a\n", "__papr__/app-meta.json": "{\"distRevision\":\"base\"}\n", "dist/app.js": "base\n" });
+    const base = git(repo, "rev-parse", "HEAD");
+    commit(repo, { "__papr__/app-meta.json": "{\"distRevision\":\"owner\"}\n", "dist/app.js": "owner\n", "styles.css": "x\n" }, "owner publish");
+    const main = git(repo, "rev-parse", "HEAD");
+    git(repo, "checkout", "-q", "-b", "contrib", base);
+    commit(repo, { "app.ts": "a-mine\n", "__papr__/app-meta.json": "{\"distRevision\":\"mine\"}\n", "dist/app.js": "mine\n" }, "mine");
+    expect((await previewMergeConflicts(repo, main, "HEAD"))?.sort()).toEqual(["__papr__/app-meta.json", "dist/app.js"]);
+    git(repo, "merge", "--no-edit", "-X", "ours", main);
+    expect(await previewMergeConflicts(repo, main, "HEAD")).toEqual([]);
+    expect(fs.readFileSync(path.join(repo, "dist/app.js"), "utf8")).toBe("mine\n");
+    expect(fs.readFileSync(path.join(repo, "styles.css"), "utf8")).toBe("x\n");
+    expect(fs.readFileSync(path.join(repo, "app.ts"), "utf8")).toBe("a-mine\n");
+  });
+});
