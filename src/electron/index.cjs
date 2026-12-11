@@ -3451,6 +3451,9 @@ app.whenReady().then(async () => {
         "[Electron] Startup namespace API key sync failed:",
         error instanceof Error ? error.message : error,
       );
+      // Revoked key or ended session: ask the person to sign in once, instead
+      // of letting the gateway retry a dead key all day.
+      if (error && error.code === "PAPR_SIGN_IN_REQUIRED") notifyPaprSignInRequired();
     }
   }
 

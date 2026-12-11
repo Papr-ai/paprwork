@@ -27,6 +27,22 @@ describe("Papr API key minting needs a sign-in", () => {
     expect(b).toContain("PaprSignInRequiredError");
   });
 
+  it("an ended session on a background path asks for sign-in, not a silent null", () => {
+    const b = body("refreshActiveNamespaceApiKey");
+    expect(b).toMatch(/if \(!auth\) \{\s*if \(!input\.allowCreate\)/);
+    expect(b).toContain("PaprSignInRequiredError");
+  });
+
+  it("a failed session refresh surfaces PAPR_SIGN_IN_REQUIRED", () => {
+    const b = body("parseGraphQLWithRefresh");
+    expect(b).toContain("refreshSessionToken(");
+    expect(b).toContain("throw new PaprSignInRequiredError(");
+  });
+
+  it("namespace key lookup only returns active keys", () => {
+    expect(src).toMatch(/GET_NAMESPACE_API_KEYS = `[\s\S]*?is_active: \{ equalTo: true \}/);
+  });
+
   it("refreshActiveNamespaceApiKey requires callers to choose", () => {
     expect(body("refreshActiveNamespaceApiKey")).toContain("{ allowCreate: input.allowCreate }");
   });

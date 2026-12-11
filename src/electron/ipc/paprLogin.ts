@@ -792,7 +792,18 @@ async function parseGraphQLWithRefresh(
       msg.includes("401")
     ) {
       console.log("[PaprLogin] Session token expired, attempting refresh...");
-      const newToken = await refreshSessionToken(customKeysStorage, settingsStorage);
+      let newToken: string;
+      try {
+        newToken = await refreshSessionToken(customKeysStorage, settingsStorage);
+      } catch (refreshError) {
+        // Session revoked (e.g. after an incident) and no working refresh
+        // token: only a fresh sign-in can recover. Say so instead of letting
+        // callers retry a dead key forever.
+        const detail = refreshError instanceof Error ? refreshError.message : String(refreshError);
+        throw new PaprSignInRequiredError(
+          `Your Papr session ended. Sign in again to continue. (${detail})`,
+        );
+      }
       return await parseGraphQL(newToken, query, variables);
     }
     throw error;
@@ -2929,6 +2940,11 @@ async function refreshActiveNamespaceApiKey(input: {
     input.settingsStorage,
   );
   if (!auth) {
+    if (!input.allowCreate) {
+      throw new PaprSignInRequiredError(
+        "Your Papr session ended. Sign in again to continue.",
+      );
+    }
     return null;
   }
 
