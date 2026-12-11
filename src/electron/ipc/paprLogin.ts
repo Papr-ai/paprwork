@@ -27,6 +27,7 @@ import {
 } from "./paprHandoff.js";
 import { CustomKeysStorage, SettingsStorage } from "../../core/storage/index.js";
 import { invalidateKeyCache } from "./customKeys.js";
+import { pickUsableApiKey } from "../../core/papr/apiKeyProbe.js";
 import {
   activatePaprWorkspaceLocally,
   notifyGatewayWorkspaceSwitch,
@@ -2350,18 +2351,27 @@ async function resolveOrgApiKey(
   })) as {
     aPIKeys?: { edges?: Array<{ node?: { key?: string } }> };
   };
-  const existingKey = keyData.aPIKeys?.edges?.[0]?.node;
-  if (existingKey?.key) {
+  const existingKeys = (keyData.aPIKeys?.edges ?? [])
+    .map((e) => e.node?.key)
+    .filter((k): k is string => Boolean(k));
+  // Only reuse a key the server accepts. A key with no developer user is
+  // rejected (401) on every cloud call, and reusing it makes sign-in a no-op.
+  const usableKey = await pickUsableApiKey(existingKeys);
+  if (usableKey) {
     console.log("[PaprLogin] Reusing existing API key for namespace");
     return {
-      apiKey: existingKey.key,
+      apiKey: usableKey,
       organizationId: orgId,
       namespaceId,
       namespaceName,
     };
   }
 
-  console.log("[PaprLogin] No API key for namespace, creating one...");
+  console.log(
+    existingKeys.length > 0
+      ? "[PaprLogin] Existing namespace API key(s) rejected by server, creating a new one..."
+      : "[PaprLogin] No API key for namespace, creating one...",
+  );
   const newKey = await createApiKey(
     sessionToken,
     userId,
