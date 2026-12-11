@@ -5663,6 +5663,12 @@ async function startGateway(): Promise<void> {
         recordGatewayHealthEvent(msg.event);
         return;
       }
+      if (msg.type === "PAPR_SIGN_IN_REQUIRED" || msg.type === "PAPR_SIGNED_IN") {
+        const keyState = await import("./utils/paprApiKeyRefresh.js");
+        if (msg.type === "PAPR_SIGN_IN_REQUIRED") keyState.markPaprSignInRequired();
+        else keyState.clearPaprSignInRequired();
+        return;
+      }
 
       if (msg.type === "SYSTEM_SUSPEND") {
         console.log("[Gateway] System suspending - pausing operations");

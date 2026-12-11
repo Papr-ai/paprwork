@@ -25,7 +25,6 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { UpdateBanner } from "./components/UpdateBanner/UpdateBanner";
-import { SignInRequiredBanner } from "./components/UpdateBanner/SignInRequiredBanner";
 import { startRendererPerformanceReporting } from "./utils/rendererPerformance";
 import { installMiniAppPreviewWakeResync } from "./utils/previewIframeLifecycle";
 const stopRendererPerformance = startRendererPerformanceReporting(
@@ -52,7 +51,6 @@ console.log(`[React] Root created at +${(performance.now() - reactStartTime).toF
 root.render(
   <>
     <UpdateBanner />
-    <SignInRequiredBanner />
     <App />
   </>
 );

@@ -6,6 +6,7 @@
  *   account.connectors   Priority: N connected accounts need you to sign in again (generic, not per account).
  *   account.credits      Urgent: AI credits ran out. Pen leans out. Clears on the next finished reply.
  *   account.plan         Urgent: Papr Cloud paused (plan limit or subscription). Clears when billing is back.
+ *   account.papr         Urgent: Papr key revoked / session ended. Clears when you sign in again.
  */
 import { tryListOpen, tryNotify, tryResolve } from "./NoticeService.js";
 
@@ -16,7 +17,7 @@ const serverSaysPaused = () => tryListOpen().some((n) => n.kind === "billing.clo
 const papr = { type: "platform" as const, id: "papr", name: "Papr Work" };
 const billing = { type: "billing" as const, id: "billing", name: "Billing" };
 
-export const ROOT_KEYS = { offline: "net.offline", connectors: "account.connectors", credits: "account.credits", plan: "account.plan" } as const;
+export const ROOT_KEYS = { offline: "net.offline", connectors: "account.connectors", credits: "account.credits", plan: "account.plan", papr: "account.papr" } as const;
 
 export function setOnline(online: boolean): void {
   if (online) return tryResolve(ROOT_KEYS.offline);
@@ -66,3 +67,16 @@ export function planPaused(title: string, detail: string): void {
 }
 
 export const planBack = () => tryResolve(ROOT_KEYS.plan);
+
+/** The Papr key was revoked or the session ended: only a fresh sign-in fixes it. */
+export function paprSignedOut(): void {
+  tryNotify({
+    key: ROOT_KEYS.papr, kind: "account.papr", type: "condition", level: "urgent",
+    title: "Sign in to Papr again",
+    body: "Your session ended. Publishing, sync and cloud jobs are paused until you sign in.",
+    source: papr, owner: { kind: "account", id: "profile", name: "Profile", section: "profile" },
+    actions: [{ label: "Sign in", intent: "open" }],
+  });
+}
+
+export const paprSignedIn = () => tryResolve(ROOT_KEYS.papr);

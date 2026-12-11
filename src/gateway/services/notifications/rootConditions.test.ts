@@ -35,6 +35,16 @@ describe("one root cause, one notice", () => {
     expect(svc.listOpen()).toHaveLength(0);
   });
 
+  it("revoked Papr key is one Urgent 'Sign in' notice that clears on sign-in", () => {
+    root.paprSignedOut(); root.paprSignedOut();
+    const open = svc.listOpen();
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ key: "account.papr", level: "urgent", title: "Sign in to Papr again" });
+    expect(open[0].actions?.[0]).toMatchObject({ label: "Sign in", intent: "open" });
+    root.paprSignedIn();
+    expect(svc.listOpen()).toHaveLength(0);
+  });
+
   it("credits out is Urgent with Papr copy, cleared by the next finished reply", () => {
     root.creditsOut("papr");
     expect(svc.listOpen()[0]).toMatchObject({ level: "urgent", mark: "blue", title: "You're out of AI credits" });
