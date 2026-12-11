@@ -11,6 +11,7 @@ import {
   cloudActingUserProofHeaders,
   mergeCloudActingUserBody,
 } from "./cloudActingUser.js";
+import { cloudClientVersionHeaders, noteCloudUpdateRequired } from "./cloudClientVersion.js";
 import { getPaprApiKey } from "./keyResolver.js";
 import { refreshPaprApiKeyAfter401 } from "./paprApiKeyRefresh.js";
 import { Agent } from "undici";
@@ -98,6 +99,7 @@ export async function cloudApiFetch(
       headers: {
         "X-API-Key": apiKey,
         "Content-Type": "application/json",
+        ...cloudClientVersionHeaders(),
         "Accept-Encoding": "gzip",
         ...(opts.skipActingUser === true ? {} : await cloudActingUserProofHeaders()),
       },
@@ -138,10 +140,13 @@ export async function cloudApiFetch(
         if (freshKey && freshKey !== apiKey) {
           await res.body?.cancel().catch(() => {});
           (fetchOpts.headers as Record<string, string>)["X-API-Key"] = freshKey;
-          return await fetch(url, fetchOpts);
+          const retried = await fetch(url, fetchOpts);
+          noteCloudUpdateRequired(retried);
+          return retried;
         }
       }
     }
+    noteCloudUpdateRequired(res);
     return res;
   } finally {
     if (timer) {

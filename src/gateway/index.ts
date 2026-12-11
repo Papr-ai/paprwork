@@ -3741,6 +3741,7 @@ async function startGateway(): Promise<void> {
           "X-API-Key": paprApiKey,
           "Content-Type": "application/json",
           ...(await cloudActingUserProofHeaders()),
+          ...(await import("./utils/cloudClientVersion.js")).cloudClientVersionHeaders(),
         };
 
         const isVaultSync = cloudPath.includes("/vault/sync");
