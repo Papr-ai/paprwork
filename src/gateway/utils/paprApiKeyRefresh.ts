@@ -11,18 +11,22 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { paprSignedIn, paprSignedOut } from "../services/notifications/rootConditions.js";
 
 const REFRESH_COOLDOWN_MS = 5 * 60_000;
 const REFRESH_TIMEOUT_MS = 30_000;
 
 let inFlight: Promise<boolean> | null = null;
 let lastAttemptAt = 0;
+/** Main said only a fresh sign-in can fix this: stop asking until restart/sign-in. */
+let signInRequired = false;
 
 interface RefreshResultMessage {
   type: "REFRESH_PAPR_API_KEY_RESULT";
   requestId: string;
   ok: boolean;
   changed?: boolean;
+  signInRequired?: boolean;
   error?: string;
 }
 
@@ -58,7 +62,11 @@ function askMainToRefresh(ipc: RefreshIpc): Promise<boolean> {
     };
     const onMessage = (msg: unknown) => {
       if (!isResult(msg, requestId)) return;
-      if (!msg.ok) console.warn("[PaprKeyRefresh] Main could not refresh key:", msg.error);
+      if (msg.signInRequired) {
+        markPaprSignInRequired();
+      } else if (!msg.ok) {
+        console.warn("[PaprKeyRefresh] Main could not refresh key:", msg.error);
+      }
       done(msg.ok && msg.changed === true);
     };
     const timer = setTimeout(() => {
@@ -84,6 +92,7 @@ export function refreshPaprApiKeyAfter401(
   isTestRun = !!process.env.VITEST || process.env.NODE_ENV === "test",
 ): Promise<boolean> {
   if (inFlight) return inFlight;
+  if (signInRequired) return Promise.resolve(false);
   if (!canAskMain(ipc, isTestRun)) return Promise.resolve(false);
   if (Date.now() - lastAttemptAt < REFRESH_COOLDOWN_MS) return Promise.resolve(false);
   lastAttemptAt = Date.now();
@@ -94,8 +103,23 @@ export function refreshPaprApiKeyAfter401(
   return inFlight;
 }
 
+/** Main says only a fresh sign-in can fix the key: stop retrying and show the one notice (Pen leans out). */
+export function markPaprSignInRequired(): void {
+  if (!signInRequired) console.warn("[PaprKeyRefresh] PAPR_API_KEY revoked — waiting for the user to sign in again");
+  signInRequired = true;
+  paprSignedOut();
+}
+
+/** A new key was applied (the person signed in again): allow refreshes again, clear the notice. */
+export function clearPaprSignInRequired(): void {
+  signInRequired = false;
+  lastAttemptAt = 0;
+  paprSignedIn();
+}
+
 /** Test hook. */
 export function resetPaprApiKeyRefreshStateForTests(): void {
   inFlight = null;
   lastAttemptAt = 0;
+  signInRequired = false;
 }

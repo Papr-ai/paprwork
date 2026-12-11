@@ -125,6 +125,7 @@ let setGatewayRestartAfterWorkspaceSwitch;
 let cleanupPaprLogin;
 let handlePaprAuthCallback;
 let handlePaprHandoffLink;
+let handlePaprOpenLink;
 let trackPaprLoginDeepLinkQueued;
 let trackPaprLoginDeepLinkFlushStarted;
 let syncProfileToGatewaySettings;
@@ -217,6 +218,7 @@ async function loadESMModules() {
   cleanupPaprLogin = paprLoginIpcModule.cleanupPaprLogin;
   handlePaprAuthCallback = paprLoginIpcModule.handlePaprAuthCallback;
   handlePaprHandoffLink = paprLoginIpcModule.handlePaprHandoffLink;
+  handlePaprOpenLink = paprLoginIpcModule.handlePaprOpenLink;
   trackPaprLoginDeepLinkQueued = paprLoginIpcModule.trackPaprLoginDeepLinkQueued;
   trackPaprLoginDeepLinkFlushStarted = paprLoginIpcModule.trackPaprLoginDeepLinkFlushStarted;
   syncProfileToGatewaySettings = paprLoginIpcModule.syncProfileToGatewaySettings;
@@ -266,6 +268,20 @@ const GATEWAY_PORT = parseInt(process.env.GATEWAY_PORT || "18789", 10);
 const IS_PRODUCTION = process.env.NODE_ENV === "production" || require("path").dirname(__dirname).includes("app.asar");
 
 let mainWindow = null;
+
+/**
+ * Key revoked / session ended: only a sign-in fixes it. The gateway raises one
+ * Urgent notice (Pen leans out with "Sign in", stays until signed in again).
+ */
+function notifyPaprSignInRequired() {
+  try {
+    if (gatewayProcess && !gatewayProcess.killed && gatewayProcess.connected) {
+      gatewayProcess.send({ type: "PAPR_SIGN_IN_REQUIRED" });
+    }
+  } catch (error) {
+    console.warn("[Electron] Could not raise sign-in notice:", error);
+  }
+}
 /** False until Papr/custom-keys IPC is registered in whenReady (macOS activate can fire earlier). */
 let electronStartupReady = false;
 let isQuitting = false;
@@ -1807,7 +1823,11 @@ class GatewayProcessSupervisor {
             reply({ ok: !!after, changed: !!after && after !== before });
           }
         } catch (error) {
-          reply({ ok: false, error: error instanceof Error ? error.message : String(error) });
+          // Key revoked and only a fresh sign-in may mint a new one: tell the
+          // person once instead of retrying a dead key in the background.
+          const signInRequired = !!error && error.code === "PAPR_SIGN_IN_REQUIRED";
+          if (signInRequired) notifyPaprSignInRequired();
+          reply({ ok: false, signInRequired, error: error instanceof Error ? error.message : String(error) });
         }
       } else if (msg.type === "CUSTOM_KEYS_LIST") {
         try {
@@ -2716,6 +2736,21 @@ async function flushPendingDeepLinks() {
       continue;
     }
 
+    // papr://open?ns=…&slug=…&view=… ("Open in Papr" from Claude / the web): no credential in
+    // the link; uses this Mac's sign-in, or lands right after the person signs in.
+    if (url.startsWith(PAPR_URL + "open")) {
+      if (!authDeepLinksReady || !handlePaprOpenLink || !settingsStorage) {
+        return;
+      }
+      pendingDeepLinks.splice(index, 1);
+      try {
+        await handlePaprOpenLink(url, settingsStorage);
+      } catch (err) {
+        console.error("[Electron] Open deep link handler failed:", err);
+      }
+      continue;
+    }
+
     if (url.startsWith((PAPR_URL + "auth/handoff"))) {
       // Claude "Continue on your Mac" (one-time code). Needs storage like the login callback.
       if (!authDeepLinksReady || !handlePaprHandoffLink || !customKeysStorage || !settingsStorage) {
@@ -3419,11 +3454,20 @@ app.whenReady().then(async () => {
       console.log(
         `[Electron] Startup: namespace API key sync finished (${Date.now() - namespaceKeySyncStartedAt}ms)`,
       );
+      // Key is good: clear a "Sign in to Papr again" notice left from an earlier run.
+      try {
+        if (gatewayProcess?.connected) gatewayProcess.send({ type: "PAPR_SIGNED_IN" });
+      } catch {
+        /* gateway restarting: it re-checks on its own */
+      }
     } catch (error) {
       console.warn(
         "[Electron] Startup namespace API key sync failed:",
         error instanceof Error ? error.message : error,
       );
+      // Revoked key or ended session: ask the person to sign in once, instead
+      // of letting the gateway retry a dead key all day.
+      if (error && error.code === "PAPR_SIGN_IN_REQUIRED") notifyPaprSignInRequired();
     }
   }
 

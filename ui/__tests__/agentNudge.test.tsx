@@ -155,6 +155,21 @@ describe("AgentNudge", () => {
 });
 
 describe("Urgent leans out (replaces the quota banner)", () => {
+  it("an urgent lean stays out: it does not park itself", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ nudge: null }) })));
+    const { result } = renderHook(() => useAgentNudge("idle", vi.fn()));
+    const urgent: AgentNudgeData = { key: "urgent:account.papr", kind: "urgent", line: "Sign in to Papr again", go: "Sign in", later: "Later", action: { type: "notice", key: "account.papr" } };
+    await act(async () => result.current.lean(urgent));
+    await act(async () => vi.advanceTimersByTime(NUDGE_TIMING.arriveMs + NUDGE_TIMING.autoParkMs * 3));
+    expect(result.current.phase).toBe("open");
+    await act(async () => { result.current.hold(true); result.current.hold(false); });
+    await act(async () => vi.advanceTimersByTime(NUDGE_TIMING.autoParkMs * 2));
+    expect(result.current.phase).toBe("open");
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it("turns an Urgent notice into a Lean with its one fix, off the nudge ledger", async () => {
     const { urgentNudge } = await import("../components/Agent/useUrgentLean");
     const n = urgentNudge({

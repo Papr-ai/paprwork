@@ -3731,12 +3731,16 @@ async function startGateway(): Promise<void> {
         const memoryServerBase = getMemoryServerBaseUrl();
 
         const cloudPath = req.originalUrl.replace(/^\/api\/cloud/, "/v1/cloud");
-        const { appendCloudActingUserQuery, mergeCloudActingUserBody } =
-          await import("./utils/cloudActingUser.js");
+        const {
+          appendCloudActingUserQuery,
+          mergeCloudActingUserBody,
+          cloudActingUserProofHeaders,
+        } = await import("./utils/cloudActingUser.js");
 
         const headers: Record<string, string> = {
           "X-API-Key": paprApiKey,
           "Content-Type": "application/json",
+          ...(await cloudActingUserProofHeaders()),
         };
 
         const isVaultSync = cloudPath.includes("/vault/sync");
@@ -5654,6 +5658,12 @@ async function startGateway(): Promise<void> {
       };
       if (msg.type === "HEALTH_OBSERVATION") {
         recordGatewayHealthEvent(msg.event);
+        return;
+      }
+      if (msg.type === "PAPR_SIGN_IN_REQUIRED" || msg.type === "PAPR_SIGNED_IN") {
+        const keyState = await import("./utils/paprApiKeyRefresh.js");
+        if (msg.type === "PAPR_SIGN_IN_REQUIRED") keyState.markPaprSignInRequired();
+        else keyState.clearPaprSignInRequired();
         return;
       }
 

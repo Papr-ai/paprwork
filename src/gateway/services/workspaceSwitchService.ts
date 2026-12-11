@@ -77,6 +77,7 @@ import { getCustomKeysService } from "./CustomKeysService.js";
 import { getTursoSyncBridge } from "./TursoSyncBridge.js";
 import { getVaultSyncService } from "./VaultSyncService.js";
 import { resetCommunityCatalogServiceForWorkspaceSwitch } from "./CommunityCatalogService.js";
+import { clearPaprSignInRequired } from "../utils/paprApiKeyRefresh.js";
 
 export interface SwitchWorkspaceInput {
   organizationId: string;
@@ -380,6 +381,18 @@ async function restartCloudSyncIfEnabled(): Promise<void> {
   await cloudSync.initialize();
 }
 
+/**
+ * Start Cloud Sync now when a workspace switch (every sign-in) tore it down and
+ * the deferred restart (30s + interactive quiet) has not run yet. A user asking
+ * to publish is the reason to start it, so don't make them wait out the delay.
+ * Returns false while a switch is still in flight or when Cloud Sync is off.
+ */
+export async function restartCloudSyncNow(): Promise<boolean> {
+  if (switchStatus.active) return false;
+  await restartCloudSyncIfEnabled();
+  return getCloudSyncService() !== null;
+}
+
 /** Match cold-start deferral (30s + interactive quiet) instead of init during switch UI load. */
 async function scheduleCloudSyncRestartAfterSwitch(generation: number): Promise<void> {
   const delayMs = Number(process.env.CLOUD_SYNC_STARTUP_DELAY_MS ?? "30000");
@@ -542,6 +555,7 @@ export async function applyGatewayPaprApiKey(apiKey: string): Promise<void> {
   await abortAllActiveAgentStreams();
 
   process.env.PAPR_API_KEY = apiKey;
+  clearPaprSignInRequired();
   clearKeyCache("PAPR_API_KEY");
   invalidatePaprUserIdCache();
   getCustomKeysService().invalidateCache();
@@ -622,6 +636,9 @@ async function finishWorkspaceSwitchInBackground(
     );
 
     broadcast({ type: "workspace:switch-complete", data: { pointer } });
+    // Sign-in lands here with a fresh key: lift "Sign in to Papr again" (in the
+    // new workspace's notices table, so after services re-initialized).
+    if (input.paprApiKey?.trim()) clearPaprSignInRequired();
     console.log(
       `[WorkspaceSwitch] Background switch complete: org=${pointer.organizationId} ns=${pointer.namespaceId}`,
     );
@@ -746,23 +763,39 @@ function runDeferredWorkspaceSwitchMaintenance(pointer: ActiveWorkspacePointer, 
   void (async () => {
     try {
       if (isSwitchGenerationStale(generation)) return;
-      await refreshTursoForWorkspaceSwitch();
+      // A failure here must not skip the Cloud Sync restart below: the switch
+      // tore Cloud Sync down, and nothing else brings it back until app restart.
+      try {
+        await refreshTursoForWorkspaceSwitch();
 
-      const { rebootstrapPendingPortableReplicas } = await import(
-        "./tursoReplica/portableReplicaBootstrap.js"
-      );
-      const replicaBootstrap = await rebootstrapPendingPortableReplicas();
-      if (replicaBootstrap.attempted > 0) {
-        console.log(
-          `[WorkspaceSwitch] Portable replica bootstrap: ${replicaBootstrap.succeeded}/${replicaBootstrap.attempted} succeeded` +
-            (replicaBootstrap.failed.length > 0
-              ? ` (${replicaBootstrap.failed.length} failed)`
-              : ""),
+        const { rebootstrapPendingPortableReplicas } = await import(
+          "./tursoReplica/portableReplicaBootstrap.js"
+        );
+        const replicaBootstrap = await rebootstrapPendingPortableReplicas();
+        if (replicaBootstrap.attempted > 0) {
+          console.log(
+            `[WorkspaceSwitch] Portable replica bootstrap: ${replicaBootstrap.succeeded}/${replicaBootstrap.attempted} succeeded` +
+              (replicaBootstrap.failed.length > 0
+                ? ` (${replicaBootstrap.failed.length} failed)`
+                : ""),
+          );
+        }
+      } catch (error) {
+        console.warn(
+          "[WorkspaceSwitch] Turso/replica refresh failed (continuing to Cloud Sync restart):",
+          error instanceof Error ? error.message : error,
         );
       }
 
       if (isSwitchGenerationStale(generation)) return;
-      await scheduleCloudSyncRestartAfterSwitch(generation);
+      try {
+        await scheduleCloudSyncRestartAfterSwitch(generation);
+      } catch (error) {
+        console.warn(
+          "[WorkspaceSwitch] Cloud Sync restart failed:",
+          error instanceof Error ? error.message : error,
+        );
+      }
       if (isSwitchGenerationStale(generation)) return;
       await refreshVaultForWorkspaceSwitch();
 

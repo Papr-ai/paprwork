@@ -276,6 +276,10 @@ const deployCmd = [
   "--max-instances=20",
   "--timeout=120",
   `--service-account=${hostSa}`,
+  // Private egress: required by the papr_prod VPC-SC perimeter (storage reads must come from webapp-vpc).
+  "--network=webapp-vpc",
+  "--subnet=app-host-subnet",
+  "--vpc-egress=all-traffic",
   `--update-secrets=PAPR_CLOUD_APP_HOST_KEY=${secretName}:latest${cookieSecretExists ? ",PAPR_CLOUD_APP_COOKIE_SECRET=papr-cloud-app-cookie-secret:latest" : ""}`,
   `--update-env-vars=PAPR_MEMORY_SERVER_URL=${memoryUrl},PAPR_CLOUD_APP_PUBLIC_URL=${publicUrl},CLOUD_APP_HOST_MEMORY_TIMEOUT_MS=90000,CLOUD_APP_HOST_GCS_BUCKET=${gcsCacheBucket},AUTH0_DOMAIN=papr.auth0.com,AUTH0_CLIENT_ID=asVGkVRkRAxYvtQadqivntIRjB4D1Iur,NODE_ENV=production,PAPR_TURSO_REPLICA_SYNC=replica-records`,
 ].join(" ");

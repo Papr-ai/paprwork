@@ -21,12 +21,16 @@ import {
   resolveHandoffApp,
   HandoffRedeemError,
   pickHandoffWindow,
+  isOpenUrl,
+  parseOpenLink,
+  type HandoffRedeemResult,
   isHandoffUrl,
   parseHandoffCode,
   redeemHandoffCode,
 } from "./paprHandoff.js";
 import { CustomKeysStorage, SettingsStorage } from "../../core/storage/index.js";
 import { invalidateKeyCache } from "./customKeys.js";
+import { pickUsableApiKey } from "../../core/papr/apiKeyProbe.js";
 import {
   activatePaprWorkspaceLocally,
   notifyGatewayWorkspaceSwitch,
@@ -691,13 +695,39 @@ function decodeIdToken(idToken: string): Record<string, any> {
  * Parse sessionToken from the JWT claims.
  * Returns the new sessionToken (already persisted to keychain + profile).
  */
-async function refreshSessionToken(
+/** Auth0 refused the refresh (no token, revoked, expired): only a sign-in fixes it. */
+class SessionRefreshRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SessionRefreshRejectedError";
+  }
+}
+
+let refreshInFlight: Promise<string> | null = null;
+
+/**
+ * One Auth0 refresh at a time. Parallel callers share it: refresh tokens
+ * rotate, so racing refreshes make Auth0 fail all but one (seen as 500s).
+ */
+function refreshSessionToken(
+  customKeysStorage: CustomKeysStorage,
+  settingsStorage: SettingsStorage,
+): Promise<string> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshSessionTokenOnce(customKeysStorage, settingsStorage).finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+}
+
+async function refreshSessionTokenOnce(
   customKeysStorage: CustomKeysStorage,
   settingsStorage: SettingsStorage,
 ): Promise<string> {
   const refreshToken = await customKeysStorage.getKeyByName("PAPR_REFRESH_TOKEN");
   if (!refreshToken) {
-    throw new Error("No refresh token available — user must re-login");
+    throw new SessionRefreshRejectedError("No refresh token available — user must re-login");
   }
 
   console.log("[PaprLogin] Refreshing session token via Auth0...");
@@ -715,12 +745,16 @@ async function refreshSessionToken(
   if (!response.ok) {
     const errorData = (await response.json().catch(() => ({}))) as Record<string, string>;
     // If refresh token is revoked/expired, clear it so we don't retry endlessly
-    if (response.status === 403 || response.status === 401) {
+    const rejected =
+      response.status === 403 ||
+      response.status === 401 ||
+      errorData.error === "invalid_grant";
+    if (rejected) {
       const meta = await customKeysStorage.getKeyMetadataByName("PAPR_REFRESH_TOKEN");
       if (meta) await customKeysStorage.deleteKey(meta.id);
       console.error("[PaprLogin] Refresh token revoked or expired, cleared.");
     }
-    throw new Error(
+    throw new (rejected ? SessionRefreshRejectedError : Error)(
       `Token refresh failed: ${response.status} ${errorData.error_description || errorData.error || response.statusText}`,
     );
   }
@@ -791,7 +825,18 @@ async function parseGraphQLWithRefresh(
       msg.includes("401")
     ) {
       console.log("[PaprLogin] Session token expired, attempting refresh...");
-      const newToken = await refreshSessionToken(customKeysStorage, settingsStorage);
+      let newToken: string;
+      try {
+        newToken = await refreshSessionToken(customKeysStorage, settingsStorage);
+      } catch (refreshError) {
+        // Session revoked (e.g. after an incident) and no working refresh
+        // token: only a fresh sign-in can recover. A 5xx or network error is
+        // temporary and must not tell the person to sign in again.
+        if (!(refreshError instanceof SessionRefreshRejectedError)) throw refreshError;
+        throw new PaprSignInRequiredError(
+          `Your Papr session ended. Sign in again to continue. (${refreshError.message})`,
+        );
+      }
       return await parseGraphQL(newToken, query, variables);
     }
     throw error;
@@ -2321,6 +2366,15 @@ async function createNamespaceAndKey(
 /**
  * Given an org + namespace, reuse an existing namespace API key or create one.
  */
+/** Thrown when only a fresh sign-in may issue a new Papr API key. */
+export class PaprSignInRequiredError extends Error {
+  readonly code = "PAPR_SIGN_IN_REQUIRED";
+  constructor(message: string) {
+    super(message);
+    this.name = "PaprSignInRequiredError";
+  }
+}
+
 async function resolveOrgApiKey(
   sessionToken: string,
   userId: string,
@@ -2332,6 +2386,7 @@ async function resolveOrgApiKey(
     customKeysStorage: CustomKeysStorage;
     settingsStorage: SettingsStorage;
   },
+  options: { allowCreate?: boolean } = {},
 ): Promise<ProvisionResult> {
   const runGraphQL = authStores
     ? (query: string, variables: Record<string, unknown>) =>
@@ -2350,18 +2405,38 @@ async function resolveOrgApiKey(
   })) as {
     aPIKeys?: { edges?: Array<{ node?: { key?: string } }> };
   };
-  const existingKey = keyData.aPIKeys?.edges?.[0]?.node;
-  if (existingKey?.key) {
+  const existingKeys = (keyData.aPIKeys?.edges ?? [])
+    .map((e) => e.node?.key)
+    .filter((k): k is string => Boolean(k));
+  // Only reuse a key the server accepts. A key with no developer user is
+  // rejected (401) on every cloud call, and reusing it makes sign-in a no-op.
+  const usableKey = await pickUsableApiKey(existingKeys);
+  if (usableKey) {
     console.log("[PaprLogin] Reusing existing API key for namespace");
     return {
-      apiKey: existingKey.key,
+      apiKey: usableKey,
       organizationId: orgId,
       namespaceId,
       namespaceName,
     };
   }
 
-  console.log("[PaprLogin] No API key for namespace, creating one...");
+  // Only a person signing in or picking a workspace may mint a key. Background
+  // paths (startup sync, 401 recovery) must not, or a key an admin revoked
+  // comes straight back with nobody approving it.
+  if (options.allowCreate === false) {
+    throw new PaprSignInRequiredError(
+      existingKeys.length > 0
+        ? "Your Papr API key was revoked. Sign in again to continue."
+        : "No Papr API key for this workspace. Sign in again to continue.",
+    );
+  }
+
+  console.log(
+    existingKeys.length > 0
+      ? "[PaprLogin] Existing namespace API key(s) rejected by server, creating a new one..."
+      : "[PaprLogin] No API key for namespace, creating one...",
+  );
   const newKey = await createApiKey(
     sessionToken,
     userId,
@@ -2768,6 +2843,7 @@ async function applyActiveNamespaceSwitch(input: {
         organizationId: input.organizationId,
         namespaceId: input.namespaceId,
         namespaceName: input.namespaceName,
+        allowCreate: true,
       });
       if (!refreshed) {
         throw new Error("Failed to refresh namespace API key");
@@ -2889,12 +2965,19 @@ async function refreshActiveNamespaceApiKey(input: {
   namespaceId: string;
   namespaceName: string;
   deferGatewayNotify?: boolean;
+  /** true only when the person just signed in or switched workspace. */
+  allowCreate: boolean;
 }): Promise<string | null> {
   const auth = await resolvePaprAuthContext(
     input.customKeysStorage,
     input.settingsStorage,
   );
   if (!auth) {
+    if (!input.allowCreate) {
+      throw new PaprSignInRequiredError(
+        "Your Papr session ended. Sign in again to continue.",
+      );
+    }
     return null;
   }
 
@@ -2917,6 +3000,7 @@ async function refreshActiveNamespaceApiKey(input: {
       customKeysStorage: input.customKeysStorage,
       settingsStorage: input.settingsStorage,
     },
+    { allowCreate: input.allowCreate },
   );
 
   await persistNamespaceApiKeys(
@@ -3202,6 +3286,7 @@ async function ensureActiveNamespaceApiKeyInternal(
       namespaceId,
       namespaceName,
       deferGatewayNotify: options?.deferGatewayNotify,
+      allowCreate: false,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -3678,6 +3763,7 @@ async function finalizeLoginWithProvisioning(
     name: resolvedDisplayName,
     userId: objectId,
   });
+  landPendingOpenIntent(parseSessionToken);
   trackLoginStep("login_success_notified", { user_id: objectId });
 
   return {
@@ -5383,6 +5469,81 @@ export async function handlePaprAuthCallback(
   }
 }
 
+/** Land on an "Open in Papr" intent: the app beside a new chat with a draft (never auto-sent). */
+async function landOnIntent(
+  intent: HandoffRedeemResult["intent"],
+  sessionToken: string,
+  delayMs: number,
+): Promise<void> {
+  const local = await resolveHandoffApp(intent, sessionToken);
+  const landing = handoffLanding(intent, undefined, local);
+  console.log("[PaprLogin] Handoff landing", { appId: landing.appId ?? null, view: intent.view ?? null });
+  trackLoginStep("handoff_landing", { found_app: !!landing.appId, has_view: !!intent.view });
+  // After a fresh sign-in the renderer leaves the auth wall first; give it a beat.
+  setTimeout(() => void (async () => {
+    const win = pickHandoffWindow(await mainWindowProvider?.(), BrowserWindow.getAllWindows());
+    if (!win) {
+      console.warn("[PaprLogin] Handoff: no main window to land in");
+      return;
+    }
+    if (win.webContents.isLoading()) {
+      await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => setTimeout(resolve, 1500)));
+    }
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+    if (landing.message || landing.appId) {
+      win.webContents.send("chat:open", {
+        title: landing.title,
+        message: landing.message,
+        ...(landing.appId
+          ? { appId: landing.appId, mode: "handoff", view: intent.view ?? null, source: intent.source ?? "claude" }
+          : {}),
+      });
+    }
+  })(), delayMs);
+}
+
+/** Intent from a papr://open link that arrived while signed out; landed after the next sign-in. */
+let pendingOpenIntent: { intent: HandoffRedeemResult["intent"]; at: number } | null = null;
+const PENDING_OPEN_TTL_MS = 30 * 60 * 1000;
+
+function landPendingOpenIntent(sessionToken: string): void {
+  const pending = pendingOpenIntent;
+  pendingOpenIntent = null;
+  if (!pending || Date.now() - pending.at > PENDING_OPEN_TTL_MS) return;
+  void landOnIntent(pending.intent, sessionToken, 1500).catch((err) =>
+    console.error("[PaprLogin] Open link landing after sign-in failed:", err),
+  );
+}
+
+/**
+ * papr://open?ns=…&slug=…&view=… ("Open in Papr" from Claude or the web). Carries no credential:
+ * signed in → land with this Mac's own session; signed out → bring Papr forward on the sign-in
+ * screen and land once they sign in. Replaces papr://auth/handoff, which minted a session.
+ */
+export async function handlePaprOpenLink(url: string, settingsStorage: SettingsStorage): Promise<void> {
+  if (!isOpenUrl(url)) return;
+  const intent = parseOpenLink(url);
+  if (!intent) {
+    notifyLoginError(undefined, "That Papr link is malformed. Open it again from Claude or the web.");
+    return;
+  }
+  trackLoginStep("open_link_received", { signed_in: !!settingsStorage.getPaprProfile()?.sessionToken });
+  const current = settingsStorage.getPaprProfile();
+  if (current?.sessionToken) {
+    await landOnIntent(intent, current.sessionToken, 0);
+    return;
+  }
+  pendingOpenIntent = { intent, at: Date.now() };
+  const win = pickHandoffWindow(await mainWindowProvider?.(), BrowserWindow.getAllWindows());
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+}
+
 /**
  * papr://auth/handoff?code=… from Claude's "Continue on your Mac".
  *
@@ -5437,34 +5598,7 @@ export async function handlePaprHandoffLink(
       );
     }
 
-    // Open the app itself when it lives on this Mac (the publisher's own copy), beside the chat.
-    const local = await resolveHandoffApp(result.intent, result.sessionToken);
-    const landing = handoffLanding(result.intent, undefined, local);
-    console.log("[PaprLogin] Handoff landing", { appId: landing.appId ?? null, view: result.intent.view ?? null });
-    trackLoginStep("handoff_landing", { found_app: !!landing.appId, has_view: !!result.intent.view });
-    // After a fresh sign-in the renderer leaves the auth wall first; give it a beat.
-    setTimeout(() => void (async () => {
-      const win = pickHandoffWindow(await mainWindowProvider?.(), BrowserWindow.getAllWindows());
-      if (!win) {
-        console.warn("[PaprLogin] Handoff: no main window to land in");
-        return;
-      }
-      if (win.webContents.isLoading()) {
-        await new Promise<void>((resolve) => win.webContents.once("did-finish-load", () => setTimeout(resolve, 1500)));
-      }
-      if (win.isMinimized()) win.restore();
-      win.show();
-      win.focus();
-      if (landing.message || landing.appId) {
-        win.webContents.send("chat:open", {
-          title: landing.title,
-          message: landing.message,
-          ...(landing.appId
-            ? { appId: landing.appId, mode: "handoff", view: result.intent.view ?? null, source: result.intent.source ?? "claude" }
-            : {}),
-        });
-      }
-    })(), decision === "sign_in" ? 1500 : 0);
+    await landOnIntent(result.intent, result.sessionToken, decision === "sign_in" ? 1500 : 0);
   } catch (err) {
     console.error("[PaprLogin] Handoff failed:", err);
     const message = err instanceof HandoffRedeemError ? err.message : "Couldn't open Papr from Claude. Try again.";
