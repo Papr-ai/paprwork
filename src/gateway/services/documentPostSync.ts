@@ -299,7 +299,7 @@ export async function setDocumentPostArchived(
     if (!sessionToken) return { ok: false, reason: "no_session" };
 
     const res = await fetch(
-      `https://parseserver-staging-223473570766.us-west1.run.app/classes/Post/${existing.postId}`,
+      `${PARSE_SERVER_URL}/classes/Post/${existing.postId}`,
       {
         method: "PUT",
         headers: parseHeaders(sessionToken),
@@ -360,7 +360,7 @@ export async function deleteDocumentPost(
     if (!sessionToken) return { ok: false, reason: "no_session" };
 
     const res = await fetch(
-      `https://parseserver-staging-223473570766.us-west1.run.app/classes/Post/${existing.postId}`,
+      `${PARSE_SERVER_URL}/classes/Post/${existing.postId}`,
       { method: "DELETE", headers: parseHeaders(sessionToken) },
     );
 
