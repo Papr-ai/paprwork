@@ -591,14 +591,26 @@ export async function pushCloudSync(
   options?: PushCloudSyncOptions,
 ): Promise<PushCloudSyncResult> {
   const startMs = performance.now();
-  const sync = getCloudSyncService();
+  let sync = getCloudSyncService();
   if (!sync) {
     // Cloud runs have no desktop sync service: edits publish through the app
     // writer. Never tell the user to enable Cloud Sync from inside the cloud.
     if (process.env.GATEWAY_MODE === "cloud_agent") {
       return pushCloudSyncInCloudRun(options ?? {}, startMs);
     }
-    throw new Error("Cloud sync not initialized. Enable Cloud Sync in Settings.");
+    // Every sign-in stops Cloud Sync and restarts it ~30s+ later. If the user
+    // is publishing in that window, start it now instead of failing.
+    const { restartCloudSyncNow } = await import("./workspaceSwitchService.js");
+    if (await restartCloudSyncNow()) {
+      sync = getCloudSyncService();
+    }
+    if (!sync) {
+      throw new Error(
+        process.env.CLOUD_SYNC_ENABLED === "false"
+          ? "Cloud sync is turned off. Enable Cloud Sync in Settings and restart the app."
+          : "Cloud sync is restarting after sign-in or a workspace switch. Try again in a minute.",
+      );
+    }
   }
 
   const pushOptions: PushCloudSyncOptions = options ?? {};
