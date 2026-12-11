@@ -636,6 +636,9 @@ async function finishWorkspaceSwitchInBackground(
     );
 
     broadcast({ type: "workspace:switch-complete", data: { pointer } });
+    // Sign-in lands here with a fresh key: lift "Sign in to Papr again" (in the
+    // new workspace's notices table, so after services re-initialized).
+    if (input.paprApiKey?.trim()) clearPaprSignInRequired();
     console.log(
       `[WorkspaceSwitch] Background switch complete: org=${pointer.organizationId} ns=${pointer.namespaceId}`,
     );

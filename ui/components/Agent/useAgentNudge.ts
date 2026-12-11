@@ -10,6 +10,8 @@
  * a breakpoint is a chance to ask, never a guarantee.
  *
  * An open nudge that you do not touch parks itself as a still dot after 45s (hovering pauses that).
+ * Urgent ones (you're blocked: signed out, out of credits) never park on their own: they stay out
+ * until you act on them or the problem is fixed.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getGatewayHttpBase } from "../../utils/gatewayHttpBase";
@@ -90,6 +92,7 @@ export function useAgentNudge(workState: AgentWorkState, onGo: (action: NudgeAct
 
   const armPark = useCallback(() => {
     window.clearTimeout(parkTimer.current);
+    if (nudgeRef.current?.key.startsWith("urgent:")) return;
     parkTimer.current = window.setTimeout(park, NUDGE_TIMING.autoParkMs);
   }, [park]);
 

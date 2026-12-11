@@ -35,6 +35,11 @@ export function openNoticeOwner(owner: NoticeOwner | undefined, key?: string): v
   // Clicking it is seeing it, wherever you land.
   if (key) void gateway.send("notifications:clicked", { key }).catch(() => {});
   if (!owner) return;
+  // Papr session ended: the fix is signing in, so start it right away.
+  if (key === "account.papr" && window.electronAPI?.papr?.startLogin) {
+    void window.electronAPI.papr.startLogin("login", "settings").catch(() => ensureSettingsTab({ section: "profile" as SettingsTab }));
+    return;
+  }
   const { tabs, createTab, switchToTab } = useTabStore.getState();
   if (owner.kind === "app" && owner.id.startsWith("job:")) {
     openJobInJobsTab(owner.id.slice(4));
