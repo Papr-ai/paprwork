@@ -13,6 +13,10 @@ import * as path from "node:path";
 import { writeFileAtomic } from "../../../core/utils/atomicJsonWrite.js";
 import { withCrossProcessFileLock } from "../../../core/utils/crossProcessFileLock.js";
 import { getServiceSecret } from "../../../core/utils/serviceSecrets.js";
+import {
+  clearIdentityTokenCacheForTests as clearIdTokenCache,
+  fetchGoogleIdentityToken,
+} from "../../utils/googleIdToken.js";
 
 export type AppRepoCommittedEvent = {
   appId: string;
@@ -59,7 +63,10 @@ export function subscribeAppRepoCommitted(
   };
 }
 
-function resolveAppRepoCommittedWebhookHeaders(): Record<string, string> | null {
+function resolveAppRepoCommittedWebhookHeaders(): Record<
+  string,
+  string
+> | null {
   const url = process.env.PAPR_APP_REPO_COMMITTED_WEBHOOK_URL?.trim();
   if (!url) {
     return null;
@@ -79,10 +86,15 @@ function resolveAppRepoCommittedWebhookHeaders(): Record<string, string> | null 
 
 async function postWebhook(event: AppRepoCommittedEvent): Promise<void> {
   const url = process.env.PAPR_APP_REPO_COMMITTED_WEBHOOK_URL?.trim();
-  const headers = resolveAppRepoCommittedWebhookHeaders();
-  if (!url || !headers) {
+  const baseHeaders = resolveAppRepoCommittedWebhookHeaders();
+  if (!url || !baseHeaders) {
     return;
   }
+  // App host checks this token on /internal/* (see googleIdToken.ts).
+  const idToken = await fetchGoogleIdentityToken(url);
+  const headers = idToken
+    ? { ...baseHeaders, Authorization: `Bearer ${idToken}` }
+    : baseHeaders;
   try {
     const resp = await fetch(url, {
       method: "POST",
@@ -102,57 +114,15 @@ async function postWebhook(event: AppRepoCommittedEvent): Promise<void> {
   }
 }
 
-const ID_TOKEN_TTL_MS = 50 * 60 * 1000;
-const idTokenCache = new Map<string, { token: string; expiresAt: number }>();
-
-/**
- * Google identity token for Cloud Run service-to-service auth. The agent
- * gateway is deployed --no-allow-unauthenticated, so Cloud Run IAM rejects
- * any request without `Authorization: Bearer <id token>` (403) before the
- * X-Cloud-Agent-Gateway-Key check runs. Returns null off Cloud Run.
- */
-async function fetchCloudRunIdentityToken(targetUrl: string): Promise<string | null> {
-  if (!process.env.K_SERVICE) {
-    return null;
-  }
-  let audience: string;
-  try {
-    audience = new URL(targetUrl).origin;
-  } catch {
-    return null;
-  }
-  const cached = idTokenCache.get(audience);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.token;
-  }
-  try {
-    const resp = await fetch(
-      "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity" +
-        `?audience=${encodeURIComponent(audience)}`,
-      { headers: { "Metadata-Flavor": "Google" }, signal: AbortSignal.timeout(5_000) },
-    );
-    if (!resp.ok) {
-      console.warn(`[AppRepoFanout] identity token fetch returned ${resp.status}`);
-      return null;
-    }
-    const token = (await resp.text()).trim();
-    if (!token) {
-      return null;
-    }
-    idTokenCache.set(audience, { token, expiresAt: Date.now() + ID_TOKEN_TTL_MS });
-    return token;
-  } catch (err) {
-    console.warn("[AppRepoFanout] identity token fetch failed:", (err as Error).message.slice(0, 120));
-    return null;
-  }
-}
-
-/** Test-only. */
+/** Test-only. Kept here so existing tests keep their import. */
 export function clearIdentityTokenCacheForTests(): void {
-  idTokenCache.clear();
+  clearIdTokenCache();
 }
 
-function resolveAppRepoCommittedGatewayWebhookHeaders(): Record<string, string> | null {
+function resolveAppRepoCommittedGatewayWebhookHeaders(): Record<
+  string,
+  string
+> | null {
   const url = process.env.PAPR_APP_REPO_COMMITTED_GATEWAY_WEBHOOK_URL?.trim();
   if (!url) {
     return null;
@@ -176,8 +146,10 @@ async function postGatewayWebhook(event: AppRepoCommittedEvent): Promise<void> {
   if (!url || !baseHeaders) {
     return;
   }
-  const idToken = await fetchCloudRunIdentityToken(url);
-  const headers = idToken ? { ...baseHeaders, Authorization: `Bearer ${idToken}` } : baseHeaders;
+  const idToken = await fetchGoogleIdentityToken(url);
+  const headers = idToken
+    ? { ...baseHeaders, Authorization: `Bearer ${idToken}` }
+    : baseHeaders;
   try {
     const resp = await fetch(url, {
       method: "POST",
@@ -226,7 +198,8 @@ export interface AppRepoCommitCursorStore {
 }
 
 function cursorPath(): string {
-  const paprHome = process.env.PAPR_HOME ?? path.join(process.env.HOME ?? "", "Papr");
+  const paprHome =
+    process.env.PAPR_HOME ?? path.join(process.env.HOME ?? "", "Papr");
   return path.join(paprHome, "data", "app-repo-commit-cursors.json");
 }
 

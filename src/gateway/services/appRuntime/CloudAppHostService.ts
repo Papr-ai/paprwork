@@ -27,7 +27,11 @@ import {
 } from "./jobEventsPubSubSubscriber.js";
 import { registerAppAgentChatRoutes } from "../appAgentChat/registerAppAgentChatRoutes.js";
 import { getMemoryAppAgentChatSessionStore } from "../appAgentChat/AppAgentChatSessionStore.js";
-import { injectSdkImportMap, registerPaprMiniAppSdkRoutes, versionedSdkUrl } from "../../utils/registerPaprMiniAppSdkRoutes.js";
+import {
+  injectSdkImportMap,
+  registerPaprMiniAppSdkRoutes,
+  versionedSdkUrl,
+} from "../../utils/registerPaprMiniAppSdkRoutes.js";
 import {
   publishJobOutputProgress,
   publishJobStatusChanged,
@@ -40,10 +44,17 @@ import {
   assertReadOnlySql,
   assertWriteSql,
 } from "./sqlValidation.js";
-import { coalesceBatchSourceId, resolveAppDataSource, type AppDataSourcesFile } from "../appDataSources.js";
+import {
+  coalesceBatchSourceId,
+  resolveAppDataSource,
+  type AppDataSourcesFile,
+} from "../appDataSources.js";
 import { resolveDbEventTarget } from "../../utils/resolveDbEventTarget.js";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
-import { getPublishedBrandStyleTag, injectBrandStyleTag } from "./cloudAppBrand.js";
+import {
+  getPublishedBrandStyleTag,
+  injectBrandStyleTag,
+} from "./cloudAppBrand.js";
 import {
   fetchRuntimeDbToken,
   fetchRuntimeFileUrl,
@@ -65,8 +76,14 @@ import {
   runtimeFetch,
 } from "./memoryRuntimeClient.js";
 import { CloudAppBackendService } from "./CloudAppBackendService.js";
-import { isRuntimeWaitTimeout, trackRuntimeJobUntilDone } from "./trackRuntimeJob.js";
-import { createCloudBackendDbProxyRouter, type BackendDbProxySession } from "./backendDbProxy.js";
+import {
+  isRuntimeWaitTimeout,
+  trackRuntimeJobUntilDone,
+} from "./trackRuntimeJob.js";
+import {
+  createCloudBackendDbProxyRouter,
+  type BackendDbProxySession,
+} from "./backendDbProxy.js";
 import {
   MINI_APP_BASH_DISABLED_CODE,
   MINI_APP_BASH_DISABLED_MESSAGE,
@@ -158,7 +175,10 @@ import {
 } from "./CloudAppPreviewService.js";
 import { rasterizePreviewIconForOpenGraph } from "../../utils/openGraphIconRaster.js";
 import { registerDiscoverRoutes } from "./cloudAppDiscoverPage.js";
-import { registerNotifyRoutes, type NotifyCaller } from "./cloudAppNotifyRoutes.js";
+import {
+  registerNotifyRoutes,
+  type NotifyCaller,
+} from "./cloudAppNotifyRoutes.js";
 import { registerWebhookRoutes } from "./cloudAppWebhookRoutes.js";
 import {
   PAPR_APP_META_RELATIVE_PATH,
@@ -178,6 +198,10 @@ import {
 import { loadAppDataSourcesConfig } from "./cloudDatabaseRegistry.js";
 import { AclReadError, type AclReadRequest } from "./aclRead.js";
 import { getServiceSecret } from "../../../core/utils/serviceSecrets.js";
+import {
+  checkInternalCaller,
+  internalIdTokenMode,
+} from "../../utils/googleIdToken.js";
 
 export interface CloudAppHostDeps {
   tursoCredentials: TursoCredentialsProvider;
@@ -219,22 +243,33 @@ export class MemoryServerPublishResolver implements AppPublishResolver {
       headers["X-Session-Token"] = input.sessionToken;
     }
 
-    const res = await runtimeFetch(`${getMemoryServerBaseUrl()}/v1/cloud/apps/access/validate`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        namespaceId: input.namespaceId,
-        slug: input.slug,
-        paprApiKey: input.paprApiKey,
-        shareToken: input.shareToken,
-        ...(input.sessionToken ? { sessionToken: input.sessionToken } : {}),
-        ...(input.externalUserId
-          ? { external_user_id: input.externalUserId, user_id: input.externalUserId }
-          : {}),
-        ...(input.callerEmail ? { callerEmail: input.callerEmail } : {}),
-      }),
-    });
-    if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 422) {
+    const res = await runtimeFetch(
+      `${getMemoryServerBaseUrl()}/v1/cloud/apps/access/validate`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          namespaceId: input.namespaceId,
+          slug: input.slug,
+          paprApiKey: input.paprApiKey,
+          shareToken: input.shareToken,
+          ...(input.sessionToken ? { sessionToken: input.sessionToken } : {}),
+          ...(input.externalUserId
+            ? {
+                external_user_id: input.externalUserId,
+                user_id: input.externalUserId,
+              }
+            : {}),
+          ...(input.callerEmail ? { callerEmail: input.callerEmail } : {}),
+        }),
+      },
+    );
+    if (
+      res.status === 401 ||
+      res.status === 403 ||
+      res.status === 404 ||
+      res.status === 422
+    ) {
       return null;
     }
     if (!res.ok) {
@@ -277,11 +312,19 @@ export class MemoryServerPublishResolver implements AppPublishResolver {
   }
 }
 
-function getShareToken(req: Request, namespaceId?: string, slug?: string): string | undefined {
+function getShareToken(
+  req: Request,
+  namespaceId?: string,
+  slug?: string,
+): string | undefined {
   const header = req.headers["x-papr-share-token"];
   if (typeof header === "string" && header.length > 0) return header;
   if (namespaceId && slug) {
-    const fromCookie = readShareTokenFromCookie(req.headers.cookie, namespaceId, slug);
+    const fromCookie = readShareTokenFromCookie(
+      req.headers.cookie,
+      namespaceId,
+      slug,
+    );
     if (fromCookie) return fromCookie;
   }
   const query = req.query["t"];
@@ -342,10 +385,13 @@ const LEGACY_CLOUD_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
 function cloudFilesTransport(
   runtimeAuth: AppRuntimeRouteAuth,
 ): import("../appFiles/AppFilesService.js").FilesTransport {
-  const legacy = async <T,>(err: unknown, run: () => Promise<T>): Promise<T> => {
+  const legacy = async <T>(err: unknown, run: () => Promise<T>): Promise<T> => {
     if (!(err instanceof RuntimeFilesError) || err.status !== 404) throw err;
     if (!runtimeAuth.paprApiKey) {
-      throw new RuntimeFilesError("Sign in to Papr to upload files from this app.", 401);
+      throw new RuntimeFilesError(
+        "Sign in to Papr to upload files from this app.",
+        401,
+      );
     }
     return run();
   };
@@ -358,14 +404,25 @@ function cloudFilesTransport(
           mime: a.mime,
           scope: a.scope,
         });
-        return { object_key: t.objectKey, upload_url: t.uploadUrl, already_exists: t.alreadyExists };
+        return {
+          object_key: t.objectKey,
+          upload_url: t.uploadUrl,
+          already_exists: t.alreadyExists,
+        };
       } catch (err) {
         return legacy(err, async () => {
           if (a.sizeBytes > LEGACY_CLOUD_UPLOAD_MAX_BYTES) {
-            throw new RuntimeFilesError("File is larger than this app's 50 MB upload limit", 413);
+            throw new RuntimeFilesError(
+              "File is larger than this app's 50 MB upload limit",
+              413,
+            );
           }
-          const { requestUploadTicket } = await import("../appFiles/appFilesClient.js");
-          return requestUploadTicket({ ...a, memoryApiKey: runtimeAuth.paprApiKey });
+          const { requestUploadTicket } =
+            await import("../appFiles/appFilesClient.js");
+          return requestUploadTicket({
+            ...a,
+            memoryApiKey: runtimeAuth.paprApiKey,
+          });
         });
       }
     },
@@ -374,8 +431,14 @@ function cloudFilesTransport(
         return await fetchRuntimeFileCommit(runtimeAuth, objectKey, sizeBytes);
       } catch (err) {
         return legacy(err, async () => {
-          const { commitUpload } = await import("../appFiles/appFilesClient.js");
-          return commitUpload(appId, objectKey, sizeBytes, runtimeAuth.paprApiKey);
+          const { commitUpload } =
+            await import("../appFiles/appFilesClient.js");
+          return commitUpload(
+            appId,
+            objectKey,
+            sizeBytes,
+            runtimeAuth.paprApiKey,
+          );
         });
       }
     },
@@ -466,7 +529,8 @@ export class CloudAppHostService {
       pushActive: () => this.jobEventsPush?.isActive() === true,
       // Owner from the page's own access check (cached), so pushed events reach
       // every watched job without a successful status read first.
-      resolveOwnerKey: async (req) => (await this.resolveAccess(req).catch(() => null))?.ownerKey,
+      resolveOwnerKey: async (req) =>
+        (await this.resolveAccess(req).catch(() => null))?.ownerKey,
       pollJobStatus: async (jobId, req) => {
         // Same credentials as the page itself (session → namespace key), or
         // team/private apps 403 every poll.
@@ -492,7 +556,9 @@ export class CloudAppHostService {
           if ((err as { notFound?: boolean }).notFound) throw err;
           // Denied won't change mid-connection — tell the stream to stop asking.
           if (/\((401|403)\)/.test((err as Error).message ?? "")) {
-            throw Object.assign(new Error("job status forbidden"), { forbidden: true });
+            throw Object.assign(new Error("job status forbidden"), {
+              forbidden: true,
+            });
           }
           return null;
         }
@@ -509,20 +575,24 @@ export class CloudAppHostService {
     // Connections sign-in: providers redirect here; the memory server does the exchange.
     app.get("/oauth/callback", (req, res) => void proxyOAuthCallback(req, res));
 
-    app.post("/internal/app-revision-updated", (req, res) =>
-      void this.handleInternalAppRevisionUpdated(req, res),
+    app.post(
+      "/internal/app-revision-updated",
+      (req, res) => void this.handleInternalAppRevisionUpdated(req, res),
     );
 
-    app.post("/internal/app-access-updated", (req, res) =>
-      void this.handleInternalAppAccessUpdated(req, res),
+    app.post(
+      "/internal/app-access-updated",
+      (req, res) => void this.handleInternalAppAccessUpdated(req, res),
     );
 
-    app.post("/internal/app-repo-committed", (req, res) =>
-      void this.handleInternalAppRepoCommitted(req, res),
+    app.post(
+      "/internal/app-repo-committed",
+      (req, res) => void this.handleInternalAppRepoCommitted(req, res),
     );
 
-    app.post("/internal/db-changed", (req, res) =>
-      void this.handleInternalDbChanged(req, res),
+    app.post(
+      "/internal/db-changed",
+      (req, res) => void this.handleInternalDbChanged(req, res),
     );
 
     app.use(
@@ -538,10 +608,16 @@ export class CloudAppHostService {
     app.get("/api/access", (req, res) => void this.handleAccess(req, res));
     app.get("/api/members", (req, res) => void this.handleMembers(req, res));
     // papr.notify in the published app: the signed-in visitor's notifications for this app.
-    registerNotifyRoutes(app, { caller: (req) => this.notifyCaller(req), people: (c) => this.notifyPeople(c) });
+    registerNotifyRoutes(app, {
+      caller: (req) => this.notifyCaller(req),
+      people: (c) => this.notifyPeople(c),
+    });
     app.get("/api/db/schema", (req, res) => this.handleSchema(req, res));
     app.post("/api/db/query", (req, res) => this.handleQuery(req, res));
-    app.post("/api/db/acl-read", (req, res) => void this.handleAclRead(req, res));
+    app.post(
+      "/api/db/acl-read",
+      (req, res) => void this.handleAclRead(req, res),
+    );
     const handleBatchQueryRoute = (req: Request, res: Response): void => {
       void this.handleBatchQuery(req, res);
     };
@@ -549,23 +625,40 @@ export class CloudAppHostService {
     app.post("/api/db/query-batch", handleBatchQueryRoute);
     app.post("/api/db/read-batch", handleBatchQueryRoute);
     app.post("/api/db/write", (req, res) => this.handleWrite(req, res));
-    app.post("/api/db/write-batch", (req, res) => this.handleWriteBatch(req, res));
+    app.post("/api/db/write-batch", (req, res) =>
+      this.handleWriteBatch(req, res),
+    );
     app.post("/api/db/exec", (req, res) => this.handleExec(req, res));
-    app.post("/api/db/migrate", (req, res) => void this.handleMigrate(req, res));
+    app.post(
+      "/api/db/migrate",
+      (req, res) => void this.handleMigrate(req, res),
+    );
     app.post("/api/bash/run", (req, res) => void this.handleBashRun(req, res));
-    app.post("/api/app/backend/:action", (req, res) =>
-      void this.handleBackendAction(req, res),
+    app.post(
+      "/api/app/backend/:action",
+      (req, res) => void this.handleBackendAction(req, res),
     );
     app.get("/api/jobs/list", (req, res) => void this.handleJobsList(req, res));
-    app.get("/api/jobs/status/:jobId", (req, res) =>
-      void this.handleJobStatus(req, res),
+    app.get(
+      "/api/jobs/status/:jobId",
+      (req, res) => void this.handleJobStatus(req, res),
     );
     app.post("/api/jobs/run", (req, res) => void this.handleJobRun(req, res));
-    app.get("/api/jobs/get/:jobId", (req, res) => void this.handleJobAuthoring(req, res, "get"));
-    app.post("/api/jobs/save", (req, res) => void this.handleJobAuthoring(req, res, "save"));
-    app.post("/api/desktop-handoff", (req, res) => void this.handleDesktopHandoff(req, res));
-    app.post("/api/credentials/client-keys", (req, res) =>
-      void this.handleClientKeys(req, res),
+    app.get(
+      "/api/jobs/get/:jobId",
+      (req, res) => void this.handleJobAuthoring(req, res, "get"),
+    );
+    app.post(
+      "/api/jobs/save",
+      (req, res) => void this.handleJobAuthoring(req, res, "save"),
+    );
+    app.post(
+      "/api/desktop-handoff",
+      (req, res) => void this.handleDesktopHandoff(req, res),
+    );
+    app.post(
+      "/api/credentials/client-keys",
+      (req, res) => void this.handleClientKeys(req, res),
     );
     // Same path and body as the desktop gateway, so `papr.files.url(id)` is one
     // call that works in both runtimes. Without this a published app that
@@ -574,11 +667,13 @@ export class CloudAppHostService {
     app.get("/api/files", (req, res) => void this.handleFileList(req, res));
     // Writes are gated by access.canWrite — the same check /api/db/write uses —
     // so a read-only link still cannot upload while a team member can.
-    app.post("/api/files/ticket", (req, res) =>
-      void this.handleFileTicket(req, res),
+    app.post(
+      "/api/files/ticket",
+      (req, res) => void this.handleFileTicket(req, res),
     );
-    app.post("/api/files/commit", (req, res) =>
-      void this.handleFileCommit(req, res),
+    app.post(
+      "/api/files/commit",
+      (req, res) => void this.handleFileCommit(req, res),
     );
 
     app.get("/:namespaceId/:slug/__papr__/app-revision.json", (req, res) => {
@@ -606,13 +701,17 @@ export class CloudAppHostService {
       }
       this.setCloudContextCookies(req, res);
       const splatParam = (req.params as { splat?: string | string[] }).splat;
-      const splat = Array.isArray(splatParam) ? splatParam.join("/") : splatParam;
+      const splat = Array.isArray(splatParam)
+        ? splatParam.join("/")
+        : splatParam;
       const requestedPath =
         typeof splat === "string" && splat.length > 0 ? splat : "index.html";
       void this.handlePublishedAppFile(req, res, requestedPath);
     });
 
-    app.get(/^\/apps\/([^/]+)\/?(.*)$/, (req, res) => this.handleAppFile(req, res));
+    app.get(/^\/apps\/([^/]+)\/?(.*)$/, (req, res) =>
+      this.handleAppFile(req, res),
+    );
   }
 
   private setCloudContextCookies(req: Request, res: Response): void {
@@ -621,13 +720,20 @@ export class CloudAppHostService {
       query: req.query as Record<string, unknown>,
     });
     if (!ctx) return;
-    const secure = req.protocol === "https" || req.headers["x-forwarded-proto"] === "https";
-    for (const cookie of cloudContextCookieHeaders(ctx.namespaceId, ctx.slug, secure)) {
+    const secure =
+      req.protocol === "https" || req.headers["x-forwarded-proto"] === "https";
+    for (const cookie of cloudContextCookieHeaders(
+      ctx.namespaceId,
+      ctx.slug,
+      secure,
+    )) {
       res.append("Set-Cookie", cookie);
     }
   }
 
-  private getCloudRouteContext(req: Request): ReturnType<typeof resolveCloudRouteContext> {
+  private getCloudRouteContext(
+    req: Request,
+  ): ReturnType<typeof resolveCloudRouteContext> {
     return resolveCloudRouteContext({
       params: req.params,
       query: req.query as Record<string, unknown>,
@@ -637,7 +743,9 @@ export class CloudAppHostService {
   }
 
   /** Runtime auth for memory-server calls: cookie session upgraded to the namespace key. */
-  private async memoryRuntimeAuth(req: Request): Promise<AppRuntimeRouteAuth | null> {
+  private async memoryRuntimeAuth(
+    req: Request,
+  ): Promise<AppRuntimeRouteAuth | null> {
     const base = this.buildRuntimeAuth(req);
     if (!base) return null;
     return (await enrichRuntimeAuthWithPaprApiKey(base)) ?? base;
@@ -693,13 +801,19 @@ export class CloudAppHostService {
    * Result-cache scope: per-user databases return different rows per caller,
    * so their cache entries must never be shared across callers.
    */
-  private dbCacheCaller(config: AppDataSourcesFile, runtimeAuth: AppRuntimeRouteAuth, access: AppAccessContext): string {
+  private dbCacheCaller(
+    config: AppDataSourcesFile,
+    runtimeAuth: AppRuntimeRouteAuth,
+    access: AppAccessContext,
+  ): string {
     return configHasPerUserLinkedSources(config)
       ? `u:${access.callerUserId ?? runtimeAuth.externalUserId ?? "anon"}`
       : "";
   }
 
-  private backendDbProxyAccess(session: BackendDbProxySession): AppAccessContext {
+  private backendDbProxyAccess(
+    session: BackendDbProxySession,
+  ): AppAccessContext {
     const cloud = session.cloud;
     if (!cloud) {
       throw Object.assign(new Error("Invalid cloud backend DB proxy session"), {
@@ -730,7 +844,9 @@ export class CloudAppHostService {
       });
     }
     if (!cloud.canRead) {
-      throw Object.assign(new Error("Read not allowed for this link"), { status: 403 });
+      throw Object.assign(new Error("Read not allowed for this link"), {
+        status: 403,
+      });
     }
     const access = this.backendDbProxyAccess(session);
     const config = await this.loadDataSources(cloud.runtimeAuth);
@@ -759,7 +875,9 @@ export class CloudAppHostService {
       });
     }
     if (!cloud.canWrite) {
-      throw Object.assign(new Error("Write not allowed for this link"), { status: 403 });
+      throw Object.assign(new Error("Write not allowed for this link"), {
+        status: 403,
+      });
     }
     const access = this.backendDbProxyAccess(session);
     const config = await this.loadDataSources(cloud.runtimeAuth);
@@ -774,8 +892,16 @@ export class CloudAppHostService {
       sql,
       params,
     });
-    invalidateDbCacheForApp(cloud.runtimeAuth.namespaceId, cloud.runtimeAuth.slug);
-    this.publishDbChangedForSource(config, sourceId, session.appId, cloud.runtimeAuth);
+    invalidateDbCacheForApp(
+      cloud.runtimeAuth.namespaceId,
+      cloud.runtimeAuth.slug,
+    );
+    this.publishDbChangedForSource(
+      config,
+      sourceId,
+      session.appId,
+      cloud.runtimeAuth,
+    );
     return result;
   }
 
@@ -820,7 +946,8 @@ export class CloudAppHostService {
     if (!check.allowed) {
       res.setHeader("Retry-After", String(check.retryAfterSec));
       res.status(429).json({
-        error: "Too many database requests — slow down or use subscribeJobEvents({ onDbChanged }) instead of polling.",
+        error:
+          "Too many database requests — slow down or use subscribeJobEvents({ onDbChanged }) instead of polling.",
         retryAfterSec: check.retryAfterSec,
       });
       return false;
@@ -829,7 +956,9 @@ export class CloudAppHostService {
   }
 
   private requestIsSecure(req: Request): boolean {
-    return req.protocol === "https" || req.headers["x-forwarded-proto"] === "https";
+    return (
+      req.protocol === "https" || req.headers["x-forwarded-proto"] === "https"
+    );
   }
 
   private maybeTrailingSlashRedirect(
@@ -857,7 +986,11 @@ export class CloudAppHostService {
     }
 
     const userAgent = req.headers["user-agent"];
-    if (isLinkPreviewCrawler(typeof userAgent === "string" ? userAgent : undefined)) {
+    if (
+      isLinkPreviewCrawler(
+        typeof userAgent === "string" ? userAgent : undefined,
+      )
+    ) {
       // Crawlers need ?t= on the URL for unfurl validation; they won't store cookies.
       return false;
     }
@@ -908,7 +1041,10 @@ export class CloudAppHostService {
     });
     const loginUrl = `/auth/login?returnTo=${encodeURIComponent(returnTo)}`;
 
-    if (!resolved || visibilityRequiresPaprLogin(resolved.visibility, resolved.requireSignIn)) {
+    if (
+      !resolved ||
+      visibilityRequiresPaprLogin(resolved.visibility, resolved.requireSignIn)
+    ) {
       if (options.html) {
         await this.sendShareGatePreview(req, res, runtimeAuth);
         return;
@@ -917,7 +1053,8 @@ export class CloudAppHostService {
         error: "authentication_required",
         authenticated: false,
         loginUrl,
-        message: "You are not signed in. Sign in at apps.papr.ai to access this app.",
+        message:
+          "You are not signed in. Sign in at apps.papr.ai to access this app.",
       });
       return;
     }
@@ -959,7 +1096,11 @@ export class CloudAppHostService {
    */
   private async handleFileUrl(req: Request, res: Response): Promise<void> {
     try {
-      const { appId: requestedAppId, sourceId, id } = req.body as {
+      const {
+        appId: requestedAppId,
+        sourceId,
+        id,
+      } = req.body as {
         appId?: string;
         sourceId?: string;
         id?: string;
@@ -991,14 +1132,12 @@ export class CloudAppHostService {
       // shape is known even though the adapter cannot express it.
       let row = (result?.rows?.[0] ?? null) as unknown as AppFileRow | null;
 
-      const { resolveCloudFileUrl, buildCdnUrl } = await import(
-        "../appFiles/cloudFileUrl.js"
-      );
+      const { resolveCloudFileUrl, buildCdnUrl } =
+        await import("../appFiles/cloudFileUrl.js");
 
       if (row && row.upload_state !== "verified") {
-        const { tryFinalizeBrowserUpload } = await import(
-          "../appFiles/AppFilesService.js"
-        );
+        const { tryFinalizeBrowserUpload } =
+          await import("../appFiles/AppFilesService.js");
         const filesDb = this.cloudFilesDb(
           access,
           runtimeAuth,
@@ -1030,7 +1169,10 @@ export class CloudAppHostService {
       // so logged-out and Community visitors work without a public bucket.
       // Falls through to the old paths only if an older memory server lacks it.
       try {
-        const { url } = await fetchRuntimeFileUrl(runtimeAuth, decision.objectKey);
+        const { url } = await fetchRuntimeFileUrl(
+          runtimeAuth,
+          decision.objectKey,
+        );
         res.json({ location: { kind: "cloud" }, url });
         return;
       } catch (err) {
@@ -1140,7 +1282,7 @@ export class CloudAppHostService {
         const result = await this.turso.write({ ...base, appId, sql, params });
         return { changes: result.changes ?? 0 };
       },
-      all: async <T,>(sql: string, params?: unknown[]) => {
+      all: async <T>(sql: string, params?: unknown[]) => {
         const result = await this.turso.query({ ...base, sql, params });
         return (result?.rows ?? []) as unknown as T[];
       },
@@ -1231,9 +1373,8 @@ export class CloudAppHostService {
       );
       if (!ctx) return;
 
-      const { ensureSchema, createBrowserTicket } = await import(
-        "../appFiles/AppFilesService.js"
-      );
+      const { ensureSchema, createBrowserTicket } =
+        await import("../appFiles/AppFilesService.js");
       await ensureSchema(ctx.db);
       res.json(
         await createBrowserTicket(ctx.db, {
@@ -1284,9 +1425,8 @@ export class CloudAppHostService {
       );
       if (!ctx) return;
 
-      const { commitBrowserUpload } = await import(
-        "../appFiles/AppFilesService.js"
-      );
+      const { commitBrowserUpload } =
+        await import("../appFiles/AppFilesService.js");
       res.json(
         await commitBrowserUpload(ctx.db, {
           appId: ctx.appId,
@@ -1314,7 +1454,9 @@ export class CloudAppHostService {
     }
 
     const runtimeAuth =
-      enrichedAuth ?? ((await enrichRuntimeAuthWithPaprApiKey(baseAuth)) ?? baseAuth);
+      enrichedAuth ??
+      (await enrichRuntimeAuthWithPaprApiKey(baseAuth)) ??
+      baseAuth;
     const accessStats = { cacheHit: false as boolean | undefined };
     const callerEmail = this.auth.getSessionEmail(req);
     const access = await validateCachedAccess(
@@ -1398,7 +1540,12 @@ export class CloudAppHostService {
       (await enrichRuntimeAuthWithPaprApiKey(baseAuth)) ?? baseAuth;
 
     const trimmedAppId = requestedAppId?.trim() || undefined;
-    const access = await this.resolveAccess(req, trimmedAppId, runtimeAuth, perf);
+    const access = await this.resolveAccess(
+      req,
+      trimmedAppId,
+      runtimeAuth,
+      perf,
+    );
     if (!access) {
       await this.respondAccessDenied(req, res, runtimeAuth);
       return null;
@@ -1406,7 +1553,9 @@ export class CloudAppHostService {
 
     const appId = trimmedAppId ?? access.appId;
     if (!appId) {
-      res.status(400).json({ error: "appId could not be resolved from request context" });
+      res
+        .status(400)
+        .json({ error: "appId could not be resolved from request context" });
       return null;
     }
 
@@ -1513,25 +1662,54 @@ export class CloudAppHostService {
   }
 
   /** papr.notify on the web: who is asking, for which app, and its published metadata.json (declared kinds). */
-  private async notifyCaller(req: Request): Promise<NotifyCaller | "signed-out" | null> {
+  private async notifyCaller(
+    req: Request,
+  ): Promise<NotifyCaller | "signed-out" | null> {
     const runtimeAuth = this.buildRuntimeAuth(req);
     const token = this.auth.getSessionToken(req);
     if (!runtimeAuth) return null;
     if (!token) return "signed-out";
     const access = await this.resolveAccess(req);
     if (!access?.canRead || !access.appId) return null;
-    const meta = await fetchCachedRuntimeRepoFile(runtimeAuth, "metadata.json").catch(() => null);
+    const meta = await fetchCachedRuntimeRepoFile(
+      runtimeAuth,
+      "metadata.json",
+    ).catch(() => null);
     let appName = runtimeAuth.slug;
-    try { const t = (JSON.parse(meta?.content ?? "{}") as { title?: unknown }).title; if (typeof t === "string" && t.trim()) appName = t.trim(); } catch { /* keep slug */ }
+    try {
+      const t = (JSON.parse(meta?.content ?? "{}") as { title?: unknown })
+        .title;
+      if (typeof t === "string" && t.trim()) appName = t.trim();
+    } catch {
+      /* keep slug */
+    }
     // The app's workspace key, so the notice lands in the app's org (the one its Papr Work pulls).
-    const apiKey = (await enrichRuntimeAuthWithPaprApiKey(runtimeAuth).catch(() => null))?.paprApiKey;
-    return { token, userId: this.auth.getExternalUserId(req), appId: access.appId, appName, metadata: meta?.content ?? null,
-      namespaceId: access.namespaceId ?? runtimeAuth.namespaceId, ...(apiKey ? { apiKey } : {}) };
+    const apiKey = (
+      await enrichRuntimeAuthWithPaprApiKey(runtimeAuth).catch(() => null)
+    )?.paprApiKey;
+    return {
+      token,
+      userId: this.auth.getExternalUserId(req),
+      appId: access.appId,
+      appName,
+      metadata: meta?.content ?? null,
+      namespaceId: access.namespaceId ?? runtimeAuth.namespaceId,
+      ...(apiKey ? { apiKey } : {}),
+    };
   }
 
-  private async notifyPeople(c: NotifyCaller): Promise<{ userId: string; name: string; email: string }[]> {
-    const r = await listMiniAppMembers({ sessionToken: c.token, namespaceId: c.namespaceId });
-    return r.members.map((m) => ({ userId: m.userId, name: m.displayName ?? m.email ?? m.userId, email: m.email ?? "" }));
+  private async notifyPeople(
+    c: NotifyCaller,
+  ): Promise<{ userId: string; name: string; email: string }[]> {
+    const r = await listMiniAppMembers({
+      sessionToken: c.token,
+      namespaceId: c.namespaceId,
+    });
+    return r.members.map((m) => ({
+      userId: m.userId,
+      name: m.displayName ?? m.email ?? m.userId,
+      email: m.email ?? "",
+    }));
   }
 
   private async handleMembers(req: Request, res: Response): Promise<void> {
@@ -1559,7 +1737,9 @@ export class CloudAppHostService {
       }
 
       if (!sessionToken) {
-        res.status(401).json({ error: "Sign in with Papr to list workspace members." });
+        res
+          .status(401)
+          .json({ error: "Sign in with Papr to list workspace members." });
         return;
       }
 
@@ -1614,7 +1794,10 @@ export class CloudAppHostService {
   private async handleAclRead(req: Request, res: Response): Promise<void> {
     try {
       if (!this.enforceDbRateLimit(req, res, "read")) return;
-      const body = (req.body ?? {}) as { appId?: string; sourceId?: string } & Partial<AclReadRequest>;
+      const body = (req.body ?? {}) as {
+        appId?: string;
+        sourceId?: string;
+      } & Partial<AclReadRequest>;
       const ctx = await this.resolveDbAppContext(req, res, body.appId);
       if (!ctx) return;
       const { runtimeAuth, access } = ctx;
@@ -1624,7 +1807,12 @@ export class CloudAppHostService {
       }
       const caller = this.callerFor(req, runtimeAuth, access);
       if (!caller.loggedIn || !caller.userId) {
-        res.status(401).json({ error: "Sign in to read private data.", code: "sign_in_required" });
+        res
+          .status(401)
+          .json({
+            error: "Sign in to read private data.",
+            code: "sign_in_required",
+          });
         return;
       }
       const role = normalizeAppRole(access.role);
@@ -1658,10 +1846,12 @@ export class CloudAppHostService {
       res.json(result);
     } catch (err) {
       const e = err as Error & { status?: number; code?: string };
-      res.status(e instanceof AclReadError ? e.status : (e.status ?? 500)).json({
-        error: e.message,
-        ...(e.code ? { code: e.code } : {}),
-      });
+      res
+        .status(e instanceof AclReadError ? e.status : (e.status ?? 500))
+        .json({
+          error: e.message,
+          ...(e.code ? { code: e.code } : {}),
+        });
     }
   }
 
@@ -1674,7 +1864,12 @@ export class CloudAppHostService {
     const perf = { accessCacheHit: false, configCacheHit: false };
 
     try {
-      const { appId: requestedAppId, sourceId, sql, params } = req.body as {
+      const {
+        appId: requestedAppId,
+        sourceId,
+        sql,
+        params,
+      } = req.body as {
         appId?: string;
         sourceId?: string;
         sql?: string;
@@ -1690,7 +1885,12 @@ export class CloudAppHostService {
       if (!this.enforceDbRateLimit(req, res, "read")) return;
 
       const ctxStarted = performance.now();
-      const ctx = await this.resolveDbAppContext(req, res, requestedAppId, perf);
+      const ctx = await this.resolveDbAppContext(
+        req,
+        res,
+        requestedAppId,
+        perf,
+      );
       accessMs = performance.now() - ctxStarted;
       if (!ctx) return;
       const { runtimeAuth, access, appId } = ctx;
@@ -1702,7 +1902,11 @@ export class CloudAppHostService {
 
       const configStarted = performance.now();
       const configStats = { cacheHit: false as boolean | undefined };
-      const config = await this.loadDataSources(runtimeAuth, "data-sources.json", configStats);
+      const config = await this.loadDataSources(
+        runtimeAuth,
+        "data-sources.json",
+        configStats,
+      );
       configMs = performance.now() - configStarted;
       if (configStats.cacheHit !== undefined) {
         perf.configCacheHit = configStats.cacheHit;
@@ -1781,7 +1985,11 @@ export class CloudAppHostService {
       });
       res.json(result);
     } catch (err) {
-      const e = err as Error & { status?: number; code?: string; table?: string };
+      const e = err as Error & {
+        status?: number;
+        code?: string;
+        table?: string;
+      };
       res.status(e.status ?? 500).json({
         error: e.message,
         ...(e.code ? { code: e.code } : {}),
@@ -1813,10 +2021,18 @@ export class CloudAppHostService {
     let tursoQueryMs = 0;
 
     try {
-      const { appId: requestedAppId, sourceId: batchSourceId, statements } = req.body as {
+      const {
+        appId: requestedAppId,
+        sourceId: batchSourceId,
+        statements,
+      } = req.body as {
         appId?: string;
         sourceId?: string;
-        statements?: Array<{ sourceId?: string; sql?: string; params?: unknown[] }>;
+        statements?: Array<{
+          sourceId?: string;
+          sql?: string;
+          params?: unknown[];
+        }>;
       };
       if (!Array.isArray(statements) || statements.length === 0) {
         res.status(400).json({ error: "non-empty statements[] is required" });
@@ -1855,7 +2071,9 @@ export class CloudAppHostService {
       // source in the batch; any change busts the app's cache up front.
       const distinctSourceIds = [
         ...new Set(
-          statements.map((s) => coalesceBatchSourceId(s.sourceId, batchSourceId)),
+          statements.map((s) =>
+            coalesceBatchSourceId(s.sourceId, batchSourceId),
+          ),
         ),
       ];
       const versionStarted = performance.now();
@@ -1870,7 +2088,12 @@ export class CloudAppHostService {
         });
         if (changed) {
           invalidateDbCacheForApp(runtimeAuth.namespaceId, runtimeAuth.slug);
-          this.publishDbChangedForSource(config, gateSourceId, appId, runtimeAuth);
+          this.publishDbChangedForSource(
+            config,
+            gateSourceId,
+            appId,
+            runtimeAuth,
+          );
           break;
         }
       }
@@ -1879,7 +2102,10 @@ export class CloudAppHostService {
       const results: Array<Record<string, unknown>> = [];
       for (const stmt of statements) {
         try {
-          const effectiveSourceId = coalesceBatchSourceId(stmt.sourceId, batchSourceId);
+          const effectiveSourceId = coalesceBatchSourceId(
+            stmt.sourceId,
+            batchSourceId,
+          );
           const cacheKey = buildDbCacheKey({
             namespaceId: runtimeAuth.namespaceId,
             slug: runtimeAuth.slug,
@@ -1917,7 +2143,11 @@ export class CloudAppHostService {
       }
       res.json({ results });
     } catch (err) {
-      const e = err as Error & { status?: number; code?: string; table?: string };
+      const e = err as Error & {
+        status?: number;
+        code?: string;
+        table?: string;
+      };
       res.status(e.status ?? 500).json({
         error: e.message,
         ...(e.code ? { code: e.code } : {}),
@@ -1940,10 +2170,17 @@ export class CloudAppHostService {
     let accessMs = 0;
     let configMs = 0;
     let tursoWriteMs = 0;
-    const tursoPerf: NonNullable<Parameters<TursoDbAdapter["write"]>[0]["perf"]> = {};
+    const tursoPerf: NonNullable<
+      Parameters<TursoDbAdapter["write"]>[0]["perf"]
+    > = {};
 
     try {
-      const { appId: requestedAppId, sourceId, sql, params } = req.body as {
+      const {
+        appId: requestedAppId,
+        sourceId,
+        sql,
+        params,
+      } = req.body as {
         appId?: string;
         sourceId?: string;
         sql?: string;
@@ -2000,11 +2237,19 @@ export class CloudAppHostService {
         config: configMs,
         turso: tursoWriteMs,
         ...(tursoPerf.execMs !== undefined
-          ? { tclient: tursoPerf.clientMs ?? 0, texec: tursoPerf.execMs, tbump: tursoPerf.bumpMs ?? 0 }
+          ? {
+              tclient: tursoPerf.clientMs ?? 0,
+              texec: tursoPerf.execMs,
+              tbump: tursoPerf.bumpMs ?? 0,
+            }
           : {}),
         inst: HOST_INSTANCE_ID,
         ...(tursoPerf.clientReused !== undefined
-          ? { reuse: tursoPerf.clientReused ? "1" : "0", idle: tursoPerf.idleMs ?? -1, ping: tursoPerf.sincePingMs ?? -1 }
+          ? {
+              reuse: tursoPerf.clientReused ? "1" : "0",
+              idle: tursoPerf.idleMs ?? -1,
+              ping: tursoPerf.sincePingMs ?? -1,
+            }
           : {}),
         ...(tursoPerf.preflightMs !== undefined
           ? { tpre: tursoPerf.preflightMs, tappend: tursoPerf.appendMs ?? -1 }
@@ -2013,7 +2258,11 @@ export class CloudAppHostService {
       });
       res.json(result);
     } catch (err) {
-      const e = err as Error & { status?: number; code?: string; table?: string };
+      const e = err as Error & {
+        status?: number;
+        code?: string;
+        table?: string;
+      };
       res.status(e.status ?? 500).json({
         error: e.message,
         ...(e.code ? { code: e.code } : {}),
@@ -2042,13 +2291,21 @@ export class CloudAppHostService {
     let tursoWriteMs = 0;
 
     try {
-      const { appId: requestedAppId, sourceId: batchSourceId, statements, atomic } =
-        req.body as {
-          appId?: string;
+      const {
+        appId: requestedAppId,
+        sourceId: batchSourceId,
+        statements,
+        atomic,
+      } = req.body as {
+        appId?: string;
+        sourceId?: string;
+        statements?: Array<{
           sourceId?: string;
-          statements?: Array<{ sourceId?: string; sql?: string; params?: unknown[] }>;
-          atomic?: boolean;
-        };
+          sql?: string;
+          params?: unknown[];
+        }>;
+        atomic?: boolean;
+      };
       if (!Array.isArray(statements) || statements.length === 0) {
         res.status(400).json({ error: "non-empty statements[] is required" });
         return;
@@ -2056,7 +2313,9 @@ export class CloudAppHostService {
       if (statements.length > TursoDbAdapter.MAX_WRITE_BATCH) {
         res
           .status(400)
-          .json({ error: `Batch limited to ${TursoDbAdapter.MAX_WRITE_BATCH} statements` });
+          .json({
+            error: `Batch limited to ${TursoDbAdapter.MAX_WRITE_BATCH} statements`,
+          });
         return;
       }
       for (const stmt of statements) {
@@ -2067,7 +2326,8 @@ export class CloudAppHostService {
         assertWriteSql(stmt.sql);
       }
 
-      if (!this.enforceDbRateLimit(req, res, "write", statements.length)) return;
+      if (!this.enforceDbRateLimit(req, res, "write", statements.length))
+        return;
 
       const ctxStarted = performance.now();
       const ctx = await this.resolveDbAppContext(req, res, requestedAppId);
@@ -2120,7 +2380,11 @@ export class CloudAppHostService {
       });
       res.json({ atomic: atomic === true, ...batchResult });
     } catch (err) {
-      const e = err as Error & { status?: number; code?: string; table?: string };
+      const e = err as Error & {
+        status?: number;
+        code?: string;
+        table?: string;
+      };
       res.status(e.status ?? 500).json({
         error: e.message,
         ...(e.code ? { code: e.code } : {}),
@@ -2140,7 +2404,11 @@ export class CloudAppHostService {
 
   private async handleExec(req: Request, res: Response): Promise<void> {
     try {
-      const { appId: requestedAppId, sourceId, sql } = req.body as {
+      const {
+        appId: requestedAppId,
+        sourceId,
+        sql,
+      } = req.body as {
         appId?: string;
         sourceId?: string;
         sql?: string;
@@ -2184,7 +2452,11 @@ export class CloudAppHostService {
       this.publishDbChangedForSource(config, sourceId, appId, runtimeAuth);
       res.json(result);
     } catch (err) {
-      const e = err as Error & { status?: number; code?: string; table?: string };
+      const e = err as Error & {
+        status?: number;
+        code?: string;
+        table?: string;
+      };
       res.status(e.status ?? 500).json({
         error: e.message,
         ...(e.code ? { code: e.code } : {}),
@@ -2201,7 +2473,17 @@ export class CloudAppHostService {
    */
   private async handleMigrate(req: Request, res: Response): Promise<void> {
     try {
-      const { appId: requestedAppId, sourceId, sql, name } = req.body as { appId?: string; sourceId?: string; sql?: string; name?: string };
+      const {
+        appId: requestedAppId,
+        sourceId,
+        sql,
+        name,
+      } = req.body as {
+        appId?: string;
+        sourceId?: string;
+        sql?: string;
+        name?: string;
+      };
       if (!sql) {
         res.status(400).json({ error: "sql is required" });
         return;
@@ -2212,25 +2494,62 @@ export class CloudAppHostService {
       if (!ctx) return;
       const { runtimeAuth, access, appId } = ctx;
       if (!canMigrateSchema(access)) {
-        if (!access.canRead) await this.respondAccessDenied(req, res, runtimeAuth);
-        else res.status(403).json({ error: "Only people who can change the live app (owner, team, maintainers) can change its schema. Contributors propose the change instead.", code: "role_cannot_migrate" });
+        if (!access.canRead)
+          await this.respondAccessDenied(req, res, runtimeAuth);
+        else
+          res
+            .status(403)
+            .json({
+              error:
+                "Only people who can change the live app (owner, team, maintainers) can change its schema. Contributors propose the change instead.",
+              code: "role_cannot_migrate",
+            });
         return;
       }
       const config = await this.loadDataSources(runtimeAuth);
-      const source = await resolveAppDataSource(config, { sourceId, sql, operation: "write" });
+      const source = await resolveAppDataSource(config, {
+        sourceId,
+        sql,
+        operation: "write",
+      });
       if (!source.dbId) {
-        res.status(409).json({ error: "This app keeps its data in an older job database; change its schema in Papr Work.", code: "legacy_job_database" });
+        res
+          .status(409)
+          .json({
+            error:
+              "This app keeps its data in an older job database; change its schema in Papr Work.",
+            code: "legacy_job_database",
+          });
         return;
       }
-      const result = await migrateRuntimeDb(runtimeAuth, { dbId: source.dbId, sql, ...(typeof name === "string" && name.trim() ? { name: name.trim().slice(0, 80) } : {}) });
-      console.info(JSON.stringify({ message: "[CloudAppHost] schema migrate", namespaceId: runtimeAuth.namespaceId, slug: runtimeAuth.slug, dbId: source.dbId, migrationId: result.migrationId ?? null }));
+      const result = await migrateRuntimeDb(runtimeAuth, {
+        dbId: source.dbId,
+        sql,
+        ...(typeof name === "string" && name.trim()
+          ? { name: name.trim().slice(0, 80) }
+          : {}),
+      });
+      console.info(
+        JSON.stringify({
+          message: "[CloudAppHost] schema migrate",
+          namespaceId: runtimeAuth.namespaceId,
+          slug: runtimeAuth.slug,
+          dbId: source.dbId,
+          migrationId: result.migrationId ?? null,
+        }),
+      );
       invalidateDbCacheForApp(runtimeAuth.namespaceId, runtimeAuth.slug);
       this.publishDbChangedForSource(config, sourceId, appId, runtimeAuth);
       res.json(result);
     } catch (err) {
       const e = err as Error & { status?: number; code?: string };
-      const status = err instanceof RuntimeJobAuthoringError ? err.status : (e.status ?? 500);
-      res.status(status).json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
+      const status =
+        err instanceof RuntimeJobAuthoringError
+          ? err.status
+          : (e.status ?? 500);
+      res
+        .status(status)
+        .json({ error: e.message, ...(e.code ? { code: e.code } : {}) });
     }
   }
 
@@ -2261,9 +2580,8 @@ export class CloudAppHostService {
         }
       }
 
-      const { resolveRuntimeVaultClientKeys } = await import(
-        "./memoryRuntimeClient.js"
-      );
+      const { resolveRuntimeVaultClientKeys } =
+        await import("./memoryRuntimeClient.js");
       const result = await resolveRuntimeVaultClientKeys(runtimeAuth, {
         keyNames: body.names,
       });
@@ -2289,7 +2607,10 @@ export class CloudAppHostService {
     });
   }
 
-  private async handleBackendAction(req: Request, res: Response): Promise<void> {
+  private async handleBackendAction(
+    req: Request,
+    res: Response,
+  ): Promise<void> {
     let releaseSlot: () => void = () => {};
     try {
       const action = req.params.action;
@@ -2323,7 +2644,9 @@ export class CloudAppHostService {
       }
 
       const bypassFresh = shouldBypassRepoFileCache(req.headers);
-      const cacheOpts = bypassFresh ? { bypassFresh: true as const } : undefined;
+      const cacheOpts = bypassFresh
+        ? { bypassFresh: true as const }
+        : undefined;
 
       const [dataSources, manifestFile] = await Promise.all([
         this.loadDataSources(runtimeAuth),
@@ -2410,7 +2733,9 @@ export class CloudAppHostService {
       // App setup problems (unknown action, missing keys, ACL) are the
       // publisher's to fix: return 4xx so they don't count as platform 5xx.
       if (status === 403 || status === 404 || status === 424) {
-        console.warn(`[CloudAppHost] backend action ${ref} -> ${status}: ${message}`);
+        console.warn(
+          `[CloudAppHost] backend action ${ref} -> ${status}: ${message}`,
+        );
         res.status(status).json({ error: message });
         return;
       }
@@ -2437,7 +2762,11 @@ export class CloudAppHostService {
     try {
       const runtimeAuth = this.buildRuntimeAuth(req);
       if (!runtimeAuth) {
-        res.status(403).json({ error: "Forbidden — open the app in this browser tab first" });
+        res
+          .status(403)
+          .json({
+            error: "Forbidden — open the app in this browser tab first",
+          });
         return;
       }
 
@@ -2459,11 +2788,19 @@ export class CloudAppHostService {
    * Owner or workspace team only: jobs run as the publisher with the publisher's keys.
    * Memory checks the same rule again and writes the job's files and record.
    */
-  private async handleJobAuthoring(req: Request, res: Response, op: "get" | "save"): Promise<void> {
+  private async handleJobAuthoring(
+    req: Request,
+    res: Response,
+    op: "get" | "save",
+  ): Promise<void> {
     try {
       const runtimeAuth = await this.memoryRuntimeAuth(req);
       if (!runtimeAuth) {
-        res.status(403).json({ error: "Forbidden — open the app in this browser tab first" });
+        res
+          .status(403)
+          .json({
+            error: "Forbidden — open the app in this browser tab first",
+          });
         return;
       }
       const access = await this.resolveAccess(req);
@@ -2472,7 +2809,13 @@ export class CloudAppHostService {
         return;
       }
       if (!canAuthorJobs(access)) {
-        res.status(403).json({ error: "Only the app's owner or team can see job code or create and change jobs.", code: "role_cannot_author_jobs" });
+        res
+          .status(403)
+          .json({
+            error:
+              "Only the app's owner or team can see job code or create and change jobs.",
+            code: "role_cannot_author_jobs",
+          });
         return;
       }
       if (op === "get") {
@@ -2484,13 +2827,24 @@ export class CloudAppHostService {
         res.json(await getRuntimeJob(runtimeAuth, jobId));
         return;
       }
-      const { jobId, ...spec } = (req.body ?? {}) as RuntimeJobSpec & { jobId?: string };
+      const { jobId, ...spec } = (req.body ?? {}) as RuntimeJobSpec & {
+        jobId?: string;
+      };
       if (jobId !== undefined && !/^[A-Za-z0-9_-]{1,64}$/.test(String(jobId))) {
         res.status(400).json({ error: "Invalid job id" });
         return;
       }
       const result = await saveRuntimeJob(runtimeAuth, jobId, spec);
-      console.info(JSON.stringify({ message: "[CloudAppHost] job saved", namespaceId: runtimeAuth.namespaceId, slug: runtimeAuth.slug, jobId: (result.job as { id?: string } | undefined)?.id ?? jobId ?? null, created: result.created === true }));
+      console.info(
+        JSON.stringify({
+          message: "[CloudAppHost] job saved",
+          namespaceId: runtimeAuth.namespaceId,
+          slug: runtimeAuth.slug,
+          jobId:
+            (result.job as { id?: string } | undefined)?.id ?? jobId ?? null,
+          created: result.created === true,
+        }),
+      );
       res.json(result);
     } catch (err) {
       const status = err instanceof RuntimeJobAuthoringError ? err.status : 500;
@@ -2508,7 +2862,11 @@ export class CloudAppHostService {
 
       const runtimeAuth = await this.memoryRuntimeAuth(req);
       if (!runtimeAuth) {
-        res.status(403).json({ error: "Forbidden — open the app in this browser tab first" });
+        res
+          .status(403)
+          .json({
+            error: "Forbidden — open the app in this browser tab first",
+          });
         return;
       }
 
@@ -2551,16 +2909,19 @@ export class CloudAppHostService {
   private jobRunRequiresSignIn(runtimeAuth: AppRuntimeRouteAuth): boolean {
     return Boolean(
       runtimeAuth.shareToken &&
-        !runtimeAuth.sessionToken &&
-        !runtimeAuth.paprApiKey,
+      !runtimeAuth.sessionToken &&
+      !runtimeAuth.paprApiKey,
     );
   }
 
   private respondJobRunSignInRequired(req: Request, res: Response): void {
     const runtimeAuth = this.buildRuntimeAuth(req);
-    const returnTo = resolveCloudAuthReturnToFromRequest(req, runtimeAuth
-      ? { namespaceId: runtimeAuth.namespaceId, slug: runtimeAuth.slug }
-      : undefined);
+    const returnTo = resolveCloudAuthReturnToFromRequest(
+      req,
+      runtimeAuth
+        ? { namespaceId: runtimeAuth.namespaceId, slug: runtimeAuth.slug }
+        : undefined,
+    );
     res.status(403).json({
       error:
         "Sign in to Papr to run agent jobs from this app. Invite links can use the app UI and backend actions, but AI jobs require a Papr account.",
@@ -2570,18 +2931,32 @@ export class CloudAppHostService {
   }
 
   /** "Open in Papr Work": one-time papr:// link for a signed-in visitor (null → download page). */
-  private async handleDesktopHandoff(req: Request, res: Response): Promise<void> {
+  private async handleDesktopHandoff(
+    req: Request,
+    res: Response,
+  ): Promise<void> {
     const downloadUrl = "https://papr.ai/download";
     try {
       const runtimeAuth = this.buildRuntimeAuth(req);
       if (!runtimeAuth) {
-        res.status(403).json({ error: "Forbidden — open the app in this browser tab first" });
+        res
+          .status(403)
+          .json({
+            error: "Forbidden — open the app in this browser tab first",
+          });
         return;
       }
-      const view = typeof req.body?.view === "string" ? req.body.view.slice(0, 120) : undefined;
+      const view =
+        typeof req.body?.view === "string"
+          ? req.body.view.slice(0, 120)
+          : undefined;
       const link = await createDesktopHandoff(runtimeAuth, view);
       res.setHeader("Cache-Control", "no-store");
-      res.json({ url: link?.url ?? null, expiresAt: link?.expiresAt ?? null, downloadUrl });
+      res.json({
+        url: link?.url ?? null,
+        expiresAt: link?.expiresAt ?? null,
+        downloadUrl,
+      });
     } catch {
       res.json({ url: null, downloadUrl });
     }
@@ -2607,19 +2982,27 @@ export class CloudAppHostService {
       })
       .catch((err: unknown) => {
         if (err instanceof RuntimeDesktopRequiredError) {
-          publishJobStatusChanged({ jobId: input.jobId, status: "failed", error: err.body.message });
+          publishJobStatusChanged({
+            jobId: input.jobId,
+            status: "failed",
+            error: err.body.message,
+          });
           return;
         }
         if (isRuntimeWaitTimeout(err)) {
           // The run is still going on the memory server (e.g. a sandbox node is
           // starting). Follow it by status rather than report a false failure.
-          console.warn(`[CloudAppHost] /api/jobs/run still running after wait, tracking ${input.jobId}`);
+          console.warn(
+            `[CloudAppHost] /api/jobs/run still running after wait, tracking ${input.jobId}`,
+          );
           void trackRuntimeJobUntilDone({
             jobId: input.jobId,
             startedAt,
             getStatus: async () => {
               const job = await getRuntimeJobStatus(runtimeAuth, input.jobId);
-              return job ? { ...job, error: (job as { error?: string | null }).error } : null;
+              return job
+                ? { ...job, error: (job as { error?: string | null }).error }
+                : null;
             },
             onDone: (job) => {
               // Memory publishes the result itself when push is live.
@@ -2633,7 +3016,9 @@ export class CloudAppHostService {
               });
             },
             onGiveUp: () => {
-              console.warn(`[CloudAppHost] stopped tracking ${input.jobId}: no final status`);
+              console.warn(
+                `[CloudAppHost] stopped tracking ${input.jobId}: no final status`,
+              );
             },
           });
           return;
@@ -2671,7 +3056,11 @@ export class CloudAppHostService {
 
       const runtimeAuth = this.buildRuntimeAuth(req);
       if (!runtimeAuth) {
-        res.status(403).json({ error: "Forbidden — open the app in this browser tab first" });
+        res
+          .status(403)
+          .json({
+            error: "Forbidden — open the app in this browser tab first",
+          });
         return;
       }
 
@@ -2715,12 +3104,23 @@ export class CloudAppHostService {
       if (body.wait !== true) {
         // Fire-and-forget would return "running" before memory's 409, so check
         // placement first and answer "needs Papr Work desktop" synchronously.
-        const summary = await getRuntimeJobStatus(runtimeAuth, body.jobId).catch(() => null);
+        const summary = await getRuntimeJobStatus(
+          runtimeAuth,
+          body.jobId,
+        ).catch(() => null);
         if (summary?.executionCapability === "local-only") {
           // Memory answers fast either way: it queues the run on the owner's Mac when
           // Papr Work is open there, or refuses with "needs Papr Work desktop" (409, caught below).
-          const queued = await runRuntimeJob(runtimeAuth, { ...jobInput, tier: "sandbox" });
-          res.json({ jobId: queued.jobId, status: queued.status, lastOutput: queued.lastOutput, backend: queued.backend });
+          const queued = await runRuntimeJob(runtimeAuth, {
+            ...jobInput,
+            tier: "sandbox",
+          });
+          res.json({
+            jobId: queued.jobId,
+            status: queued.status,
+            lastOutput: queued.lastOutput,
+            backend: queued.backend,
+          });
           return;
         }
         this.runRuntimeJobInBackground(runtimeAuth, jobInput);
@@ -2777,13 +3177,12 @@ export class CloudAppHostService {
     req: Request,
     res: Response,
   ): Promise<void> {
-    if (!this.verifyCloudAppHostInternalKey(req, res)) {
+    if (!(await this.verifyCloudAppHostInternalKey(req, res))) {
       return;
     }
 
-    const { parseAppRepoCommittedPayload } = await import(
-      "../syncV3/appRepoCommittedInbound.js"
-    );
+    const { parseAppRepoCommittedPayload } =
+      await import("../syncV3/appRepoCommittedInbound.js");
     const event = parseAppRepoCommittedPayload(req.body);
     if (!event) {
       res.status(400).json({ error: "Invalid app-repo-committed payload" });
@@ -2791,9 +3190,8 @@ export class CloudAppHostService {
     }
 
     try {
-      const { receiveAppRepoCommittedEvent } = await import(
-        "../syncV3/appRepoRevisionSubscriber.js"
-      );
+      const { receiveAppRepoCommittedEvent } =
+        await import("../syncV3/appRepoRevisionSubscriber.js");
       await receiveAppRepoCommittedEvent(event);
 
       // Learned from this instance's own access checks; the memory lookup is
@@ -2818,7 +3216,9 @@ export class CloudAppHostService {
     }
   }
 
-  private async resolvePublishSlugForApp(appId: string): Promise<string | null> {
+  private async resolvePublishSlugForApp(
+    appId: string,
+  ): Promise<string | null> {
     try {
       const resp = await runtimeFetch(
         `${getMemoryServerBaseUrl()}/v1/cloud/apps/publish/${encodeURIComponent(appId)}`,
@@ -2832,7 +3232,10 @@ export class CloudAppHostService {
       if (!resp.ok) {
         return null;
       }
-      const payload = (await resp.json()) as { slug?: string; enabled?: boolean };
+      const payload = (await resp.json()) as {
+        slug?: string;
+        enabled?: boolean;
+      };
       if (payload.enabled === false) {
         return null;
       }
@@ -2843,8 +3246,11 @@ export class CloudAppHostService {
     }
   }
 
-  private handleInternalAppAccessUpdated(req: Request, res: Response): void {
-    if (!this.verifyCloudAppHostInternalKey(req, res)) {
+  private async handleInternalAppAccessUpdated(
+    req: Request,
+    res: Response,
+  ): Promise<void> {
+    if (!(await this.verifyCloudAppHostInternalKey(req, res))) {
       return;
     }
 
@@ -2895,11 +3301,15 @@ export class CloudAppHostService {
     req: Request,
     res: Response,
   ): Promise<void> {
-    if (!this.verifyCloudAppHostInternalKey(req, res)) {
+    if (!(await this.verifyCloudAppHostInternalKey(req, res))) {
       return;
     }
 
-    const body = req.body as { namespaceId?: string; slug?: string; commitSha?: string };
+    const body = req.body as {
+      namespaceId?: string;
+      slug?: string;
+      commitSha?: string;
+    };
     const namespaceId = body.namespaceId?.trim();
     const slug = body.slug?.trim();
     if (!namespaceId || !slug) {
@@ -2935,22 +3345,65 @@ export class CloudAppHostService {
     res.json({ ok: true, cacheInvalidated: true });
   }
 
-  private verifyCloudAppHostInternalKey(req: Request, res: Response): boolean {
-    // _PREVIOUS is set only during a key rotation (see docs/security/host-key-rotation.md).
-    const accepted = [
-      getServiceSecret("PAPR_CLOUD_APP_HOST_KEY"),
-      process.env.PAPR_CLOUD_APP_HOST_KEY_PREVIOUS?.trim(),
-    ].filter((k): k is string => Boolean(k));
-    const providedKey = String(req.headers["x-cloud-app-host-key"] ?? "").trim();
-    if (accepted.length === 0 || !providedKey || !accepted.includes(providedKey)) {
+  /** Shared key, plus a Google identity token from our service accounts (googleIdToken.ts). */
+  private async verifyCloudAppHostInternalKey(
+    req: Request,
+    res: Response,
+  ): Promise<boolean> {
+    if (!this.verifyCloudAppHostInternalKeyOnly(req, res)) {
+      return false;
+    }
+    const mode = internalIdTokenMode();
+    if (mode === "off") {
+      return true;
+    }
+    const check = await checkInternalCaller(req.header("authorization"));
+    if (check.ok) {
+      return true;
+    }
+    console.warn(
+      JSON.stringify({
+        event: "internal_id_token_rejected",
+        mode,
+        path: req.path,
+        reason: check.reason,
+      }),
+    );
+    if (mode === "enforce") {
       res.status(401).json({ error: "Unauthorized" });
       return false;
     }
     return true;
   }
 
-  private handleInternalDbChanged(req: Request, res: Response): void {
-    if (!this.verifyCloudAppHostInternalKey(req, res)) {
+  private verifyCloudAppHostInternalKeyOnly(
+    req: Request,
+    res: Response,
+  ): boolean {
+    // _PREVIOUS is set only during a key rotation (see docs/security/host-key-rotation.md).
+    const accepted = [
+      getServiceSecret("PAPR_CLOUD_APP_HOST_KEY"),
+      process.env.PAPR_CLOUD_APP_HOST_KEY_PREVIOUS?.trim(),
+    ].filter((k): k is string => Boolean(k));
+    const providedKey = String(
+      req.headers["x-cloud-app-host-key"] ?? "",
+    ).trim();
+    if (
+      accepted.length === 0 ||
+      !providedKey ||
+      !accepted.includes(providedKey)
+    ) {
+      res.status(401).json({ error: "Unauthorized" });
+      return false;
+    }
+    return true;
+  }
+
+  private async handleInternalDbChanged(
+    req: Request,
+    res: Response,
+  ): Promise<void> {
+    if (!(await this.verifyCloudAppHostInternalKey(req, res))) {
       return;
     }
 
@@ -3059,10 +3512,7 @@ export class CloudAppHostService {
         return;
       }
 
-      if (
-        requestedPath === "backend" ||
-        requestedPath.startsWith("backend/")
-      ) {
+      if (requestedPath === "backend" || requestedPath.startsWith("backend/")) {
         res.status(404).send("Not found");
         return;
       }
@@ -3074,7 +3524,10 @@ export class CloudAppHostService {
       }
 
       const access = await this.resolveAccess(req);
-      if (requestedPath === "opengraph-icon" || requestedPath === "opengraph-image") {
+      if (
+        requestedPath === "opengraph-icon" ||
+        requestedPath === "opengraph-image"
+      ) {
         await this.handleOpenGraphIcon(
           req,
           res,
@@ -3086,12 +3539,25 @@ export class CloudAppHostService {
       }
 
       if (requestedPath === CLOUD_APP_MANIFEST_PATH) {
-        await this.handleWebAppManifest(req, res, runtimeAuth, access?.canRead === true);
+        await this.handleWebAppManifest(
+          req,
+          res,
+          runtimeAuth,
+          access?.canRead === true,
+        );
         return;
       }
 
-      if (requestedPath === "papr-cover" || requestedPath === "papr-cover-video") {
-        await this.handleSharedCover(res, runtimeAuth, access?.canRead === true, requestedPath === "papr-cover-video");
+      if (
+        requestedPath === "papr-cover" ||
+        requestedPath === "papr-cover-video"
+      ) {
+        await this.handleSharedCover(
+          res,
+          runtimeAuth,
+          access?.canRead === true,
+          requestedPath === "papr-cover-video",
+        );
         return;
       }
 
@@ -3154,7 +3620,11 @@ export class CloudAppHostService {
       canReadRepo,
       publishedApp: published,
     });
-    const iconSvg = await resolvePreviewIconSvg(runtimeAuth, canReadRepo, published);
+    const iconSvg = await resolvePreviewIconSvg(
+      runtimeAuth,
+      canReadRepo,
+      published,
+    );
     const returnTo = resolveCloudAuthReturnToFromRequest(req, {
       namespaceId: runtimeAuth.namespaceId,
       slug: runtimeAuth.slug,
@@ -3167,13 +3637,21 @@ export class CloudAppHostService {
       visibility: published?.visibility,
     });
     // Workspace brand: the gate's accent (Continue button, links) follows --brand-primary.
-    const brandTag = await getPublishedBrandStyleTag(runtimeAuth.namespaceId).catch(() => "");
+    const brandTag = await getPublishedBrandStyleTag(
+      runtimeAuth.namespaceId,
+    ).catch(() => "");
     res
       .status(200)
       .setHeader("Content-Type", "text/html; charset=utf-8")
       .send(
         injectBrandStyleTag(
-          buildShareGateLandingHtml(meta, loginUrl, presentation, iconSvg, signupUrl),
+          buildShareGateLandingHtml(
+            meta,
+            loginUrl,
+            presentation,
+            iconSvg,
+            signupUrl,
+          ),
           brandTag,
         ),
       );
@@ -3193,13 +3671,22 @@ export class CloudAppHostService {
       res.status(404).send("Not found");
       return;
     }
-    const pointerFile = await fetchCachedRuntimeRepoFile(runtimeAuth, "papr-cover.json").catch(() => null);
+    const pointerFile = await fetchCachedRuntimeRepoFile(
+      runtimeAuth,
+      "papr-cover.json",
+    ).catch(() => null);
     if (pointerFile) {
       try {
-        const pointer = JSON.parse(pointerFile.content) as { url?: unknown; videoUrl?: unknown };
+        const pointer = JSON.parse(pointerFile.content) as {
+          url?: unknown;
+          videoUrl?: unknown;
+        };
         // papr-cover-video: the owner-shared preview loop (MP4), when there is one.
         if (video) {
-          if (typeof pointer.videoUrl === "string" && /^https:\/\//.test(pointer.videoUrl)) {
+          if (
+            typeof pointer.videoUrl === "string" &&
+            /^https:\/\//.test(pointer.videoUrl)
+          ) {
             res.setHeader("Cache-Control", "public, max-age=300");
             res.redirect(302, pointer.videoUrl);
           } else {
@@ -3207,7 +3694,10 @@ export class CloudAppHostService {
           }
           return;
         }
-        if (typeof pointer.url === "string" && /^https:\/\//.test(pointer.url)) {
+        if (
+          typeof pointer.url === "string" &&
+          /^https:\/\//.test(pointer.url)
+        ) {
           res.setHeader("Cache-Control", "public, max-age=300");
           res.redirect(302, pointer.url);
           return;
@@ -3220,8 +3710,15 @@ export class CloudAppHostService {
       res.status(404).send("Not found");
       return;
     }
-    const file = await fetchCachedRuntimeRepoFile(runtimeAuth, "papr-cover.txt").catch(() => null);
-    const m = file ? /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/s.exec(file.content.trim()) : null;
+    const file = await fetchCachedRuntimeRepoFile(
+      runtimeAuth,
+      "papr-cover.txt",
+    ).catch(() => null);
+    const m = file
+      ? /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/s.exec(
+          file.content.trim(),
+        )
+      : null;
     if (!m) {
       res.status(404).send("Not found");
       return;
@@ -3239,10 +3736,16 @@ export class CloudAppHostService {
     shape: "icon" | "card" = "icon",
   ): Promise<void> {
     const iconSource = await resolvePreviewIconSource(runtimeAuth, canReadRepo);
-    let { body, contentType } =
-      await rasterizePreviewIconForOpenGraph(iconSource, shape);
+    let { body, contentType } = await rasterizePreviewIconForOpenGraph(
+      iconSource,
+      shape,
+    );
     // Web App Manifest asks for a true 192×192 alongside the 512×512.
-    if (shape === "icon" && _req.query["size"] === "192" && contentType === "image/png") {
+    if (
+      shape === "icon" &&
+      _req.query["size"] === "192" &&
+      contentType === "image/png"
+    ) {
       try {
         const sharp = (await import("sharp")).default;
         body = await sharp(body).resize(192, 192).png().toBuffer();
@@ -3319,7 +3822,9 @@ export class CloudAppHostService {
       );
       if (!transpileResult.success) {
         const location =
-          transpileResult.line !== undefined ? ` at line ${transpileResult.line}` : "";
+          transpileResult.line !== undefined
+            ? ` at line ${transpileResult.line}`
+            : "";
         res
           .status(500)
           .send(
@@ -3332,8 +3837,12 @@ export class CloudAppHostService {
       transpiled = true;
     }
 
-    const versioned = typeof req.query?.v === "string" && req.query.v.length > 0;
-    const cachePolicy = cacheControlForAppAsset(requestedPath, { transpiled, versioned });
+    const versioned =
+      typeof req.query?.v === "string" && req.query.v.length > 0;
+    const cachePolicy = cacheControlForAppAsset(requestedPath, {
+      transpiled,
+      versioned,
+    });
     if (cachePolicy) {
       res.setHeader("Cache-Control", cachePolicy.cacheControl);
       if (cachePolicy.cdnCacheControl) {
@@ -3355,7 +3864,9 @@ export class CloudAppHostService {
     const publicBaseUrl = getCloudAppPublicBaseUrl(req);
     // Workspace brand: same --brand-* tag the desktop adds. Fetched alongside the
     // bundle so it adds no wait; a failed lookup just means no brand tag.
-    const brandTagPromise = getPublishedBrandStyleTag(runtimeAuth.namespaceId).catch(() => "");
+    const brandTagPromise = getPublishedBrandStyleTag(
+      runtimeAuth.namespaceId,
+    ).catch(() => "");
     const [bundle, previewMeta] = await Promise.all([
       prefetchIndexHtmlRepoFiles(runtimeAuth, { bypassFresh }),
       resolveCloudAppPreviewMeta({
@@ -3410,8 +3921,13 @@ export class CloudAppHostService {
     if (revision) {
       // Everything else the page links (plain .css/.js/.svg) gets the publish
       // revision too, so a new publish is a new URL — no stale hour-long cache.
-      const { appendStaticAssetCacheBusters } = await import("../../utils/miniAppBuild.js");
-      content = appendStaticAssetCacheBusters(content, revision, bundle.fileVersion ?? undefined);
+      const { appendStaticAssetCacheBusters } =
+        await import("../../utils/miniAppBuild.js");
+      content = appendStaticAssetCacheBusters(
+        content,
+        revision,
+        bundle.fileVersion ?? undefined,
+      );
     }
 
     if (access) {
