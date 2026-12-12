@@ -50,6 +50,8 @@ const SONNET_5_5 = "claude-sonnet-5-5";
 
 const OPUS_5_5 = "claude-opus-5-5";
 const ASTRA = "gpt-6-astra";
+/** The Astra the picker defaults to now (GPT-6.3, Issue #1583). */
+const CURRENT_ASTRA = "gpt-6-3-astra";
 
 const repoRoot = join(__dirname, "../..");
 const read = (rel: string) => readFileSync(join(repoRoot, rel), "utf8");
@@ -102,7 +104,9 @@ describe("registry", () => {
   it("offers both in the default picker and upgrades existing users", () => {
     expect(PICKER_DEFAULT_MODEL_IDS).toContain(SONNET_5_5);
     expect(PICKER_DEFAULT_MODEL_IDS).toContain(OPUS_5_5);
-    expect(PICKER_DEFAULT_MODEL_IDS).toContain(ASTRA);
+    // GPT-6.3 Astra took Astra's default slot (Issue #1583); the upgrade
+    // path for pre-Opus-5.5 lists must land on the current Astra.
+    expect(PICKER_DEFAULT_MODEL_IDS).toContain(CURRENT_ASTRA);
 
     // Without the migration branch a user who never edited their picker keeps
     // the old list forever and never sees either model.
@@ -115,7 +119,7 @@ describe("registry", () => {
       ...PRE_OPUS_5_5_PICKER_DEFAULT_MODEL_IDS,
     ]);
     expect(migrated).toContain(OPUS_5_5);
-    expect(migrated).toContain(ASTRA);
+    expect(migrated).toContain(CURRENT_ASTRA);
   });
 
   it("upgrades a saved list that still holds an effort variant", () => {
@@ -127,7 +131,7 @@ describe("registry", () => {
     );
     const migrated = migrateEnabledPickerModelIds(withVariant);
     expect(migrated).toContain(OPUS_5_5);
-    expect(migrated).toContain(ASTRA);
+    expect(migrated).toContain(CURRENT_ASTRA);
   });
 
   it("upgrades Sonnet 5 to 5.5 in a short hand-picked list", () => {
