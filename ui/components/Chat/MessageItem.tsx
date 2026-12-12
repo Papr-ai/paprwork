@@ -42,7 +42,6 @@ import {
 } from "./KeyRequestCard";
 import { MiniChatCard } from "./MiniChatCard";
 import { GoogleDataBlockedCard, parseGoogleDataBlocked, type GoogleDataBlockedData } from "./GoogleDataBlockedCard";
-import { AskUserCard, parseAskUser, type AskUserData } from "./AskUserCard";
 import { Markdown } from "../common/Markdown";
 import { MessageAttachments } from "./MessageAttachments";
 import "./MessageAttachments.css";
@@ -111,7 +110,6 @@ function renderSequence(
   connectionPaused = false,
   isFinishingWork = false,
   delegationFollowUps: ChatMessage[] = [],
-  askOpen = false,
   isKeyDocked: (k: { name: string; status?: string }) => boolean = () => false,
 ): React.ReactNode {
 
@@ -187,7 +185,6 @@ function renderSequence(
       string,
       Parameters<typeof KeyRequestCard>[0]["data"]
     >();
-    let askUserData: AskUserData | null = null;
     let googleBlocked: GoogleDataBlockedData | null = null;
     const generatedMediaItems: GeneratedMediaGalleryItem[] = [];
     // Track which jobs/delegations we've already added to exploringItems (to prevent duplicates)
@@ -277,10 +274,6 @@ function renderSequence(
           if (planData) {
             planCardMap.set(planData.planId, planData);
           }
-        }
-
-        if (toolName === "ask_user" && toolCall.result) {
-          askUserData = parseAskUser(toolCall.result) ?? askUserData;
         }
 
         // Gmail/Drive refused (model may train on it) — one card per message
@@ -512,10 +505,7 @@ function renderSequence(
       });
     }
 
-    // Open questions are docked above the composer; history keeps the answered copy.
-    if (askUserData && !askOpen) {
-      elements.push(<AskUserCard key="ask-user" data={askUserData} chatId={chatId} open={askOpen} />);
-    }
+    // Open questions are docked above the composer; once answered, the user's reply is the record.
 
     if (googleBlocked) {
       elements.push(<GoogleDataBlockedCard key="google-data-blocked" data={googleBlocked} chatId={chatId} />);
@@ -893,7 +883,6 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
             connectionPaused && !!message.isStreaming,
             isFinishingWork && !!message.isStreaming,
             delegationFollowUps,
-            askOpen,
             isKeyDocked,
           )
         ) : (
@@ -962,12 +951,6 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
               })()}
 
             {mentionCards.map((d) => <MentionCard key={`mention-${d.itemId}`} data={d} chatId={chatId} />)}
-
-            {!isUser && !askOpen && !message.sequence?.length && (() => {
-              const call = [...(message.toolCalls ?? [])].reverse().find((t) => (t.toolName ?? (t as { name?: string }).name) === "ask_user" && t.result);
-              const ask = call ? parseAskUser(call.result) : null;
-              return ask ? <AskUserCard data={ask} chatId={chatId} open={askOpen} /> : null;
-            })()}
 
             {/* Tool calls - only for assistant messages */}
             {!isUser && !isMention && message.toolCalls && message.toolCalls.length > 0 && (
