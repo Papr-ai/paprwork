@@ -9,6 +9,7 @@ import {
   isImageAttachment,
   loadAttachmentPreviewSrc,
 } from "../../utils/messageAttachments";
+import { useAttachmentUploadStore } from "../../stores/attachmentUploadStore";
 import "./MessageAttachments.css";
 
 interface MessageAttachmentsProps {
@@ -120,35 +121,35 @@ function AttachmentImageThumb({ attachment }: { attachment: MessageAttachment })
   );
 }
 
+function UploadBadge({ filePath }: { filePath?: string }) {
+  const status = useAttachmentUploadStore((s) => (filePath ? s.byPath[filePath] : undefined));
+  if (status !== "uploading") return null;
+  return <span className="message-attachment__busy" role="status" aria-label="Uploading"><i /></span>;
+}
+
 export function MessageAttachments({ attachments }: MessageAttachmentsProps) {
   if (attachments.length === 0) return null;
+  const images = attachments.filter((a) => isImageAttachment(a) && a.filePath);
+  const files = attachments.filter((a) => !images.includes(a));
 
   return (
     <div className="message-attachments" data-testid="message-attachments">
-      {attachments.map((attachment) => {
-        const showPreview =
-          isImageAttachment(attachment) && Boolean(attachment.filePath);
-
-        return (
-          <div key={attachment.id} className="message-attachment">
-            {showPreview ? (
-              <AttachmentImageThumb attachment={attachment} />
-            ) : (
-              <span className="message-attachment__icon">
-                <AttachmentIcon attachment={attachment} />
-              </span>
-            )}
-            <span className="message-attachment__meta">
-              <span className="message-attachment__name" title={attachment.name}>
-                {attachment.name}
-              </span>
-              <span className="message-attachment__kind">
-                {attachmentKindLabel(attachment)}
-              </span>
-            </span>
-          </div>
-        );
-      })}
+      {images.map((a) => (
+        <div key={a.id} className="message-attachment message-attachment--image" title={a.name}>
+          <AttachmentImageThumb attachment={a} />
+          <UploadBadge filePath={a.filePath} />
+        </div>
+      ))}
+      {files.map((a) => (
+        <div key={a.id} className="message-attachment" title={a.name}>
+          <span className="message-attachment__icon">
+            <AttachmentIcon attachment={a} />
+          </span>
+          <span className="message-attachment__name">{a.name}</span>
+          <span className="message-attachment__kind">{attachmentKindLabel(a)}</span>
+          <UploadBadge filePath={a.filePath} />
+        </div>
+      ))}
     </div>
   );
 }
