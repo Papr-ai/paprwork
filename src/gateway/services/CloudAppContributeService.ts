@@ -23,7 +23,7 @@ import {
 } from "./cloudSync/resolveAppDependentJobs.js";
 import { resolveMigrationRootFromDbPath } from "./jobs/databaseMigrations.js";
 import { applyIdRemapsToDirectory } from "../utils/applyIdRemaps.js";
-import { isProposalExcludedAppPath } from "./cloudSync/contributeProposalPaths.js";
+import { isBuildOutputAppPath, isProposalExcludedAppPath } from "./cloudSync/contributeProposalPaths.js";
 import { mergeContributeDataIndexesIntoRepo } from "./cloudSync/contributeDataIndexMerge.js";
 import { buildProposalChangeSet, type ProposalTree } from "./cloudSync/contributeChangeSet.js";
 import {
@@ -971,7 +971,31 @@ async function pushContributeBranch(
 
     // Same check GitHub will do on approve, done before anything is sent:
     // edits that overlap lines the publisher changed since the base.
-    const conflicts = await previewMergeConflicts(repoDir, "origin/main", "HEAD", env);
+    let conflicts = await previewMergeConflicts(repoDir, "origin/main", "HEAD", env);
+    if (conflicts && conflicts.length > 0 && opts.includeBuildOutputs) {
+      // Build outputs (dist/, __papr__/app-meta.json, backend/bundle.json)
+      // change on every publish by either side, so a direct publish always
+      // "overlaps" them once the owner has published since the base. They are
+      // rebuilt from this copy's sources, so this copy's version is right:
+      // merge the publisher's main in, keeping ours for those files only.
+      const appDir = appSourceRepoRelativeDir(prepare.repoPath, prepare.targetAppId);
+      const isBuildOutput = (p: string) => {
+        const rel = appDir === "." ? p : p.startsWith(`${appDir}/`) ? p.slice(appDir.length + 1) : null;
+        return rel !== null && isBuildOutputAppPath(rel);
+      };
+      const real = conflicts.filter((p) => !isBuildOutput(p));
+      if (real.length === 0) {
+        await runCommand(
+          "git",
+          ["merge", "--no-edit", "-X", "ours", "-m", `contrib: take publisher main, keep this build (${conflicts.length} build files)`, "origin/main"],
+          { cwd: repoDir, env },
+        );
+        console.info(`[CloudContribute] kept this copy's build outputs over the publisher's: ${conflicts.join(", ")}`);
+        conflicts = await previewMergeConflicts(repoDir, "origin/main", "HEAD", env);
+      } else {
+        conflicts = real;
+      }
+    }
     if (conflicts && conflicts.length > 0) {
       throw Object.assign(
         new Error(
