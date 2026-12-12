@@ -3,6 +3,7 @@
  * on the data (Google API Limited Use). One line, one fix link, one Recheck.
  */
 import { useState } from "react";
+import { ensureSettingsTab } from "../../lib/ensureSettingsTab";
 import "./GoogleDataBlockedCard.css";
 
 export interface GoogleDataBlockedData {
@@ -39,18 +40,48 @@ function openUrl(url: string) {
   else window.open(url, "_blank", "noopener");
 }
 
-export function GoogleDataBlockedCard({ data, chatId }: { data: GoogleDataBlockedData; chatId?: string }) {
+export function GoogleDataBlockedCard({
+  data,
+  chatId,
+  onRetry,
+}: {
+  data: GoogleDataBlockedData;
+  chatId?: string;
+  /** Called after Recheck clears the cache. Default: send "Recheck and try again." in the chat. */
+  onRetry?: () => void;
+}) {
   const [checking, setChecking] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
   const name = data.account ? NAME[data.account] : null;
 
-  const signIn = () =>
-    window.dispatchEvent(new CustomEvent("papr:open-settings", { detail: { tab: "models" } }));
+  /**
+   * Claude: the training setting is only readable with a full Claude Code login
+   * (Papr's setup-token can't read it), so open Terminal on `claude auth login`.
+   * ChatGPT: reconnect in Settings. Either way the next step is Recheck, no restart.
+   */
+  const signIn = async () => {
+    if (data.account === "claude") {
+      const r = await window.electronAPI?.oauth?.claude?.openAuthLoginTerminal?.().catch(() => null);
+      const cmd = r?.command ?? "claude auth login";
+      if (r?.success) {
+        setHint("Finish signing in in the Terminal window, then click Recheck.");
+      } else {
+        const copied = await navigator.clipboard?.writeText(cmd).then(() => true, () => false);
+        setHint(`${copied ? "Copied" : "Run"} "${cmd}" — paste it into Terminal, sign in, then click Recheck.`);
+      }
+      return;
+    }
+    ensureSettingsTab({ section: "models" });
+    setHint(`Reconnect ${name ?? "your account"} in Settings, then come back and click Recheck.`);
+  };
 
   /** Forget the cached answer, then retry: a fresh check runs before Gmail/Drive is touched. */
   const recheck = async () => {
     setChecking(true);
     await fetch(`${GATEWAY}/api/google-data/recheck`, { method: "POST" }).catch(() => {});
-    window.dispatchEvent(new CustomEvent("papr-onboarding-send", { detail: { chatId, message: "Recheck and try again." } }));
+    if (onRetry) onRetry();
+    else window.dispatchEvent(new CustomEvent("papr-onboarding-send", { detail: { chatId, message: "Recheck and try again." } }));
+    setChecking(false);
   };
 
   return (
@@ -58,8 +89,8 @@ export function GoogleDataBlockedCard({ data, chatId }: { data: GoogleDataBlocke
       <p className="gdata-card__text">{data.text}</p>
       <div className="gdata-card__actions">
         {data.needsSignIn && name ? (
-          <button type="button" className="gdata-card__btn gdata-card__btn--primary" onClick={signIn}>
-            Sign in to {name}
+          <button type="button" className="gdata-card__btn gdata-card__btn--primary" onClick={() => void signIn()}>
+            {data.account === "claude" ? "Sign in to Claude Code" : `Sign in to ${name}`}
           </button>
         ) : data.fixUrl ? (
           <button type="button" className="gdata-card__btn gdata-card__btn--primary" onClick={() => openUrl(data.fixUrl!)}>
@@ -72,6 +103,7 @@ export function GoogleDataBlockedCard({ data, chatId }: { data: GoogleDataBlocke
           </button>
         )}
       </div>
+      {hint && <p className="gdata-card__hint">{hint}</p>}
     </div>
   );
 }

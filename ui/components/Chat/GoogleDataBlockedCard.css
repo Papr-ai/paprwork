@@ -56,3 +56,18 @@
   background: var(--rail-blue, var(--accent-color));
   filter: brightness(1.08);
 }
+
+.gdata-card__hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--rail-muted, var(--text-secondary));
+}
+
+/* Above the composer when a turn was refused before it started. */
+.gdata-card--composer {
+  margin: 0 auto 8px;
+  width: min(100%, 720px);
+  max-width: none;
+  box-sizing: border-box;
+}

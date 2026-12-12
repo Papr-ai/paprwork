@@ -57,7 +57,9 @@ function blockedForTraining(account: "claude" | "chatgpt", status: TrainingStatu
   }
   const needsSignIn = status.state === "unknown" && status.needsSignIn === true;
   const text = needsSignIn
-    ? `Sign in to ${name} so we can confirm it won't train on your Gmail and Drive data.`
+    ? account === "claude"
+      ? `Sign in to Claude Code once so we can confirm Claude won't train on your Gmail and Drive data.`
+      : `Sign in to ${name} again so we can confirm it won't train on your Gmail and Drive data.`
     : `We couldn't confirm ${name} won't train on your Gmail and Drive data.`;
   return {
     allowed: false,
