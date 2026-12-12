@@ -107,6 +107,7 @@ const RATE_LIMIT_EXHAUSTED_ERROR_CODE = "rate_limit_exhausted";
  */
 const PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE = "provider_quota_exhausted";
 const GOOGLE_DATA_BLOCKED_ERROR_CODE = "google_data_blocked";
+type GoogleDataBlockedData = import("../components/Chat/GoogleDataBlockedCard").GoogleDataBlockedData;
 const RATE_LIMIT_WAIT_TEXT_PATTERN =
   /\n\n_Rate limited — waiting \d+s before retrying…_\n\n/g;
 
@@ -1410,12 +1411,18 @@ export function useAgent() {
 
             if (payload.code === GOOGLE_DATA_BLOCKED_ERROR_CODE) {
               // This chat holds Gmail/Drive content and the picked model may
-              // train on it. The gateway text says what to switch to; show it as-is.
+              // train on it. Show the card (Sign in / Recheck) above the composer,
+              // not the generic error chip, which can't fix it.
               setSending(chatId, false);
               setWaitingForAgentSlot(chatId, false);
               setConnectionPaused(chatId, false);
               setFinishingWork(chatId, false);
-              setError(rawError);
+              const card = (payload as { card?: GoogleDataBlockedData }).card;
+              if (card?.type === "google_data_blocked") {
+                useChatStore.getState().setGoogleDataBlock({ chatId, card });
+              } else {
+                setError(rawError);
+              }
               setLastTurnOutcome(chatId, "providerRefused");
               untrackActiveStream(chatId);
               break;

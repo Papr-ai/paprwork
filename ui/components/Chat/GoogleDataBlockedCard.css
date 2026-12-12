@@ -56,3 +56,58 @@
   background: var(--rail-blue, var(--accent-color));
   filter: brightness(1.08);
 }
+
+.gdata-card__hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--rail-muted, var(--text-secondary));
+}
+
+/* Above the composer when a turn was refused before it started. */
+.gdata-card--composer {
+  margin: 0 auto 8px;
+  width: min(100%, 720px);
+  max-width: none;
+  box-sizing: border-box;
+}
+
+.gdata-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.gdata-card__head .gdata-card__text { flex: 1; }
+.gdata-card__info {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1px solid var(--rail-line, var(--border-color));
+  background: transparent;
+  color: var(--rail-muted, var(--text-secondary));
+  font: italic 600 11px/16px Georgia, serif;
+  padding: 0;
+  cursor: pointer;
+}
+.gdata-card__info:hover,
+.gdata-card__info[aria-expanded="true"] {
+  color: var(--rail-ink, var(--text-primary));
+  background: var(--rail-row-hover, var(--bg-hover));
+}
+.gdata-card__how {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--rail-muted, var(--text-secondary));
+}
+.gdata-card__how ol { margin: 0 0 4px; padding-left: 18px; }
+.gdata-card__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--rail-blue, var(--accent-color));
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.gdata-card__link:hover { text-decoration: underline; }
