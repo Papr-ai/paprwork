@@ -86,7 +86,7 @@ import { shouldBypassRepoFileCache } from "./cloudAppHostRequestCache.js";
 import {
   cloudContextCookieHeaders,
   injectPaprCloudContextMeta,
-  isReservedCloudPathSegment,
+  isPlausibleCloudAppPath,
   resolveCloudRouteContext,
 } from "./cloudAppHostContext.js";
 import { enrichRuntimeAuthWithPaprApiKey } from "./resolveCloudSessionPaprApiKey.js";
@@ -582,7 +582,7 @@ export class CloudAppHostService {
     );
 
     app.get("/:namespaceId/:slug/__papr__/app-revision.json", (req, res) => {
-      if (isReservedCloudPathSegment(req.params.namespaceId)) {
+      if (!isPlausibleCloudAppPath(req.params.namespaceId, req.params.slug)) {
         res.status(404).send("Not found");
         return;
       }
@@ -591,7 +591,7 @@ export class CloudAppHostService {
     });
 
     app.get("/:namespaceId/:slug", (req, res) => {
-      if (isReservedCloudPathSegment(req.params.namespaceId)) {
+      if (!isPlausibleCloudAppPath(req.params.namespaceId, req.params.slug)) {
         res.status(404).send("Not found");
         return;
       }
@@ -600,7 +600,7 @@ export class CloudAppHostService {
     });
 
     app.get("/:namespaceId/:slug/*splat", (req, res) => {
-      if (isReservedCloudPathSegment(req.params.namespaceId)) {
+      if (!isPlausibleCloudAppPath(req.params.namespaceId, req.params.slug)) {
         res.status(404).send("Not found");
         return;
       }

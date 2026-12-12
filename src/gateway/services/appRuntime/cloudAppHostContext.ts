@@ -15,6 +15,21 @@ export function isReservedCloudPathSegment(segment: string): boolean {
   return RESERVED_SEGMENTS.has(segment.toLowerCase());
 }
 
+// Published slugs come from slugifyPublishTitle and the memory server enforces
+// ^[a-z0-9-]{2,64}$; namespace ids are short alphanumeric ids. Anything else
+// (e.g. /smtp/phpinfo.php/ from scanners) can never be an app.
+const CLOUD_SLUG_RE = /^[a-z0-9-]{2,64}$/;
+const CLOUD_NAMESPACE_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** True when the path could address a real app: not reserved, well-formed ids. */
+export function isPlausibleCloudAppPath(namespaceId: string, slug: string): boolean {
+  return (
+    !isReservedCloudPathSegment(namespaceId) &&
+    CLOUD_NAMESPACE_RE.test(namespaceId) &&
+    CLOUD_SLUG_RE.test(slug)
+  );
+}
+
 export function parseCookieHeader(header: string | undefined): Record<string, string> {
   if (!header) return {};
   const cookies: Record<string, string> = {};
