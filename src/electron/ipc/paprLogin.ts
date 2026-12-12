@@ -30,7 +30,7 @@ import {
 } from "./paprHandoff.js";
 import { CustomKeysStorage, SettingsStorage } from "../../core/storage/index.js";
 import { invalidateKeyCache } from "./customKeys.js";
-import { pickUsableApiKey } from "../../core/papr/apiKeyProbe.js";
+import { pickUsableApiKey, probeApiKey } from "../../core/papr/apiKeyProbe.js";
 import {
   activatePaprWorkspaceLocally,
   notifyGatewayWorkspaceSwitch,
@@ -1023,6 +1023,16 @@ const GET_NAMESPACE_API_KEYS = `
           objectId
           key
         }
+      }
+    }
+  }
+`;
+
+const DEACTIVATE_API_KEY = `
+  mutation DeactivateAPIKey($id: ID!) {
+    updateAPIKey(input: { id: $id, fields: { is_active: false } }) {
+      aPIKey {
+        objectId
       }
     }
   }
@@ -2403,16 +2413,39 @@ async function resolveOrgApiKey(
   const keyData = (await runGraphQL(GET_NAMESPACE_API_KEYS, {
     namespaceId,
   })) as {
-    aPIKeys?: { edges?: Array<{ node?: { key?: string } }> };
+    aPIKeys?: {
+      edges?: Array<{ node?: { objectId?: string; key?: string } }>;
+    };
   };
-  const existingKeys = (keyData.aPIKeys?.edges ?? [])
-    .map((e) => e.node?.key)
-    .filter((k): k is string => Boolean(k));
+  const keyNodes = (keyData.aPIKeys?.edges ?? []).flatMap((e) =>
+    e.node?.key ? [{ id: e.node.objectId, key: e.node.key }] : [],
+  );
+  const existingKeys = keyNodes.map((n) => n.key);
+  const rejectedKeys = new Set<string>();
+  const trackingProbe = async (k: string) => {
+    const result = await probeApiKey(k);
+    if (result === "rejected") rejectedKeys.add(k);
+    return result;
+  };
+  // Turn off keys the server rejected so they cannot be used again. Only runs
+  // once a working replacement exists, and never blocks sign-in on failure.
+  const deactivateRejected = async () => {
+    for (const n of keyNodes) {
+      if (!n.id || !rejectedKeys.has(n.key)) continue;
+      try {
+        await runGraphQL(DEACTIVATE_API_KEY, { id: n.id });
+        console.log("[PaprLogin] Deactivated rejected API key", n.id);
+      } catch (error) {
+        console.warn("[PaprLogin] Could not deactivate rejected API key", error);
+      }
+    }
+  };
   // Only reuse a key the server accepts. A key with no developer user is
   // rejected (401) on every cloud call, and reusing it makes sign-in a no-op.
-  const usableKey = await pickUsableApiKey(existingKeys);
+  const usableKey = await pickUsableApiKey(existingKeys, trackingProbe);
   if (usableKey) {
     console.log("[PaprLogin] Reusing existing API key for namespace");
+    await deactivateRejected();
     return {
       apiKey: usableKey,
       organizationId: orgId,
@@ -2444,6 +2477,7 @@ async function resolveOrgApiKey(
     namespaceId,
     workspaceId,
   );
+  await deactivateRejected();
   return { apiKey: newKey, organizationId: orgId, namespaceId, namespaceName };
 }
 
