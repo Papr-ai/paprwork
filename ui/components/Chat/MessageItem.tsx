@@ -9,6 +9,7 @@ import { isLandingFollowUp } from "../../utils/followUpLanding";
 import { LandingStatus } from "./QueuedMessages";
 import type { ChatMessage } from "../../stores/chatStore";
 import { useChatStore } from "../../stores/chatStore";
+import { useCustomKeysStore } from "../../stores/customKeysStore";
 import { UserAvatar } from "../common/UserAvatar";
 import { useProfileStore } from "../../stores/profileStore";
 import { ThinkingCard } from "./ThinkingCard";
@@ -111,6 +112,7 @@ function renderSequence(
   isFinishingWork = false,
   delegationFollowUps: ChatMessage[] = [],
   askOpen = false,
+  isKeyDocked: (k: { name: string; status?: string }) => boolean = () => false,
 ): React.ReactNode {
 
 
@@ -496,7 +498,7 @@ function renderSequence(
     if (keyRequestCardMap.size > 0) {
       keyRequestCardMap.forEach((keyRequestData, keyName) => {
         // Still waiting on the user: the card is docked above the composer (ComposerDock).
-        if (askOpen && keyRequestData.status === "awaiting_user_input") return;
+        if (isKeyDocked(keyRequestData)) return;
         elements.push(
           <KeyRequestCard
             key={`key-request-${keyName}`}
@@ -778,6 +780,11 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
     useChatStore((s) => s.chatStates.get(chatId)?.isFinishingWork) ?? false;
   // Pen's ask_user options stay tappable until the user replies (this is still the last message).
   const askOpen = useChatStore((s) => s.chatStates.get(chatId)?.messages.at(-1)?.id === message.id);
+  // A key request is docked above the composer only while it is unanswered; once the key is
+  // saved the dock drops it, so the thread shows the "saved" receipt instead of nothing.
+  const savedKeys = useCustomKeysStore((s) => s.keys);
+  const isKeyDocked = (k: { name: string; status?: string }) =>
+    askOpen && k.status === "awaiting_user_input" && !savedKeys.some((s) => s.name === k.name);
 
   const copyText = !isUser && !message.isStreaming ? getAssistantCopyText(message) : "";
   const showCopyButton = copyText.length > 0;
@@ -887,6 +894,7 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
             isFinishingWork && !!message.isStreaming,
             delegationFollowUps,
             askOpen,
+            isKeyDocked,
           )
         ) : (
           /* FALLBACK: OLD FORMAT (no sequence) */
@@ -940,7 +948,7 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
                 };
 
                 return Array.from(keyRequestMap.values())
-                  .filter((k) => !(askOpen && k.status === "awaiting_user_input"))
+                  .filter((k) => !isKeyDocked(k))
                   .map((keyRequest) => (
                   <KeyRequestCard
                     key={`key-request-fallback-${keyRequest.name}`}
