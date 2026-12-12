@@ -23,7 +23,7 @@ import {
 } from "./cloudSync/resolveAppDependentJobs.js";
 import { resolveMigrationRootFromDbPath } from "./jobs/databaseMigrations.js";
 import { applyIdRemapsToDirectory } from "../utils/applyIdRemaps.js";
-import { isProposalExcludedAppPath } from "./cloudSync/contributeProposalPaths.js";
+import { isBuildOutputAppPath, isProposalExcludedAppPath } from "./cloudSync/contributeProposalPaths.js";
 import { mergeContributeDataIndexesIntoRepo } from "./cloudSync/contributeDataIndexMerge.js";
 import { buildProposalChangeSet, type ProposalTree } from "./cloudSync/contributeChangeSet.js";
 import {
@@ -41,6 +41,7 @@ import {
   remapJobIdsInContent,
 } from "./cloudSync/contributeJobIdentity.js";
 import {
+  mergeHeldWritesOntoBase,
   previewMergeConflicts,
   readFilesAtCommit,
   resolveBaseCommit,
@@ -604,6 +605,30 @@ async function buildContributeStaging(
   return trees;
 }
 
+/**
+ * lineage.heldFiles in publisher repo paths: app files under the app tree,
+ * `jobs/{id}/{rel}` under that job's tree.
+ */
+export function heldRepoPaths(
+  lineage: Pick<CloudAppLineageFile, "heldFiles"> | null,
+  staged: Array<Pick<StagedProposalTree, "kind" | "repoRelativeDir" | "jobId">>,
+  repoPath: string,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const app = staged.find((t) => t.kind === "app");
+  for (const [key, sha] of Object.entries(lineage?.heldFiles ?? {})) {
+    const job = /^jobs\/([^/]+)\/(.+)$/.exec(key);
+    if (job) {
+      const tree = staged.find((t) => t.kind === "job" && t.jobId === job[1]);
+      const dir = tree?.repoRelativeDir ?? linkedJobRepoRelativeDir(repoPath, job[1]!);
+      out.set(`${dir}/${job[2]}`, sha);
+    } else if (app) {
+      out.set(app.repoRelativeDir === "." ? key : `${app.repoRelativeDir}/${key}`, sha);
+    }
+  }
+  return out;
+}
+
 /** Repo-path → blob id of local files that should match the publisher verbatim. */
 function localBlobIdsForInference(trees: StagedProposalTree[]): Map<string, string> {
   const out = new Map<string, string>();
@@ -861,6 +886,27 @@ async function pushContributeBranch(
     }
     mark("diff");
 
+    // Files a pull kept local are based on an older commit than base.sha.
+    // Sending them as-is would undo the publisher's newer lines: merge each
+    // onto base.sha from the commit it came from; only real overlaps refuse.
+    {
+      const held = heldRepoPaths(lineage, staged, prepare.repoPath);
+      if (held.size > 0) {
+        const { conflicts, merged } = await mergeHeldWritesOntoBase(repoDir, base.sha, changes.writes, held, env);
+        if (merged.length > 0) console.info(`[CloudContribute] merged held files onto latest: ${merged.join(", ")}`);
+        if (conflicts.length > 0) {
+          throw Object.assign(
+            new Error(
+              `Your edits overlap changes the publisher made since your copy was updated (${conflicts
+                .slice(0, 6)
+                .join(", ")}${conflicts.length > 6 ? ", …" : ""}). Get the publisher's updates, resolve those files, then propose again.`,
+            ),
+            { code: "contribute_conflicts", conflictFiles: conflicts },
+          );
+        }
+      }
+    }
+
     await runCommand("git", ["checkout", "-b", prepare.branch, base.sha], { cwd: repoDir, env });
     mark("checkout");
     {
@@ -925,7 +971,31 @@ async function pushContributeBranch(
 
     // Same check GitHub will do on approve, done before anything is sent:
     // edits that overlap lines the publisher changed since the base.
-    const conflicts = await previewMergeConflicts(repoDir, "origin/main", "HEAD", env);
+    let conflicts = await previewMergeConflicts(repoDir, "origin/main", "HEAD", env);
+    if (conflicts && conflicts.length > 0 && opts.includeBuildOutputs) {
+      // Build outputs (dist/, __papr__/app-meta.json, backend/bundle.json)
+      // change on every publish by either side, so a direct publish always
+      // "overlaps" them once the owner has published since the base. They are
+      // rebuilt from this copy's sources, so this copy's version is right:
+      // merge the publisher's main in, keeping ours for those files only.
+      const appDir = appSourceRepoRelativeDir(prepare.repoPath, prepare.targetAppId);
+      const isBuildOutput = (p: string) => {
+        const rel = appDir === "." ? p : p.startsWith(`${appDir}/`) ? p.slice(appDir.length + 1) : null;
+        return rel !== null && isBuildOutputAppPath(rel);
+      };
+      const real = conflicts.filter((p) => !isBuildOutput(p));
+      if (real.length === 0) {
+        await runCommand(
+          "git",
+          ["merge", "--no-edit", "-X", "ours", "-m", `contrib: take publisher main, keep this build (${conflicts.length} build files)`, "origin/main"],
+          { cwd: repoDir, env },
+        );
+        console.info(`[CloudContribute] kept this copy's build outputs over the publisher's: ${conflicts.join(", ")}`);
+        conflicts = await previewMergeConflicts(repoDir, "origin/main", "HEAD", env);
+      } else {
+        conflicts = real;
+      }
+    }
     if (conflicts && conflicts.length > 0) {
       throw Object.assign(
         new Error(
