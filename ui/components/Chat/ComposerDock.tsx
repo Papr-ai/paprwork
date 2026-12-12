@@ -54,7 +54,8 @@ export function ComposerDock({ chatId }: { chatId: string }) {
     const m = s.chatStates.get(chatId)?.messages;
     return m && m.length > 0 ? m[m.length - 1] : undefined;
   });
-  const permission = usePermissionStore((s) => s.activeRequest);
+  // Key-use approvals belong to the chat whose turn asked; other chats never show them.
+  const permission = usePermissionStore((s) => (s.activeRequest?.chatId === chatId ? s.activeRequest : null));
   const saved = useCustomKeysStore((s) => s.keys);
   const waiting = waitingOn(last);
   const ask = waiting.ask;

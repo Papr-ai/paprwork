@@ -50,7 +50,10 @@ export async function requestKeyPermission(
     return { approved: true };
   }
 
-  return await globalPermissionRequester(request);
+  // Tag the request with the chat whose turn is asking so the card shows only in that chat.
+  const { getCurrentChatId } = await import("../../core/tools/context.js");
+  const chatId = request.chatId ?? getCurrentChatId() ?? undefined;
+  return await globalPermissionRequester(chatId ? { ...request, chatId } : request);
 }
 
 /**

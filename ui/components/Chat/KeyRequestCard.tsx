@@ -173,9 +173,9 @@ export function KeyRequestCard({ data, chatId, onSubmit, onCancel, closed = fals
           {AUDIENCES.map((a) => (
             <button key={a} type="button" role="radio" aria-checked={a === audience}
               className={`key-card__segbtn${a === audience ? " is-active" : ""}`} onClick={() => setAudience(a)} disabled={busy}
-              title={a === chatScope ? "This chat's audience" : a === "org" ? "Everyone in the org" : undefined}>
+              title={a === "org" ? `Everyone in ${orgName}` : a === "namespace" ? "Everyone on this team" : "Only you"}>
               {a === "org" ? <OrgMark name={orgName} src={orgLogo} /> : null}
-              {a === "user" ? "Only me" : a === "namespace" ? "Team" : orgName}
+              {a === "user" ? "Only me" : a === "namespace" ? "Team" : "Whole org"}
             </button>
           ))}
         </div>
