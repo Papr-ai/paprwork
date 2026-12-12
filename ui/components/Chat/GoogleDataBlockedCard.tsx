@@ -32,6 +32,26 @@ export function parseGoogleDataBlocked(toolName: string, result: unknown): Googl
 
 const NAME = { claude: "Claude", chatgpt: "ChatGPT" } as const;
 
+/** Where the training switch lives, step by step (shown behind the ⓘ). */
+const HOW_TO: Record<"claude" | "chatgpt", { url: string; steps: string[] }> = {
+  claude: {
+    url: "https://claude.ai/settings/data-privacy-controls",
+    steps: [
+      "Open claude.ai → Settings → Privacy.",
+      'Turn off "Help improve Claude".',
+      "Come back here and click Recheck.",
+    ],
+  },
+  chatgpt: {
+    url: "https://chatgpt.com/#settings/DataControls",
+    steps: [
+      "Open chatgpt.com → Settings → Data controls.",
+      'Turn off "Improve the model for everyone" (and the Codex one, if shown).',
+      "Come back here and click Recheck.",
+    ],
+  },
+};
+
 const GATEWAY = `http://${import.meta.env.VITE_GATEWAY_HOST || "localhost"}:${import.meta.env.VITE_GATEWAY_PORT || "18789"}`;
 
 function openUrl(url: string) {
@@ -52,6 +72,8 @@ export function GoogleDataBlockedCard({
 }) {
   const [checking, setChecking] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+  const [showHow, setShowHow] = useState(false);
+  const how = data.account ? HOW_TO[data.account] : null;
   const name = data.account ? NAME[data.account] : null;
 
   /**
@@ -86,7 +108,33 @@ export function GoogleDataBlockedCard({
 
   return (
     <div className="gdata-card" role="status">
-      <p className="gdata-card__text">{data.text}</p>
+      <div className="gdata-card__head">
+        <p className="gdata-card__text">{data.text}</p>
+        {how && (
+          <button
+            type="button"
+            className="gdata-card__info"
+            aria-label={`How to turn off training in ${name}`}
+            aria-expanded={showHow}
+            title={`How to turn off training in ${name}`}
+            onClick={() => setShowHow((v) => !v)}
+          >
+            i
+          </button>
+        )}
+      </div>
+      {showHow && how && (
+        <div className="gdata-card__how">
+          <ol>
+            {how.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+          <button type="button" className="gdata-card__link" onClick={() => openUrl(how.url)}>
+            Open {name} privacy settings ↗
+          </button>
+        </div>
+      )}
       <div className="gdata-card__actions">
         {data.needsSignIn && name ? (
           <button type="button" className="gdata-card__btn gdata-card__btn--primary" onClick={() => void signIn()}>
