@@ -7,6 +7,7 @@ import {
   checkTrainingCached,
   clearTrainingCheckCache,
   setTrainingCheckCacheFileForTests,
+  setClaudeCliTokenReaderForTests,
   setTrainingCheckFetchForTests,
 } from "./trainingCheck.js";
 import { chatHasGoogleData, markChatHasGoogleData, setGoogleDataChatsFileForTests } from "./googleDataChats.js";
@@ -31,9 +32,13 @@ function chatgptToken(plan: string): string {
 }
 
 beforeEach(() => {
+  setClaudeCliTokenReaderForTests(async () => null);
   setTrainingCheckCacheFileForTests(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gtc-")), "c.json"));
 });
-afterEach(() => setTrainingCheckFetchForTests(null));
+afterEach(() => {
+  setTrainingCheckFetchForTests(null);
+  setClaudeCliTokenReaderForTests(null);
+});
 
 describe("classifyGoogleDataRoute", () => {
   it.each([
@@ -93,6 +98,26 @@ describe("training checks", () => {
       expect(d.card.reason).toBe("cant_check");
       expect(d.card.needsSignIn).toBe(true);
     }
+  });
+
+  it("Claude setup-token falls back to the same account's Claude Code login", async () => {
+    const acct: Record<string, string> = { "t-setup": "acct-1", "t-cli": "acct-1", "t-other": "acct-2" };
+    setTrainingCheckFetchForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "").replace("Bearer ", "");
+      if (String(input).includes("/profile")) {
+        return new Response(JSON.stringify({ account: { uuid: acct[auth] }, organization: { organization_type: "claude_max" } }));
+      }
+      if (auth === "t-setup") return new Response("{}", { status: 403 });
+      return new Response(JSON.stringify({ grove_enabled: false }));
+    }) as typeof fetch);
+    setClaudeCliTokenReaderForTests(async () => "t-cli");
+    expect(await decideGoogleDataAccess({ provider: "anthropic", authType: "oauth", accessToken: "t-setup" })).toEqual({ allowed: true });
+
+    // A Claude Code login for a different account is never used.
+    clearTrainingCheckCache();
+    setClaudeCliTokenReaderForTests(async () => "t-other");
+    const d = await decideGoogleDataAccess({ provider: "anthropic", authType: "oauth", accessToken: "t-setup" });
+    expect(d.allowed).toBe(false);
   });
 
   it("ChatGPT: any training flag on blocks; all off allows; business plans skip", async () => {

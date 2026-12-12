@@ -21,6 +21,7 @@ import { useAuthStatus } from "../../hooks/useAuthStatus";
 import { useOllama } from "../../hooks/useOllama";
 import { useChat } from "../../hooks/useChat";
 import { useChatStore, defaultChatState } from "../../stores/chatStore";
+import { GoogleDataBlockedCard } from "./GoogleDataBlockedCard";
 import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore";
 import { useTabStore } from "../../stores/tabStore";
 import type { Tab } from "../../stores/tabStore";
@@ -230,6 +231,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
   const error = useChatStore((state) => state.error);
   const setLastTurnOutcome = useChatStore((state) => state.setLastTurnOutcome);
+  const googleDataBlock = useChatStore((state) =>
+    state.googleDataBlock?.chatId === chatId ? state.googleDataBlock.card : null,
+  );
 
   const { sendMessage, interruptActiveStream, retryStreamRecovery, autoContinueInterruptedTurn } = useAgent();
   const { loadMessages, loadOlderMessages } = useChat();
@@ -833,6 +837,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
   const handleSendMessage = useCallback(
     async (message: string, contextArtifacts?: Artifact[]) => {
+      if (useChatStore.getState().googleDataBlock?.chatId === chatId) {
+        useChatStore.getState().setGoogleDataBlock(null);
+      }
       const mergedArtifact = findMergedArtifact(chatId);
 
       const idKey =
@@ -1454,6 +1461,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
           />
         }
       />}
+
+      {googleDataBlock ? (
+        <div className="gdata-card--composer">
+          <GoogleDataBlockedCard
+            data={googleDataBlock}
+            chatId={chatId}
+            onRetry={() => void handleSendMessage("Recheck and try again.")}
+          />
+        </div>
+      ) : null}
 
       <InputBar
         ref={inputBarRef}

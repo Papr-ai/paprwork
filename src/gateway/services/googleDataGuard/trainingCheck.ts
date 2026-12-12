@@ -159,6 +159,65 @@ async function claudeAccountId(accessToken: string): Promise<string | null> {
 }
 
 /**
+ * Claude Code's own full login (Keychain / ~/.claude). Papr connects Claude with
+ * `claude setup-token`, which is inference-only and can't read the training
+ * setting, so the check falls back to this login (same as plan usage).
+ */
+type CliTokenReader = () => Promise<string | null>;
+const defaultCliTokenReader: CliTokenReader = async () => {
+  try {
+    const [{ ClaudeSetupTokenService }, { claudeAccessTokenIsLive }] = await Promise.all([
+      import("../../../core/services/ClaudeSetupTokenService.js"),
+      import("../../../core/services/claudeCliCredentials.js"),
+    ]);
+    const creds = await new ClaudeSetupTokenService().readCredentialsFromCLIStorage();
+    return creds && claudeAccessTokenIsLive(creds) ? creds.accessToken : null;
+  } catch {
+    return null;
+  }
+};
+let readClaudeCliToken: CliTokenReader = defaultCliTokenReader;
+export function setClaudeCliTokenReaderForTests(r: CliTokenReader | null): void {
+  readClaudeCliToken = r ?? defaultCliTokenReader;
+}
+
+function cachedStatus(key: string | null, now: number): TrainingStatus | undefined {
+  const hit = key ? load().get(key) : undefined;
+  const ttl = hit?.status.state === "off" ? OFF_CACHE_MS : ON_CACHE_MS;
+  return hit && now - hit.at < ttl ? hit.status : undefined;
+}
+function remember(key: string | null, status: TrainingStatus, now: number): void {
+  // Never cache a failure: the next tool call should try again.
+  if (!key || status.state === "unknown") return;
+  load().set(key, { at: now, status });
+  save();
+}
+
+async function claudeCached(chatToken: string, now: number): Promise<TrainingStatus> {
+  const chatAccount = await claudeAccountId(chatToken);
+  const chatKey = chatAccount ? `claude:${chatAccount}` : null;
+  const hit = cachedStatus(chatKey, now);
+  if (hit) return hit;
+  const status = await checkClaudeTraining(chatToken);
+  if (status.state !== "unknown" || !status.needsSignIn) {
+    remember(chatKey, status, now);
+    return status;
+  }
+  // The chat's token can't read the setting: use Claude Code's full login, but
+  // only when it is the same account (or the chat token can't tell us its own).
+  const cli = await readClaudeCliToken();
+  if (!cli || cli === chatToken) return status;
+  const cliAccount = await claudeAccountId(cli);
+  if (!cliAccount || (chatAccount && cliAccount !== chatAccount)) return status;
+  const cliKey = `claude:${cliAccount}`;
+  const cliHit = cachedStatus(cliKey, now);
+  if (cliHit) return cliHit;
+  const viaCli = await checkClaudeTraining(cli);
+  remember(cliKey, viaCli, now);
+  return viaCli;
+}
+
+/**
  * Cached per account, not per token (OAuth tokens rotate on refresh), so a new
  * token for the same account reuses the answer and a different account never does.
  */
@@ -168,18 +227,11 @@ export async function checkTrainingCached(
   opts: { accountId?: string; plan?: string | null } = {},
   now = Date.now(),
 ): Promise<TrainingStatus> {
-  const id = account === "chatgpt" ? opts.accountId : await claudeAccountId(accessToken);
-  // No account id: can't safely reuse a cached answer, so read the setting directly.
-  const key = id ? `${account}:${id}` : null;
-  const hit = key ? load().get(key) : undefined;
-  const ttl = hit?.status.state === "off" ? OFF_CACHE_MS : ON_CACHE_MS;
-  if (hit && now - hit.at < ttl) return hit.status;
-  const status =
-    account === "claude" ? await checkClaudeTraining(accessToken) : await checkChatGptTraining(accessToken, opts);
-  // Never cache a failure: the next tool call should try again.
-  if (key && status.state !== "unknown") {
-    load().set(key, { at: now, status });
-    save();
-  }
+  if (account === "claude") return claudeCached(accessToken, now);
+  const key = opts.accountId ? `chatgpt:${opts.accountId}` : null;
+  const hit = cachedStatus(key, now);
+  if (hit) return hit;
+  const status = await checkChatGptTraining(accessToken, opts);
+  remember(key, status, now);
   return status;
 }

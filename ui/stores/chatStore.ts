@@ -1,3 +1,4 @@
+import type { GoogleDataBlockedData } from "../components/Chat/GoogleDataBlockedCard";
 /**
  * Chat Store - Global state management for chat UI
  * Uses Zustand for simple, performant state management
@@ -54,6 +55,9 @@ interface ChatStore {
   // UI state (global - only for non-chat-specific loading/errors)
   isLoading: boolean;
   error: string | null;
+  /** Gmail/Drive refused at turn start: the card with Sign in / Recheck, shown above the composer. */
+  googleDataBlock: { chatId: string; card: GoogleDataBlockedData } | null;
+  setGoogleDataBlock: (block: { chatId: string; card: GoogleDataBlockedData } | null) => void;
 
   // Actions
   addMessage: (message: ChatMessage, chatId?: string) => void;
@@ -201,6 +205,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
   streamingState: new Map(),
   isLoading: false,
   error: null,
+  googleDataBlock: null,
+  setGoogleDataBlock: (googleDataBlock) => set({ googleDataBlock }),
 
   // Actions
 
