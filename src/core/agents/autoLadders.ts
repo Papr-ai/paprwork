@@ -29,8 +29,8 @@ const OPENAI_LADDER: AutoLadder = {
   models: { basic: "gpt-5-6-luna", strong: "gpt-5.5", frontier: "gpt-5.5" },
   alternates: {
     basic: ["gpt-5-6-terra", "gpt-5-6-sol"],
-    strong: ["gpt-5-6-sol", "gpt-5-6-terra", "gpt-6-astra"],
-    frontier: ["gpt-6-astra", "gpt-5-6-sol"],
+    strong: ["gpt-5-6-sol", "gpt-5-6-terra", "gpt-6-3-astra", "gpt-6-astra"],
+    frontier: ["gpt-6-3-astra", "gpt-6-astra", "gpt-5-6-sol"],
   },
   effortModels: new Set([
     "gpt-5.4-mini",
@@ -39,6 +39,7 @@ const OPENAI_LADDER: AutoLadder = {
     "gpt-5-6-terra",
     "gpt-5-6-sol",
     "gpt-6-astra",
+    "gpt-6-3-astra",
   ]),
 };
 
