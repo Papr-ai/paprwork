@@ -1,8 +1,11 @@
 /**
  * Ask User Card — Pen's ask_user question with tappable options (src/core/tools/askUser.ts).
- * Tapping an option sends it as the user's next message; they can also just type.
+ * Drawn like the Focus / mention cards. While open it is docked on the composer (ComposerDock);
+ * once answered the thread keeps a quiet read-only copy. Tapping an option sends it as the
+ * user's next message; typing in the composer answers too.
  */
 import { useState } from "react";
+import "./MentionCard.css";
 import "./AskUserCard.css";
 
 export interface AskUserData {
@@ -28,12 +31,12 @@ interface Props {
   chatId?: string;
   /** False once the user has replied after this question: options become read-only. */
   open: boolean;
+  /** Rendered in the composer dock (attached to the input). */
+  docked?: boolean;
 }
 
-export function AskUserCard({ data, chatId, open }: Props) {
+export function AskUserCard({ data, chatId, open, docked = false }: Props) {
   const [answer, setAnswer] = useState<string | null>(null);
-  const [other, setOther] = useState(false);
-  const [draft, setDraft] = useState("");
   const live = open && answer === null;
   const send = (text: string) => {
     const t = text.trim();
@@ -41,36 +44,30 @@ export function AskUserCard({ data, chatId, open }: Props) {
     setAnswer(t);
     window.dispatchEvent(new CustomEvent("papr-onboarding-send", { detail: { message: t, chatId } }));
   };
+  const cls = `mention-card ask-card${docked ? " is-docked" : ""}${live ? "" : " is-closed"}`;
   return (
-    <div className="ask-user-card" role="group" aria-label="Pen's question">
-      <p className="ask-user-q">{data.question}</p>
-      {data.why ? <p className="ask-user-why">{data.why}</p> : null}
-      <div className="ask-user-opts">
+    <section className={cls} role="group" aria-label="Pen's question">
+      <header>
+        <small>{live ? "Pen needs your call" : "Pen asked"}</small>
+      </header>
+      <h3>{data.question}</h3>
+      {data.why ? <p className="mention-card__text">{data.why}</p> : null}
+      <div className="ask-card__opts">
         {data.options.map((o, i) => (
           <button
             key={i}
             type="button"
-            className={`ask-user-opt${o === answer ? " is-picked" : ""}`}
+            className={`ask-card__opt${o === answer ? " is-picked" : ""}${i === data.recommended ? " is-pick" : ""}`}
             disabled={!live}
             onClick={() => send(o)}
           >
+            <i aria-hidden="true">{i + 1}</i>
             <span>{o}</span>
-            {i === data.recommended ? <em>Pen's pick</em> : null}
+            {i === data.recommended ? <em className="mention-chip">Pen's pick</em> : null}
           </button>
         ))}
-        {live && other ? (
-          <form className="ask-user-other" onSubmit={(e) => { e.preventDefault(); send(draft); }}>
-            <input autoFocus value={draft} maxLength={500} placeholder="Type your answer" onChange={(e) => setDraft(e.target.value)} />
-            <button type="submit" disabled={!draft.trim()}>Send</button>
-          </form>
-        ) : live ? (
-          <button type="button" className="ask-user-opt ask-user-else" onClick={() => setOther(true)}>
-            <span>Something else…</span>
-          </button>
-        ) : answer && !data.options.includes(answer) ? (
-          <p className="ask-user-hint">You answered: {answer}</p>
-        ) : null}
       </div>
-    </div>
+      {live ? <p className="mention-card__next">Or type your own answer below.</p> : null}
+    </section>
   );
 }

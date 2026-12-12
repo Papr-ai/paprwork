@@ -11,6 +11,7 @@ import type { ChatPayer } from "./ChatPayer";
 import { InputBar, InputBarRef } from "./InputBar";
 import { QueuedMessages, type QueuedMessage } from "./QueuedMessages";
 import { JobPermissionBanner } from "./JobPermissionBanner";
+import { ComposerDock } from "./ComposerDock";
 import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "./NewChatHome";
 import { addAppToContext, useNewChatGet } from "./useNewChatGet";
 import { ChatAppsMenu } from "./ChatAppsMenu";
@@ -1471,6 +1472,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
           />
         </div>
       ) : null}
+
+      {!isHome ? <ComposerDock chatId={chatId} /> : null}
 
       <InputBar
         ref={inputBarRef}

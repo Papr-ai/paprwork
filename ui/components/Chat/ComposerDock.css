@@ -1,0 +1,61 @@
+/* Composer dock: the card Pen is waiting on, attached to the top of the composer (no gap).
+   Same horizontal inset as .input-bar (20px) so card + composer read as one unit. */
+.composer-dock {
+  display: grid;
+  gap: 6px;
+  margin: 0 20px;
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: none;
+}
+
+.composer-dock > .key-card--done { width: 100%; margin: 0; box-sizing: border-box; }
+
+/* Cards in the dock: full composer width, square bottom that sits on the composer. */
+.composer-dock > .mention-card {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  /* Opaque base so the thread never shows through the card. */
+  background:
+    linear-gradient(160deg, rgba(0, 96, 224, 0.075), rgba(0, 172, 250, 0.035) 60%, rgba(255, 255, 255, 0)),
+    #fff;
+  box-shadow: 0 -8px 28px rgba(0, 96, 224, 0.06);
+  animation: composer-dock-in 0.18s ease-out both;
+}
+.composer-dock > :last-child {
+  border-radius: 18px 18px 0 0;
+  border-bottom: none;
+}
+
+/* The composer meets the dock: square its top so they join. */
+.chat-container:has(> .composer-dock) > .input-bar {
+  margin-top: 0;
+}
+.chat-container:has(> .composer-dock) > .input-bar .input-bar__wrapper {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  border-top-color: var(--mc-line-join, rgba(0, 96, 224, 0.16));
+}
+
+@keyframes composer-dock-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .composer-dock > .mention-card {
+    background:
+      linear-gradient(160deg, rgba(76, 157, 255, 0.13), rgba(0, 172, 250, 0.05) 60%, rgba(255, 255, 255, 0)),
+      #161a22;
+    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
+  }
+  .chat-container:has(> .composer-dock) > .input-bar .input-bar__wrapper {
+    border-top-color: rgba(76, 157, 255, 0.22);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-dock > .mention-card { animation: none; }
+}

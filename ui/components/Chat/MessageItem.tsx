@@ -37,7 +37,7 @@ import { DelegationCard } from "./DelegationCard";
 import {
   KeyRequestCard,
   parseKeyRequestFromToolResult,
-  type KeySubmitScope,
+  saveRequestedKey,
 } from "./KeyRequestCard";
 import { MiniChatCard } from "./MiniChatCard";
 import { GoogleDataBlockedCard, parseGoogleDataBlocked, type GoogleDataBlockedData } from "./GoogleDataBlockedCard";
@@ -91,24 +91,6 @@ interface MessageItemProps {
   delegationFollowUps?: ChatMessage[];
   /** Gateway turn still running but this row lost isStreaming. */
   turnInFlight?: boolean;
-}
-
-/** Save a key from the chat card into the requesting chat's org + audience. Throws so the card can show the error. */
-async function saveRequestedKey(
-  name: string,
-  value: string,
-  permission: "always" | "ask",
-  scope: KeySubmitScope,
-): Promise<void> {
-  await window.electronAPI.customKeys.add({
-    name,
-    value,
-    permission,
-    description: "",
-    orgScope: scope.orgScope,
-    organizationId: scope.organizationId,
-    vaultAudience: scope.vaultAudience,
-  });
 }
 
 /**
@@ -513,6 +495,8 @@ function renderSequence(
     // Render key request cards (OUTSIDE exploring card, always visible)
     if (keyRequestCardMap.size > 0) {
       keyRequestCardMap.forEach((keyRequestData, keyName) => {
+        // Still waiting on the user: the card is docked above the composer (ComposerDock).
+        if (askOpen && keyRequestData.status === "awaiting_user_input") return;
         elements.push(
           <KeyRequestCard
             key={`key-request-${keyName}`}
@@ -520,12 +504,14 @@ function renderSequence(
             chatId={chatId}
             onSubmit={handleKeySubmit}
             onCancel={handleKeyCancel}
+            closed
           />,
         );
       });
     }
 
-    if (askUserData) {
+    // Open questions are docked above the composer; history keeps the answered copy.
+    if (askUserData && !askOpen) {
       elements.push(<AskUserCard key="ask-user" data={askUserData} chatId={chatId} open={askOpen} />);
     }
 
@@ -953,21 +939,24 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
                   // Card will update to "cancelled" status
                 };
 
-                return Array.from(keyRequestMap.values()).map((keyRequest) => (
+                return Array.from(keyRequestMap.values())
+                  .filter((k) => !(askOpen && k.status === "awaiting_user_input"))
+                  .map((keyRequest) => (
                   <KeyRequestCard
                     key={`key-request-fallback-${keyRequest.name}`}
                     data={keyRequest}
                     chatId={chatId}
                     onSubmit={handleKeySubmit}
                     onCancel={handleKeyCancel}
+                    closed
                   />
                 ));
               })()}
 
             {mentionCards.map((d) => <MentionCard key={`mention-${d.itemId}`} data={d} chatId={chatId} />)}
 
-            {!isUser && !message.sequence?.length && (() => {
-              const call = [...(message.toolCalls ?? [])].reverse().find((t) => t.name === "ask_user" && t.result);
+            {!isUser && !askOpen && !message.sequence?.length && (() => {
+              const call = [...(message.toolCalls ?? [])].reverse().find((t) => (t.toolName ?? (t as { name?: string }).name) === "ask_user" && t.result);
               const ask = call ? parseAskUser(call.result) : null;
               return ask ? <AskUserCard data={ask} chatId={chatId} open={askOpen} /> : null;
             })()}
