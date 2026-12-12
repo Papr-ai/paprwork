@@ -164,7 +164,7 @@ describe("Auto respects the user's enabled + reachable models", () => {
       autoFallbackModelId: "claude-sonnet-5-5", // stale Claude default must be dropped
     });
     expect(config.provider).toBe("openai");
-    expect(config.autoAllowedModels).toEqual(expect.arrayContaining(["gpt-5-6-sol", "gpt-6-astra"]));
+    expect(config.autoAllowedModels).toEqual(expect.arrayContaining(["gpt-5-6-sol", "gpt-6-3-astra"]));
     expect(config.autoAllowedModels?.some((id) => id.startsWith("claude"))).toBe(false);
     expect(config.autoFallbackModelId).toBeUndefined();
   });
