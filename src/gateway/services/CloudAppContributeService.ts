@@ -41,6 +41,7 @@ import {
   remapJobIdsInContent,
 } from "./cloudSync/contributeJobIdentity.js";
 import {
+  mergeHeldWritesOntoBase,
   previewMergeConflicts,
   readFilesAtCommit,
   resolveBaseCommit,
@@ -604,6 +605,30 @@ async function buildContributeStaging(
   return trees;
 }
 
+/**
+ * lineage.heldFiles in publisher repo paths: app files under the app tree,
+ * `jobs/{id}/{rel}` under that job's tree.
+ */
+export function heldRepoPaths(
+  lineage: Pick<CloudAppLineageFile, "heldFiles"> | null,
+  staged: Array<Pick<StagedProposalTree, "kind" | "repoRelativeDir" | "jobId">>,
+  repoPath: string,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const app = staged.find((t) => t.kind === "app");
+  for (const [key, sha] of Object.entries(lineage?.heldFiles ?? {})) {
+    const job = /^jobs\/([^/]+)\/(.+)$/.exec(key);
+    if (job) {
+      const tree = staged.find((t) => t.kind === "job" && t.jobId === job[1]);
+      const dir = tree?.repoRelativeDir ?? linkedJobRepoRelativeDir(repoPath, job[1]!);
+      out.set(`${dir}/${job[2]}`, sha);
+    } else if (app) {
+      out.set(app.repoRelativeDir === "." ? key : `${app.repoRelativeDir}/${key}`, sha);
+    }
+  }
+  return out;
+}
+
 /** Repo-path → blob id of local files that should match the publisher verbatim. */
 function localBlobIdsForInference(trees: StagedProposalTree[]): Map<string, string> {
   const out = new Map<string, string>();
@@ -860,6 +885,27 @@ async function pushContributeBranch(
       console.info(`[CloudContribute] kept publisher's applied migrations: ${changes.immutableSkipped.join(", ")}`);
     }
     mark("diff");
+
+    // Files a pull kept local are based on an older commit than base.sha.
+    // Sending them as-is would undo the publisher's newer lines: merge each
+    // onto base.sha from the commit it came from; only real overlaps refuse.
+    {
+      const held = heldRepoPaths(lineage, staged, prepare.repoPath);
+      if (held.size > 0) {
+        const { conflicts, merged } = await mergeHeldWritesOntoBase(repoDir, base.sha, changes.writes, held, env);
+        if (merged.length > 0) console.info(`[CloudContribute] merged held files onto latest: ${merged.join(", ")}`);
+        if (conflicts.length > 0) {
+          throw Object.assign(
+            new Error(
+              `Your edits overlap changes the publisher made since your copy was updated (${conflicts
+                .slice(0, 6)
+                .join(", ")}${conflicts.length > 6 ? ", …" : ""}). Get the publisher's updates, resolve those files, then propose again.`,
+            ),
+            { code: "contribute_conflicts", conflictFiles: conflicts },
+          );
+        }
+      }
+    }
 
     await runCommand("git", ["checkout", "-b", prepare.branch, base.sha], { cwd: repoDir, env });
     mark("checkout");

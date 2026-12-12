@@ -49,6 +49,14 @@ export interface CloudAppLineageFile {
    */
   baseCommit?: string;
   /**
+   * Files a pull kept local (overlapping edit, or a write that failed): path →
+   * the publisher commit that file is still based on. baseCommit always moves
+   * to the publisher's latest; only these files keep an older base, so Publish
+   * and the next pull compare each one against the version it came from.
+   * Job files are keyed `jobs/{localJobId}/{rel}`. Absent when nothing is held.
+   */
+  heldFiles?: Record<string, string>;
+  /**
    * Databases the publisher's app linked at baseCommit (copy on team data).
    * Only these are the team's; anything else this copy links is the
    * contributor's own draft until a proposal adding it is accepted.
