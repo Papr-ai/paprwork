@@ -73,6 +73,10 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   // input tokens and this table has no tiering, so a turn past that threshold
   // is under-reported. Anthropic has no such tier (see Issue 94).
   "gpt-6-astra": { input: 10.0, output: 50.0 },
+  // GPT-6.3 Astra (December 2026). Cached input $0.40 against $8 input is
+  // 0.05×, half the default; cache write $10 is the usual 1.25×. Same known
+  // gap as Astra: >272K input bills $16/$60 and this table has no tiering.
+  "gpt-6.3-astra": { input: 8.0, output: 40.0, cacheReadMultiplier: 0.05 },
   // GPT-5.5 Series (deprecated picker IDs — normalizeOpenAIModelId sends these to
   // gpt-5.6-sol, so they are billed at Sol rates)
   "gpt-5.5-low": { input: 4.0, output: 20.0 },
@@ -207,6 +211,7 @@ function normalizeModelForPricing(model: string): string {
     .replace(/gpt-5-4/g, "gpt-5.4")
     .replace(/gpt-5-5/g, "gpt-5.5")
     .replace(/gpt-5-6/g, "gpt-5.6")
+    .replace(/gpt-6-3/g, "gpt-6.3")
     .replace(/gemini-2-5/g, "gemini-2.5");
 }
 

@@ -225,6 +225,7 @@ export const MODEL_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
   "gpt-5-6-terra": 1_050_000,
   "gpt-5-6-sol": 1_050_000,
   "gpt-6-astra": 1_050_000,
+  "gpt-6-3-astra": 1_050_000,
   "gpt-5.5": 1_000_000,
   "gpt-5.3-codex": 128_000,
   "gemini-3.5-flash-lite": 1_048_576,
