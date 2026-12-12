@@ -1,33 +1,25 @@
-.ask-user-card {
-  margin: 10px 0;
-  padding: 14px 16px;
-  border-radius: 14px;
-  border: 1px solid var(--border-subtle, rgba(1, 97, 224, 0.14));
-  background: var(--surface-glass, rgba(255, 255, 255, 0.6));
-  max-width: 560px;
+/* ask_user options — rows inside a .mention-card (MentionCard.css owns the shell + light/dark tokens). */
+.ask-card__opts { display: grid; gap: 6px; margin-top: 2px; }
+.ask-card__opt {
+  display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--mc-line);
+  background: var(--mc-card, rgba(255, 255, 255, 0.72)); color: var(--mc-ink);
+  font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
-.ask-user-q { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--text-primary); line-height: 1.45; }
-.ask-user-why { margin: 0 0 8px; font-size: 12px; color: var(--text-secondary); }
-.ask-user-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-.ask-user-opt {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  text-align: left; padding: 9px 12px; border-radius: 10px; font-size: 13px;
-  color: var(--text-primary); background: transparent;
-  border: 1px solid var(--border-subtle, rgba(1, 97, 224, 0.14)); cursor: pointer;
+.ask-card__opt > span { flex: 1; min-width: 0; }
+.ask-card__opt > i {
+  flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px;
+  font-style: normal; font-size: 11px; font-weight: 600; color: var(--mc-blue); background: var(--mc-soft);
 }
-.ask-user-opt:hover:not(:disabled) { background: var(--accent-soft, rgba(1, 97, 224, 0.06)); border-color: var(--accent, #0161e0); }
-.ask-user-opt:disabled { cursor: default; opacity: 0.6; }
-.ask-user-opt.is-picked { opacity: 1; border-color: var(--accent, #0161e0); background: var(--accent-soft, rgba(1, 97, 224, 0.08)); }
-.ask-user-opt em { font-style: normal; font-size: 11px; color: var(--accent, #0161e0); white-space: nowrap; }
-.ask-user-hint { margin: 8px 0 0; font-size: 11.5px; color: var(--text-tertiary, var(--text-secondary)); }
-.ask-user-else { color: var(--text-secondary); }
-.ask-user-other { display: flex; gap: 8px; }
-.ask-user-other input {
-  flex: 1; min-width: 0; font: inherit; font-size: 13px; padding: 8px 10px; border-radius: 10px;
-  border: 1px solid var(--accent, #0161e0); background: transparent; color: var(--text-primary);
+.ask-card__opt .mention-chip { margin-left: 0; }
+.ask-card__opt:hover:not(:disabled) { border-color: var(--mc-blue); background: var(--mc-soft); }
+.ask-card__opt:focus-visible { outline: 2px solid var(--mc-blue); outline-offset: 2px; }
+.ask-card__opt:disabled { cursor: default; }
+.ask-card__opt.is-picked { border-color: var(--mc-blue); background: var(--mc-soft); }
+.ask-card.is-closed .ask-card__opt:not(.is-picked) { opacity: 0.6; }
+.ask-card h3 { font-size: 15.5px; }
+
+@media (prefers-color-scheme: dark) {
+  .ask-card { --mc-card: rgba(255, 255, 255, 0.03); }
 }
-.ask-user-other button {
-  padding: 8px 14px; border-radius: 999px; border: 0; font-size: 13px; font-weight: 600; cursor: pointer;
-  color: #fff; background: var(--accent, #0161e0);
-}
-.ask-user-other button:disabled { opacity: 0.5; cursor: default; }

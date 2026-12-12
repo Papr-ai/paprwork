@@ -13,7 +13,6 @@ import React, {
 import { MessageItem } from "./MessageItem";
 import { HistoryUnavailable } from "./HistoryUnavailable";
 import { resolveEmptyChatPaneReason } from "../../utils/emptyChatPaneReason";
-import { PermissionCard } from "./PermissionCard";
 import { usePermissionStore } from "../../stores/permissionStore";
 import { useChatStore } from "../../stores/chatStore";
 import type { ChatMessage } from "../../stores/chatStore";
@@ -493,29 +492,6 @@ export const MessageList: React.FC<MessageListProps> = ({
           }
         />
       ))}
-      {activeRequest && (
-        <div className="message-item">
-          <div className="message-avatar-container">
-            <div className="message-avatar-assistant">
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 105 124"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  d="M52.5 0L105 30V90L52.5 120L0 90V30L52.5 0Z"
-                  fill="currentColor"
-                />
-              </svg>
-            </div>
-          </div>
-          <div className="message-content">
-            <PermissionCard />
-          </div>
-        </div>
-      )}
       {showHistoryLoadingIndicator && (
         <div className="loading-indicator" data-testid="chat-history-loading-indicator">
           <div className="loading-dots">
