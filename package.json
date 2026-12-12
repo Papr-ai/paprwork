@@ -253,7 +253,7 @@
     "@types/react-syntax-highlighter": "^15.5.13",
     "ai": "^6.0.89",
     "better-sqlite3": "^12.6.2",
-    "chrome-cookies-secure": "^3.0.2",
+    "chrome-cookies-secure": "^4.0.0",
     "cron-parser": "^5.5.0",
     "docx": "^9.5.2",
     "electron-ollama": "^0.1.25",
