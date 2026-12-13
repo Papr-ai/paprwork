@@ -17,11 +17,15 @@
   width: 100%;
   max-width: none;
   margin: 0;
-  /* Opaque base so the thread never shows through the card. */
-  background:
-    linear-gradient(160deg, rgba(0, 96, 224, 0.075), rgba(0, 172, 250, 0.035) 60%, rgba(255, 255, 255, 0)),
-    #fff;
-  box-shadow: 0 -8px 28px rgba(0, 96, 224, 0.06);
+  /* Plain and quiet: off-white, neutral hairline, no glow. Blue stays for the label and the main button.
+     (Focus cards are louder on purpose; here the card sits on the composer and shouldn't compete.) */
+  --mc-line: rgba(20, 22, 26, 0.09);
+  --mc-soft: rgba(0, 96, 224, 0.06);
+  --mc-card: #fff;
+  --mc-field: #fff;
+  background: #fafafb;
+  border-color: var(--mc-line);
+  box-shadow: 0 -4px 16px rgba(20, 22, 26, 0.04);
   animation: composer-dock-in 0.18s ease-out both;
 }
 .composer-dock > :last-child {
@@ -35,6 +39,8 @@
 .composer-dock .mention-card h3 { font-size: 14.5px; }
 .composer-dock .mention-card__text { font-size: 12.5px; }
 .composer-dock .ask-card__opts { gap: 4px; }
+.composer-dock .ask-card__opt:hover:not(:disabled) { border-color: rgba(0, 96, 224, 0.35); }
+.composer-dock .mention-primary { box-shadow: none; }
 .composer-dock .ask-card__opt { padding: 6px 10px; border-radius: 10px; font-size: 13px; }
 .composer-dock .ask-card__opt > i { width: 18px; height: 18px; font-size: 10.5px; }
 .composer-dock .mention-card__next { font-size: 11.5px; }
@@ -52,7 +58,7 @@
 .chat-container:has(> .composer-dock) > .input-bar .input-bar__wrapper {
   border-top-left-radius: 0;
   border-top-right-radius: 0;
-  border-top-color: var(--mc-line-join, rgba(0, 96, 224, 0.16));
+  border-top-color: rgba(20, 22, 26, 0.09);
 }
 
 @keyframes composer-dock-in {
@@ -62,13 +68,15 @@
 
 @media (prefers-color-scheme: dark) {
   .composer-dock > .mention-card {
-    background:
-      linear-gradient(160deg, rgba(76, 157, 255, 0.13), rgba(0, 172, 250, 0.05) 60%, rgba(255, 255, 255, 0)),
-      #161a22;
-    box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.35);
+    --mc-line: rgba(255, 255, 255, 0.09);
+    --mc-soft: rgba(76, 157, 255, 0.12);
+    --mc-card: rgba(255, 255, 255, 0.03);
+    --mc-field: rgba(255, 255, 255, 0.04);
+    background: #1c1c1e;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.3);
   }
   .chat-container:has(> .composer-dock) > .input-bar .input-bar__wrapper {
-    border-top-color: rgba(76, 157, 255, 0.22);
+    border-top-color: rgba(255, 255, 255, 0.09);
   }
 }
 
