@@ -449,8 +449,16 @@ describe("picker collapse", () => {
     // migration was a pure collapse. It now also *adds* rows when new models
     // ship, so equal length had become a pin on the old implementation rather
     // than on the requirement — which is that nothing the user had is lost.
+    //
+    // One deliberate exception: GPT-6.3 Astra takes GPT-6 Astra's default
+    // slot (Issue #1583). A default list the user never edited gets the
+    // successor; anyone who hand-picked GPT-6 Astra keeps it.
+    const DEFAULT_SUCCESSORS: Record<string, string> = {
+      "gpt-6-astra": "gpt-6-3-astra",
+    };
     for (const id of saved) {
-      expect(migrated).toContain(migratePickerModelId(id));
+      const expected = migratePickerModelId(id);
+      expect(migrated).toContain(DEFAULT_SUCCESSORS[expected] ?? expected);
     }
   });
 
