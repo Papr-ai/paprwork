@@ -403,6 +403,18 @@ export const CHAT_MODELS: AIModel[] = [
     requiresApiKey: "OPENAI_API_KEY",
   },
   {
+    id: "gpt-6-3-astra",
+    name: "GPT-6.3 Astra",
+    provider: "openai",
+    description:
+      "Newest OpenAI flagship — hardest coding, visual design and research; effort up to max",
+    group: "OpenAI",
+    supportsThinking: true,
+    reasoning: { effort: "medium" },
+    maxTokens: 128000,
+    requiresApiKey: "OPENAI_API_KEY",
+  },
+  {
     id: "gpt-6-astra",
     name: "GPT-6 Astra",
     provider: "openai",

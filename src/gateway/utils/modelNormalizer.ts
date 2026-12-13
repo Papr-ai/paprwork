@@ -51,7 +51,8 @@ function normalizeDashFormat(modelId: string): string {
     .replace(/gpt-5-2/g, "gpt-5.2")
     .replace(/gpt-5-4/g, "gpt-5.4")
     .replace(/gpt-5-5/g, "gpt-5.5")
-    .replace(/gpt-5-6/g, "gpt-5.6");
+    .replace(/gpt-5-6/g, "gpt-5.6")
+    .replace(/gpt-6-3/g, "gpt-6.3");
 }
 
 function stripSolReasoningSuffix(n: string): string | null {
@@ -78,6 +79,13 @@ function stripSolReasoningSuffix(n: string): string | null {
  */
 export function normalizeOpenAIModelId(modelId: string): string {
   const n = normalizeDashFormat(modelId);
+
+  // GPT-6.3 Astra: OpenAI names it with a dot (`gpt-6.3-astra`), unlike
+  // `gpt-6-astra`. The picker id is dash-form, so it must be converted here or
+  // the request carries an id the API does not know.
+  if (n === "gpt-6.3-astra") {
+    return "gpt-6.3-astra";
+  }
 
   // Legacy GPT-5.2 family → GPT-5.6 Sol successor
   if (n === "gpt-5.2-codex") {
@@ -180,6 +188,7 @@ const OPENAI_CODEX_MODELS = new Set([
   // leaving it out here would refuse it for anyone signed in with ChatGPT
   // rather than an OpenAI Platform key.
   "gpt-6-astra",
+  "gpt-6.3-astra",
 ]);
 
 /**

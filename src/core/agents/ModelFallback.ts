@@ -135,6 +135,14 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
       supportsVision: true,
     },
     {
+      id: "gpt-6-3-astra",
+      name: "GPT-6.3 Astra",
+      provider: "openai",
+      contextWindow: 1050000,
+      supportsThinking: true,
+      supportsVision: true,
+    },
+    {
       id: "gpt-6-astra",
       name: "GPT-6 Astra",
       provider: "openai",

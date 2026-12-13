@@ -23,6 +23,7 @@ const PREMIUM_PREFIXES: readonly string[] = [
   "gpt-5-5",
   "gpt-5-3-codex",
   "gpt-6-astra",
+  "gpt-6-3-astra",
   "gpt-6-1-sol",
   // Google: Pro, 3.5 Flash ($1.50), every Gemini 4 (Hydrogen $1.50 and up). Flash 2.5-3.8 and Flash-Lite stay open
   "gemini-3-1-pro",

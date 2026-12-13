@@ -18,6 +18,7 @@ const SUBAGENT_MODEL_IDS = [
   "gpt-5-6-sol",
   "gpt-5-6-sol-high",
   "gpt-6-astra",
+  "gpt-6-3-astra",
   "gpt-5.4-mini",
   "gpt-5.5-low",
   "gpt-5.5",

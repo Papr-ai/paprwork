@@ -20,6 +20,19 @@ interface ModelCapabilities {
  */
 const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
   // OpenAI
+  "gpt-6-3-astra": {
+    reasoningLevel: "advanced",
+    contextWindow: 1050000,
+    speed: "slow",
+    cost: "expensive",
+    specialties: [
+      "reasoning",
+      "computer-use",
+      "complex-tasks",
+      "agentic-coding",
+      "research",
+    ],
+  },
   "gpt-6-astra": {
     reasoningLevel: "advanced",
     contextWindow: 1050000,

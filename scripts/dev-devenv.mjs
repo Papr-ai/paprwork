@@ -13,7 +13,7 @@
  *   start, so the next launch does not quit with "Another instance".
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readlinkSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,6 +23,28 @@ const UI_PORT = process.env.PAPR_DEV_UI_PORT || "5174";
 if (!existsSync(".env.development")) {
   console.error("Missing .env.development — copy .env.development.example first.");
   process.exit(1);
+}
+
+// The development Cloud Run services only accept traffic through the load
+// balancer now (ingress internal-and-cloud-load-balancing). A local
+// .env.development copied before that change still has *.run.app URLs, and
+// every call gets Google's HTML 404 — sign-in shows "Parse GraphQL error: 404".
+// .env.development is gitignored, so fail fast with the fix instead.
+{
+  const stale = readFileSync(".env.development", "utf8")
+    .split(/\r?\n/)
+    .filter((line) => /^\s*[A-Z0-9_]+\s*=\s*https:\/\/[^\s]*\.run\.app/.test(line))
+    .map((line) => line.split("=")[0].trim());
+  if (stale.length) {
+    console.error(
+      `.env.development points at *.run.app URLs the dev backend no longer accepts: ${stale.join(", ")}.\n` +
+        "Use the load-balancer hosts from .env.development.example:\n" +
+        "  memory-dev.papr.ai (PAPR_MEMORY_SERVER_URL, PAPR_AI_PROXY_BASE_URL, PAPR_BASE_URL)\n" +
+        "  server-dev.papr.ai (PARSE_SERVER_URL, PARSE_GRAPHQL_URL)\n" +
+        "  writer-dev.papr.ai (PAPR_APP_REPO_WRITER_URL)",
+    );
+    process.exit(1);
+  }
 }
 
 const env = { ...process.env };

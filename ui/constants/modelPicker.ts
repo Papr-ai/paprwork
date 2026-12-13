@@ -87,6 +87,24 @@ export const PICKER_DEFAULT_MODEL_IDS: readonly string[] = [
   "claude-opus-5-5",
   "claude-fable-5-2",
   "gpt-5-6-sol",
+  "gpt-6-3-astra",
+  "glm-5.2",
+  "qwen/qwen3-32b",
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-4-argon",
+  "gemini-4-neon",
+  "gemini-3.1-pro-preview",
+];
+
+/** Defaults before GPT-6.3 Astra — upgrade exact saved lists. */
+export const PRE_GPT_6_3_ASTRA_PICKER_DEFAULT_MODEL_IDS: readonly string[] = [
+  "auto",
+  "claude-sonnet-5-5",
+  "claude-opus-5",
+  "claude-opus-5-5",
+  "claude-fable-5-2",
+  "gpt-5-6-sol",
   "gpt-6-astra",
   "glm-5.2",
   "qwen/qwen3-32b",
@@ -265,6 +283,10 @@ export function migrateEnabledPickerModelIds(
   enabledIds: string[] | null | undefined,
 ): string[] {
   if (!enabledIds || enabledIds.length === 0) {
+    return [...PICKER_DEFAULT_MODEL_IDS];
+  }
+
+  if (sameModelIdSet(enabledIds, PRE_GPT_6_3_ASTRA_PICKER_DEFAULT_MODEL_IDS)) {
     return [...PICKER_DEFAULT_MODEL_IDS];
   }
 
