@@ -8,6 +8,7 @@
  * three-way merge reports genuine overlaps as conflicts.
  */
 
+import { splitSqlStatements } from "../jobs/migrationSqlHelpers.js";
 import { isBuildOutputAppPath, isProposalExcludedAppPath } from "./contributeProposalPaths.js";
 import {
   DATA_SOURCES_FILE,
@@ -167,6 +168,12 @@ export function buildProposalChangeSet(trees: ProposalTree[]): ProposalChangeSet
         // Applied migrations are immutable: the publisher's copy wins, always.
         if (base !== undefined) {
           immutableSkipped.push(repoPath);
+          continue;
+        }
+        // Papr writes an empty 0001_baseline.sql into every database folder.
+        // A migration with no statements changes nothing: never propose it.
+        if (splitSqlStatements(content).length === 0) {
+          ignored.push(repoPath);
           continue;
         }
         if (tree.alreadyInSchema?.(content)) {

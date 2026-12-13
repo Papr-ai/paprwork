@@ -17,6 +17,14 @@
  */
 
 import type { AppDataSource } from "../appDataSources.js";
+import { readMigrationSql } from "../jobs/jobMigrationManifest.js";
+import { splitSqlStatements } from "../jobs/migrationSqlHelpers.js";
+
+/** A migration file that exists but has no statements (e.g. the 0001_baseline placeholder). */
+async function isEmptyMigrationFile(migrationRoot: string, migrationId: string): Promise<boolean> {
+  const sql = await readMigrationSql(migrationRoot, migrationId);
+  return sql !== null && splitSqlStatements(sql).length === 0;
+}
 
 /** Kill switch: PAPR_PROPOSAL_DB_PUBLISH=0 sends every schema change to review (old behaviour). */
 export function isProposalDatabasePublishEnabled(): boolean {
@@ -92,6 +100,9 @@ export async function publishProposalMigrations(
         continue; // already recorded on the cloud database: applied, nothing to verify
       }
       migrated.push(m.migrationId);
+      // The empty 0001_baseline placeholder (or any file with no statements)
+      // has nothing to verify: recording it is the whole migration.
+      if (await isEmptyMigrationFile(m.migrationRoot, m.migrationId)) continue;
       if (!(await deps.verifyOnCloud(tursoDatabase, m.migrationRoot, m.migrationId))) {
         throw new Error(`${m.migrationId} was applied to the cloud database but its schema didn't verify`);
       }
