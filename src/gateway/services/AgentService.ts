@@ -640,29 +640,9 @@ export class AgentService {
     this.storageManager = getStorageManager();
     timings.ensureKeys = performance.now() - t;
 
-    // Runs before the Cursor branch too: Cursor gets the chat history.
-    // A chat that already holds Gmail/Drive content re-sends it every turn, so
-    // switching it to a route that may train on it is refused (Google Limited Use).
-    {
-      const guard = await import("./googleDataGuard/index.js");
-      if (guard.chatHasGoogleData(chatId)) {
-        const decision = await guard.decideGoogleDataAccess({
-          provider: config.provider,
-          authType: config.authType,
-          usePaprProxy: config.usePaprProxy,
-          accessToken: config.authType === "oauth" ? config.apiKey : undefined,
-        });
-        if (!decision.allowed) {
-          yield {
-            type: "error",
-            chatId,
-            payload: { error: decision.message, code: "google_data_blocked", card: decision.card },
-            timestamp: new Date().toISOString(),
-          } as StreamChunk & { chatId: string };
-          return;
-        }
-      }
-    }
+    // Gmail/Drive guard runs per tool call (mcpToolAdapter): a model that may
+    // train on Google data can't fetch new Gmail/Drive content, but the chat
+    // itself is never blocked.
     if (config.provider === "cursor") {
       yield* streamCursorAgentTurn(
         {
