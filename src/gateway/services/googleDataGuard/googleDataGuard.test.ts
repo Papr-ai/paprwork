@@ -7,6 +7,7 @@ import {
   checkTrainingCached,
   clearTrainingCheckCache,
   setTrainingCheckCacheFileForTests,
+  setClaudeCliTokenReaderForTests,
   setTrainingCheckFetchForTests,
 } from "./trainingCheck.js";
 import { chatHasGoogleData, markChatHasGoogleData, setGoogleDataChatsFileForTests } from "./googleDataChats.js";
@@ -31,9 +32,13 @@ function chatgptToken(plan: string): string {
 }
 
 beforeEach(() => {
+  setClaudeCliTokenReaderForTests(async () => null);
   setTrainingCheckCacheFileForTests(path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gtc-")), "c.json"));
 });
-afterEach(() => setTrainingCheckFetchForTests(null));
+afterEach(() => {
+  setTrainingCheckFetchForTests(null);
+  setClaudeCliTokenReaderForTests(null);
+});
 
 describe("classifyGoogleDataRoute", () => {
   it.each([
@@ -71,7 +76,7 @@ describe("training checks", () => {
     if (!d.allowed) {
       expect(d.card.reason).toBe("training_on");
       expect(d.card.fixUrl).toBe("https://claude.ai/settings/data-privacy-controls");
-      expect(d.card.text).toBe('Claude trains on your chats. Turn off "Help improve Claude" to use Gmail and Drive.');
+      expect(d.card.text).toBe('Gmail and Drive are paused: Claude trains on your chats. Turn off "Help improve Claude" to turn them back on.');
     }
   });
 
@@ -93,6 +98,26 @@ describe("training checks", () => {
       expect(d.card.reason).toBe("cant_check");
       expect(d.card.needsSignIn).toBe(true);
     }
+  });
+
+  it("Claude setup-token falls back to the same account's Claude Code login", async () => {
+    const acct: Record<string, string> = { "t-setup": "acct-1", "t-cli": "acct-1", "t-other": "acct-2" };
+    setTrainingCheckFetchForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "").replace("Bearer ", "");
+      if (String(input).includes("/profile")) {
+        return new Response(JSON.stringify({ account: { uuid: acct[auth] }, organization: { organization_type: "claude_max" } }));
+      }
+      if (auth === "t-setup") return new Response("{}", { status: 403 });
+      return new Response(JSON.stringify({ grove_enabled: false }));
+    }) as typeof fetch);
+    setClaudeCliTokenReaderForTests(async () => "t-cli");
+    expect(await decideGoogleDataAccess({ provider: "anthropic", authType: "oauth", accessToken: "t-setup" })).toEqual({ allowed: true });
+
+    // A Claude Code login for a different account is never used.
+    clearTrainingCheckCache();
+    setClaudeCliTokenReaderForTests(async () => "t-other");
+    const d = await decideGoogleDataAccess({ provider: "anthropic", authType: "oauth", accessToken: "t-setup" });
+    expect(d.allowed).toBe(false);
   });
 
   it("ChatGPT: any training flag on blocks; all off allows; business plans skip", async () => {
@@ -158,6 +183,51 @@ describe("training checks", () => {
     }) as typeof fetch);
     expect((await checkTrainingCached("claude", "tok-a")).state).toBe("off");
     expect((await checkTrainingCached("claude", "tok-b")).state).toBe("on");
+  });
+
+  it("expired Claude Code login still uses the cached answer, even after restart and offline", async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gtc-")), "c.json");
+    setTrainingCheckCacheFileForTests(file);
+    const acct: Record<string, string> = { "t-setup": "acct-1", "t-cli": "acct-1" };
+    setTrainingCheckFetchForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "").replace("Bearer ", "");
+      if (String(input).includes("/profile")) {
+        return new Response(JSON.stringify({ account: { uuid: acct[auth] }, organization: { organization_type: "claude_max" } }));
+      }
+      if (auth === "t-setup") return new Response("{}", { status: 403 });
+      return new Response(JSON.stringify({ grove_enabled: false }));
+    }) as typeof fetch);
+    setClaudeCliTokenReaderForTests(async () => ({ token: "t-cli", live: true }));
+    const t0 = Date.now();
+    expect((await checkTrainingCached("claude", "t-setup", {}, t0)).state).toBe("off");
+
+    // 30 days later: app restarted, Claude Code login expired, network down.
+    setTrainingCheckFetchForTests((async () => { throw new Error("offline"); }) as typeof fetch);
+    setTrainingCheckCacheFileForTests(file); // reload from disk
+    setClaudeCliTokenReaderForTests(async () => ({ token: "t-cli", live: false }));
+    expect((await checkTrainingCached("claude", "t-setup", {}, t0 + 30 * 86_400_000)).state).toBe("off");
+  });
+
+  it("expired Claude Code login with nothing cached asks to sign in", async () => {
+    setTrainingCheckFetchForTests(fakeFetch({
+      "/oauth/profile": { status: 403, body: {} },
+      "/oauth/account/settings": { status: 403, body: {} },
+    }));
+    setClaudeCliTokenReaderForTests(async () => ({ token: "t-cli-old", live: false }));
+    const s = await checkTrainingCached("claude", "t-setup-2");
+    expect(s.state).toBe("unknown");
+    expect(s.state === "unknown" && s.needsSignIn).toBe(true);
+  });
+
+  it("the cache file never holds a token", async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gtc-")), "c.json");
+    setTrainingCheckCacheFileForTests(file);
+    setTrainingCheckFetchForTests(fakeFetch({
+      "/oauth/profile": { body: { account: { uuid: "acct-z" }, organization: { organization_type: "claude_max" } } },
+      "/oauth/account/settings": { body: { grove_enabled: false } },
+    }));
+    await checkTrainingCached("claude", "tok-very-private-value");
+    expect(fs.readFileSync(file, "utf8")).not.toContain("very-private");
   });
 
   it("no route context (mini-app / Python job) is allowed", async () => {

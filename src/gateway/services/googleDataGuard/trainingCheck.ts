@@ -6,6 +6,7 @@
  * use. Anything unexpected is "unknown", and unknown blocks Google data: we
  * never send it on a guess.
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolvePaprUserDataPath } from "../../../core/utils/paprWorkspace.js";
@@ -27,13 +28,19 @@ let fetchImpl: Fetch = (...a) => fetch(...a);
 export function setTrainingCheckFetchForTests(f: Fetch | null): void {
   fetchImpl = f ?? ((...a) => fetch(...a));
   cache = new Map();
-  claudeAccountByToken.clear();
 }
 
 type Entry = { at: number; status: TrainingStatus };
-/** Claude tokens are opaque: account id comes from the profile, once per token. */
-const claudeAccountByToken = new Map<string, string>();
-// Persisted so the 90-day answer survives restarts. Holds only on/off + plan, no tokens.
+/**
+ * Claude tokens are opaque: the account id comes from the profile, once per
+ * token. The link is saved (as a token hash, under "tok:") so an expired or
+ * inference-only token still finds its account's cached answer offline.
+ */
+const TOKEN_PREFIX = "tok:";
+const tokenKey = (t: string) => TOKEN_PREFIX + createHash("sha256").update(t).digest("hex").slice(0, 32);
+const MAX_TOKEN_LINKS = 50;
+// Persisted so the 90-day answer survives restarts. Holds on/off + plan and
+// token-hash -> account links; never a token.
 let cacheFile: string | null = null;
 let cache: Map<string, Entry> | null = null;
 
@@ -64,7 +71,6 @@ export function setTrainingCheckCacheFileForTests(p: string | null): void {
 
 /** Forget cached answers (Recheck button, sign-in changes). */
 export function clearTrainingCheckCache(): void {
-  claudeAccountByToken.clear();
   load().clear();
   save();
 }
@@ -138,9 +144,23 @@ export async function checkChatGptTraining(
 }
 
 
+function linkedAccount(token: string): string | null {
+  const v = load().get(tokenKey(token)) as unknown as { account?: string } | undefined;
+  return typeof v?.account === "string" ? v.account : null;
+}
+function linkAccount(token: string, account: string): void {
+  const c = load();
+  const k = tokenKey(token);
+  if ((c.get(k) as unknown as { account?: string } | undefined)?.account === account) return;
+  const links = [...c.keys()].filter((x) => x.startsWith(TOKEN_PREFIX));
+  for (const old of links.slice(0, Math.max(0, links.length - MAX_TOKEN_LINKS + 1))) c.delete(old);
+  c.set(k, { account, at: Date.now() } as unknown as Entry);
+  save();
+}
+
 async function claudeAccountId(accessToken: string): Promise<string | null> {
-  const memo = claudeAccountByToken.get(accessToken);
-  if (memo) return memo;
+  const known = linkedAccount(accessToken);
+  if (known) return known;
   try {
     const r = await getJson("https://api.anthropic.com/api/oauth/profile", {
       Authorization: `Bearer ${accessToken}`,
@@ -150,12 +170,79 @@ async function claudeAccountId(accessToken: string): Promise<string | null> {
     });
     const id = obj(obj(r.body)?.account)?.uuid;
     if (typeof id !== "string" || !id) return null;
-    if (claudeAccountByToken.size > 50) claudeAccountByToken.clear();
-    claudeAccountByToken.set(accessToken, id);
+    linkAccount(accessToken, id);
     return id;
   } catch {
     return null;
   }
+}
+
+/**
+ * Claude Code's own full login (Keychain / ~/.claude). Papr connects Claude with
+ * `claude setup-token`, which is inference-only and can't read the training
+ * setting, so the check falls back to this login (same as plan usage).
+ */
+type CliToken = { token: string; live: boolean };
+type CliTokenReader = () => Promise<CliToken | string | null>;
+const defaultCliTokenReader: CliTokenReader = async () => {
+  try {
+    const [{ ClaudeSetupTokenService }, { claudeAccessTokenIsLive }] = await Promise.all([
+      import("../../../core/services/ClaudeSetupTokenService.js"),
+      import("../../../core/services/claudeCliCredentials.js"),
+    ]);
+    const creds = await new ClaudeSetupTokenService().readCredentialsFromCLIStorage();
+    return creds ? { token: creds.accessToken, live: claudeAccessTokenIsLive(creds) } : null;
+  } catch {
+    return null;
+  }
+};
+let readClaudeCliToken: CliTokenReader = defaultCliTokenReader;
+export function setClaudeCliTokenReaderForTests(r: CliTokenReader | null): void {
+  readClaudeCliToken = r ?? defaultCliTokenReader;
+}
+async function readCli(): Promise<CliToken | null> {
+  const r = await readClaudeCliToken();
+  return typeof r === "string" ? { token: r, live: true } : r;
+}
+
+function cachedStatus(key: string | null, now: number): TrainingStatus | undefined {
+  const hit = key ? load().get(key) : undefined;
+  if (!hit?.status) return undefined;
+  const ttl = hit?.status.state === "off" ? OFF_CACHE_MS : ON_CACHE_MS;
+  return hit && now - hit.at < ttl ? hit.status : undefined;
+}
+function remember(key: string | null, status: TrainingStatus, now: number): void {
+  // Never cache a failure: the next tool call should try again.
+  if (!key || status.state === "unknown") return;
+  load().set(key, { at: now, status });
+  save();
+}
+
+async function claudeCached(chatToken: string, now: number): Promise<TrainingStatus> {
+  const chatAccount = await claudeAccountId(chatToken);
+  const chatKey = chatAccount ? `claude:${chatAccount}` : null;
+  const hit = cachedStatus(chatKey, now);
+  if (hit) return hit;
+  const status = await checkClaudeTraining(chatToken);
+  if (status.state !== "unknown" || !status.needsSignIn) {
+    remember(chatKey, status, now);
+    return status;
+  }
+  // The chat's token can't read the setting: use Claude Code's login, but only
+  // when it is the same account (or the chat token can't tell us its own).
+  // An expired login still names its account (saved link), so a cached answer
+  // is used without a sign-in; only a fresh read needs a live login.
+  const cli = await readCli();
+  if (!cli || cli.token === chatToken) return status;
+  const cliAccount = cli.live ? await claudeAccountId(cli.token) : linkedAccount(cli.token);
+  if (!cliAccount || (chatAccount && cliAccount !== chatAccount)) return status;
+  const cliKey = `claude:${cliAccount}`;
+  const cliHit = cachedStatus(cliKey, now);
+  if (cliHit) return cliHit;
+  if (!cli.live) return status;
+  const viaCli = await checkClaudeTraining(cli.token);
+  remember(cliKey, viaCli, now);
+  return viaCli;
 }
 
 /**
@@ -168,18 +255,11 @@ export async function checkTrainingCached(
   opts: { accountId?: string; plan?: string | null } = {},
   now = Date.now(),
 ): Promise<TrainingStatus> {
-  const id = account === "chatgpt" ? opts.accountId : await claudeAccountId(accessToken);
-  // No account id: can't safely reuse a cached answer, so read the setting directly.
-  const key = id ? `${account}:${id}` : null;
-  const hit = key ? load().get(key) : undefined;
-  const ttl = hit?.status.state === "off" ? OFF_CACHE_MS : ON_CACHE_MS;
-  if (hit && now - hit.at < ttl) return hit.status;
-  const status =
-    account === "claude" ? await checkClaudeTraining(accessToken) : await checkChatGptTraining(accessToken, opts);
-  // Never cache a failure: the next tool call should try again.
-  if (key && status.state !== "unknown") {
-    load().set(key, { at: now, status });
-    save();
-  }
+  if (account === "claude") return claudeCached(accessToken, now);
+  const key = opts.accountId ? `chatgpt:${opts.accountId}` : null;
+  const hit = cachedStatus(key, now);
+  if (hit) return hit;
+  const status = await checkChatGptTraining(accessToken, opts);
+  remember(key, status, now);
   return status;
 }

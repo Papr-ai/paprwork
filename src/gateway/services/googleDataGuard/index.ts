@@ -1,7 +1,7 @@
 /**
  * Google data guard: decides whether Gmail/Drive content may reach the model
- * running this turn. Called before every Gmail/Drive tool call and at the start
- * of every turn in a chat that already holds Google data.
+ * running this turn. Called before every Gmail/Drive tool call; a "no" pauses
+ * the connector, never the chat.
  */
 import { classifyGoogleDataRoute, type RouteInput } from "./policy.js";
 import { checkTrainingCached, type TrainingStatus } from "./trainingCheck.js";
@@ -48,7 +48,7 @@ function blockedForTraining(account: "claude" | "chatgpt", status: TrainingStatu
   const name = NAMES[account];
   const s = SETTINGS[account];
   if (status.state === "on") {
-    const text = `${name} trains on your chats. Turn off "${s.label}" to use Gmail and Drive.`;
+    const text = `Gmail and Drive are paused: ${name} trains on your chats. Turn off "${s.label}" to turn them back on.`;
     return {
       allowed: false,
       message: `${text} Gmail/Drive content was not sent to the model.`,
@@ -57,8 +57,10 @@ function blockedForTraining(account: "claude" | "chatgpt", status: TrainingStatu
   }
   const needsSignIn = status.state === "unknown" && status.needsSignIn === true;
   const text = needsSignIn
-    ? `Sign in to ${name} so we can confirm it won't train on your Gmail and Drive data.`
-    : `We couldn't confirm ${name} won't train on your Gmail and Drive data.`;
+    ? account === "claude"
+      ? `Gmail and Drive are paused. Sign in to Claude Code so we can confirm Claude won't train on that data.`
+      : `Gmail and Drive are paused. Sign in to ${name} again so we can confirm it won't train on that data.`
+    : `Gmail and Drive are paused: we couldn't confirm ${name} won't train on that data.`;
   return {
     allowed: false,
     message: `${text} Gmail/Drive content was not sent to the model.`,

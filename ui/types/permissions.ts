@@ -14,6 +14,8 @@ export interface KeyPermissionRequest {
     command?: string;
   };
   requestId?: string; // Added by IPC layer
+  /** Chat whose turn asked; the card docks only there. Missing (jobs) → modal. */
+  chatId?: string;
 }
 
 export interface KeyPermissionResponse {

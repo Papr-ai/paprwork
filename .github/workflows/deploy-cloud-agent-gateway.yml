@@ -133,13 +133,15 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOYER_SA }}
           token_format: id_token
-          id_token_audience: ${{ steps.deploy.outputs.url }}
+          # run.app is closed (ingress = internal + load balancer), so check through the LB.
+          # gateway-dev.papr.ai is a custom audience on the service.
+          id_token_audience: https://gateway-dev.papr.ai
           id_token_include_email: true
           create_credentials_file: false
       - name: Health check
         env:
           TOKEN: ${{ steps.idtoken.outputs.id_token }}
-          URL: ${{ steps.deploy.outputs.url }}
+          URL: https://gateway-dev.papr.ai
         run: |
           for i in 1 2 3 4 5 6; do
             curl -sf --max-time 10 -H "Authorization: Bearer ${TOKEN}" "${URL}/health" && exit 0
@@ -178,36 +180,14 @@ jobs:
           echo "revision=${REV}" >> "$GITHUB_OUTPUT"
           echo "base_url=${BASE}" >> "$GITHUB_OUTPUT"
           echo "candidate_url=${CURL}" >> "$GITHUB_OUTPUT"
-      # Private service: mint ID tokens for both the tag URL and the base URL
-      # and accept whichever Cloud Run takes for the tagged revision.
-      - id: tok_candidate
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER_SA }}
-          token_format: id_token
-          id_token_audience: ${{ steps.deploy.outputs.candidate_url }}
-          id_token_include_email: true
-          create_credentials_file: false
-      - id: tok_base
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOYER_SA }}
-          token_format: id_token
-          id_token_audience: ${{ steps.deploy.outputs.base_url }}
-          id_token_include_email: true
-          create_credentials_file: false
       - name: Health check candidate
-        env:
-          T1: ${{ steps.tok_candidate.outputs.id_token }}
-          T2: ${{ steps.tok_base.outputs.id_token }}
-          URL: ${{ steps.deploy.outputs.candidate_url }}
         run: |
           for i in 1 2 3 4 5 6; do
-            for T in "$T1" "$T2"; do
-              curl -sf --max-time 10 -H "Authorization: Bearer ${T}" "${URL}/health" && exit 0
-            done
+            # run.app is closed (ingress = internal + load balancer) and the candidate has 0% traffic,
+            # so the LB can't reach it: check that Cloud Run marked this exact revision Ready
+            # (its startup probe passed). The promote job then checks /health through gateway.papr.ai.
+            READY=$(gcloud run revisions describe "${{ steps.deploy.outputs.revision }}" --region="${GCP_REGION}" --project="${GCP_PROJECT_ID}" --format="value(status.conditions[0].status)")
+            [ "$READY" = "True" ] && exit 0
             sleep 10
           done
           echo "::error::Candidate health check failed; production traffic was not changed"; exit 1
@@ -218,7 +198,7 @@ jobs:
           {
             echo "### Agent gateway production candidate ready"
             echo "- Revision: \`${{ steps.deploy.outputs.revision }}\` (0% traffic)"
-            echo "- Candidate URL: ${{ steps.deploy.outputs.candidate_url }} (private; needs an ID token)"
+            echo "- Candidate URL: ${{ steps.deploy.outputs.candidate_url }} (private; run.app closed, reach via LB only)"
             if [ "${HOLD}" = "true" ]; then
               echo "- **Held at 0%.** Run **Promote Cloud Services** with commit \`${GITHUB_SHA::8}\` to send cloud agent runs to it."
             else
@@ -247,6 +227,7 @@ jobs:
         run: |
           PREV=$(gcloud run services describe "${PROD_SERVICE}" --region="${GCP_REGION}" --project="${GCP_PROJECT_ID}" --format='value(status.traffic[0].revisionName)')
           echo "Previous revision: ${PREV}"
+          echo "prev=${PREV}" >> "$GITHUB_OUTPUT"
           gcloud run services update-traffic "${PROD_SERVICE}" \
             --to-revisions="${{ needs.deploy-candidate.outputs.revision }}=100" \
             --region="${GCP_REGION}" --project="${GCP_PROJECT_ID}"
@@ -258,13 +239,20 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOYER_SA }}
           token_format: id_token
-          id_token_audience: ${{ steps.shift.outputs.url }}
+          id_token_audience: https://gateway.papr.ai
           id_token_include_email: true
           create_credentials_file: false
-      - name: Verify production gateway
+      - name: Verify production gateway (through the load balancer)
         env:
           TOKEN: ${{ steps.idtoken.outputs.id_token }}
-          URL: ${{ steps.shift.outputs.url }}
+          PREV: ${{ steps.shift.outputs.prev }}
         run: |
           sleep 15
-          curl -sf --max-time 15 -H "Authorization: Bearer ${TOKEN}" "${URL}/health"
+          for i in 1 2 3 4 5 6; do
+            curl -sf --max-time 15 -H "Authorization: Bearer ${TOKEN}" "https://gateway.papr.ai/health" && exit 0
+            sleep 10
+          done
+          echo "::error::gateway.papr.ai health check failed; rolling back to ${PREV}"
+          gcloud run services update-traffic "${PROD_SERVICE}" --to-revisions="${PREV}=100" \
+            --region="${GCP_REGION}" --project="${GCP_PROJECT_ID}"
+          exit 1

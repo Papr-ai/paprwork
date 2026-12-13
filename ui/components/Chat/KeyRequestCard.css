@@ -1,162 +1,129 @@
-/* Key request card — same glass card + rows as the rail org peek (Sidebar.css / ProfileFooter.css). */
+/* Key request card — a .mention-card (MentionCard.css owns the shell, buttons and light/dark tokens).
+   Only the key-specific parts live here: value input, audience segment, ask-each-use toggle. */
 
-.key-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  max-width: 340px;
-  margin: 10px 0;
-  padding: 8px;
-  border-radius: 16px;
-  background: var(--rail-card);
-  backdrop-filter: blur(22px) saturate(1.6);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  box-shadow: 0 18px 50px rgba(10, 16, 32, 0.12), 0 0 0 1px var(--rail-card-line);
-  color: var(--rail-ink);
-  font-size: 13px;
-}
-
-.key-card__header b {
+.key-card__name {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.key-card__desc {
-  margin: 0 8px 4px;
-  color: var(--text-secondary);
-  line-height: 1.4;
+  font-size: 15px !important;
+  overflow-wrap: anywhere;
 }
 
 .key-card__link {
-  margin: 0 8px 4px;
-  font-size: 12px;
-  color: var(--rail-blue);
+  justify-self: start;
+  margin-top: -2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mc-blue);
   text-decoration: none;
 }
+.key-card__link:hover { text-decoration: underline; }
 
 .key-card__input {
   box-sizing: border-box;
-  width: calc(100% - 16px);
-  margin: 0 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--rail-line);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--rail-ink);
-  font: 12px/1.4 var(--font-mono, ui-monospace, monospace);
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--mc-line);
+  border-radius: 12px;
+  background: var(--mc-field, rgba(255, 255, 255, 0.8));
+  color: var(--mc-ink);
+  font: 13px/1.4 var(--font-mono, ui-monospace, monospace);
   outline: none;
 }
-
 .key-card__input:focus {
-  border-color: var(--rail-blue);
-  box-shadow: 0 0 0 3px var(--rail-row-hover);
+  border-color: var(--mc-blue);
+  box-shadow: 0 0 0 3px var(--mc-soft);
 }
-
 .key-card__input--area {
   min-height: 84px;
   max-height: 180px;
   resize: vertical;
   -webkit-text-security: disc;
 }
-
-.key-card__input--area:focus {
-  -webkit-text-security: none;
-}
+.key-card__input--area:focus { -webkit-text-security: none; }
 
 .key-card__hint {
   display: block;
-  margin: 4px 8px 0;
+  margin-top: -4px;
   font-size: 11.5px;
-  color: var(--rail-soft);
+  color: var(--mc-mid);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.key-card__hint.is-error { color: #c4352b; white-space: normal; }
 
-.key-card__hint.is-error {
-  color: #d64545;
-  white-space: normal;
-}
-
-.key-card .org-mark {
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-  font-size: 11px;
-}
-
-.key-card__check {
-  color: var(--rail-blue);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.key-card__ask {
+.key-card__group { display: grid; gap: 6px; }
+.key-card__label { font-size: 12px; font-weight: 600; color: var(--mc-mid); }
+.key-card__seg {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--mc-soft);
+  justify-self: start;
+  max-width: 100%;
+}
+.key-card__segbtn {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px 2px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.key-card__actions {
-  display: flex;
-  justify-content: flex-end;
   gap: 6px;
-  padding: 6px 4px 2px;
-}
-
-.key-card__btn {
+  min-width: 0;
+  max-width: 220px;
   padding: 6px 12px;
   border: none;
   border-radius: 9px;
   background: transparent;
-  color: var(--rail-ink);
+  color: var(--mc-mid);
   font: inherit;
   font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
-
-.key-card__btn:hover:not(:disabled) {
-  background: var(--rail-row-hover);
-}
-
-.key-card__btn--primary {
-  background: var(--rail-blue);
-  color: #fff;
+.key-card__segbtn:hover:not(:disabled) { color: var(--mc-ink); }
+.key-card__segbtn.is-active {
+  background: var(--mc-field, #fff);
+  color: var(--mc-ink);
   font-weight: 600;
+  box-shadow: 0 1px 3px rgba(10, 16, 32, 0.1);
 }
+.key-card__segbtn:focus-visible { outline: 2px solid var(--mc-blue); outline-offset: 1px; }
+.key-card__segbtn .org-mark { width: 16px; height: 16px; border-radius: 5px; font-size: 9px; flex: none; }
 
-.key-card__btn--primary:hover:not(:disabled) {
-  background: var(--rail-blue);
-  filter: brightness(1.08);
+.key-card__ask {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  font-size: 12.5px;
+  color: var(--mc-mid);
+  cursor: pointer;
 }
+.key-card__ask input { accent-color: var(--mc-blue); }
 
-.key-card__btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
+/* Answered: a quiet one-line receipt in the thread. */
 .key-card--done {
-  flex-direction: row;
+  display: flex;
   align-items: center;
   gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 10px 0;
   padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 96, 224, 0.14);
+  background: rgba(0, 96, 224, 0.05);
   color: var(--text-secondary);
+  font-size: 13px;
 }
-
-.key-card--done b {
-  color: var(--rail-ink);
-  font-weight: 600;
-}
+.key-card--done b { color: var(--text-primary); font-weight: 600; font-family: var(--font-mono, ui-monospace, monospace); font-size: 12.5px; }
+.key-card--done .org-mark { width: 22px; height: 22px; border-radius: 7px; font-size: 11px; }
 
 @media (prefers-color-scheme: dark) {
-  .key-card {
-    border-color: rgba(255, 255, 255, 0.06);
-  }
+  .key-card { --mc-field: rgba(255, 255, 255, 0.05); }
+  .key-card__segbtn.is-active { background: rgba(255, 255, 255, 0.1); box-shadow: none; }
+  .key-card__hint.is-error { color: #ff8a80; }
+  .key-card--done { border-color: rgba(76, 157, 255, 0.2); background: rgba(76, 157, 255, 0.08); }
 }

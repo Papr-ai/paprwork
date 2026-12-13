@@ -11,6 +11,7 @@ import type { ChatPayer } from "./ChatPayer";
 import { InputBar, InputBarRef } from "./InputBar";
 import { QueuedMessages, type QueuedMessage } from "./QueuedMessages";
 import { JobPermissionBanner } from "./JobPermissionBanner";
+import { ComposerDock } from "./ComposerDock";
 import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "./NewChatHome";
 import { addAppToContext, useNewChatGet } from "./useNewChatGet";
 import { ChatAppsMenu } from "./ChatAppsMenu";
@@ -21,6 +22,7 @@ import { useAuthStatus } from "../../hooks/useAuthStatus";
 import { useOllama } from "../../hooks/useOllama";
 import { useChat } from "../../hooks/useChat";
 import { useChatStore, defaultChatState } from "../../stores/chatStore";
+import { GoogleDataBlockedCard } from "./GoogleDataBlockedCard";
 import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore";
 import { useTabStore } from "../../stores/tabStore";
 import type { Tab } from "../../stores/tabStore";
@@ -36,6 +38,7 @@ import type { AIModel } from "../../constants/models";
 import { migratePickerModelId } from "../../constants/modelPicker";
 import { useModelPickerSettings } from "../../hooks/useModelPickerSettings";
 import { gateway } from "../../src/lib/gateway";
+import { uploadAttachmentInBackground } from "../../stores/attachmentUploadStore";
 import {
   ContextInspectorModal,
   type ContextInfo,
@@ -230,6 +233,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
   const error = useChatStore((state) => state.error);
   const setLastTurnOutcome = useChatStore((state) => state.setLastTurnOutcome);
+  const googleDataBlock = useChatStore((state) =>
+    state.googleDataBlock?.chatId === chatId ? state.googleDataBlock.card : null,
+  );
 
   const { sendMessage, interruptActiveStream, retryStreamRecovery, autoContinueInterruptedTurn } = useAgent();
   const { loadMessages, loadOlderMessages } = useChat();
@@ -833,6 +839,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
   const handleSendMessage = useCallback(
     async (message: string, contextArtifacts?: Artifact[]) => {
+      if (useChatStore.getState().googleDataBlock?.chatId === chatId) {
+        useChatStore.getState().setGoogleDataBlock(null);
+      }
       const mergedArtifact = findMergedArtifact(chatId);
 
       const idKey =
@@ -869,58 +878,10 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
               /\.(pdf|png|jpe?g|gif|webp|bmp|tiff?)$/i.test(filePath);
 
             if (isPdfOrImage) {
-              try {
-                console.log(
-                  "[ChatContainer] Uploading attachment to Papr Memory:",
-                  { filePath, fileName: artifact.title, mimeType: fileType },
-                );
-                const uploadResponse = await gateway.send(
-                  "memory:upload-attachment",
-                  {
-                    filePath,
-                    chatId,
-                    fileName: artifact.title,
-                    mimeType: fileType,
-                  },
-                  { timeoutMs: 120_000 },
-                );
-                const uploadData =
-                  uploadResponse.success
-                    ? (uploadResponse.data as {
-                        skipped?: boolean;
-                        uploadId?: string | null;
-                        memoryIds?: string[];
-                        status?: string;
-                        progress?: number;
-                      } | null)
-                    : null;
-
-                console.log("[ChatContainer] Attachment upload result:", uploadData);
-
-                if (uploadData && !uploadData.skipped && uploadData.uploadId) {
-                  artifactsContext += `Upload ID: ${uploadData.uploadId}\n`;
-                  if (uploadData.memoryIds?.length) {
-                    artifactsContext += `Memory IDs: ${uploadData.memoryIds.join(", ")}\n`;
-                  }
-                  artifactsContext += `Papr Memory Status: ${uploadData.status ?? "processing"} (${Math.round((uploadData.progress ?? 0) * 100)}%)\n`;
-                  artifactsContext +=
-                    "\nThis PDF/image was auto-uploaded to Papr Memory. Poll get_document_upload_status({ uploadId }) until completed, then search_agent_memory({ memoryId }) for extracted text. Use parse_pdf({ filePath }) if you need text before processing finishes.\n";
-                } else if (uploadData?.skipped) {
-                  console.warn(
-                    "[ChatContainer] Attachment upload skipped:",
-                    uploadData,
-                  );
-                  artifactsContext +=
-                    "\nPoll upload_document_to_memory({ filePath, chatId }) if PAPR_API_KEY is configured, or parse_pdf({ filePath }) for quick local extraction.\n";
-                } else {
-                  artifactsContext +=
-                    "\nPoll upload_document_to_memory({ filePath, chatId }) if PAPR_API_KEY is configured, or parse_pdf({ filePath }) for quick local extraction.\n";
-                }
-              } catch (uploadError) {
-                console.warn("[ChatContainer] Attachment memory upload failed:", uploadError);
-                artifactsContext +=
-                  "\nUse upload_document_to_memory({ filePath, chatId }) or parse_pdf({ filePath }) for PDF/image content.\n";
-              }
+              // Don't hold the message for the upload: send now, index in the background.
+              uploadAttachmentInBackground({ filePath, chatId, fileName: artifact.title, mimeType: fileType });
+              artifactsContext +=
+                `\nRead it directly from the path above. It is also being indexed into Papr Memory in the background; once done, find it with search_agent_memory({ customMetadataFilters: { chat_id: "${chatId}", file_name: ${JSON.stringify(artifact.title)} } }).\n`;
             } else {
               artifactsContext +=
                 "\nThe user attached this text file from disk. Read it with read_file using the path above. Use import_document + add_agent_memory if the user wants it indexed for future recall.\n";
@@ -1454,6 +1415,18 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
           />
         }
       />}
+
+      {googleDataBlock ? (
+        <div className="gdata-card--composer">
+          <GoogleDataBlockedCard
+            data={googleDataBlock}
+            chatId={chatId}
+            onRetry={() => void handleSendMessage("Recheck and try again.")}
+          />
+        </div>
+      ) : null}
+
+      {!isHome ? <ComposerDock chatId={chatId} /> : null}
 
       <InputBar
         ref={inputBarRef}

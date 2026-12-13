@@ -9,6 +9,7 @@ import { isLandingFollowUp } from "../../utils/followUpLanding";
 import { LandingStatus } from "./QueuedMessages";
 import type { ChatMessage } from "../../stores/chatStore";
 import { useChatStore } from "../../stores/chatStore";
+import { useCustomKeysStore } from "../../stores/customKeysStore";
 import { UserAvatar } from "../common/UserAvatar";
 import { useProfileStore } from "../../stores/profileStore";
 import { ThinkingCard } from "./ThinkingCard";
@@ -37,11 +38,10 @@ import { DelegationCard } from "./DelegationCard";
 import {
   KeyRequestCard,
   parseKeyRequestFromToolResult,
-  type KeySubmitScope,
+  saveRequestedKey,
 } from "./KeyRequestCard";
 import { MiniChatCard } from "./MiniChatCard";
 import { GoogleDataBlockedCard, parseGoogleDataBlocked, type GoogleDataBlockedData } from "./GoogleDataBlockedCard";
-import { AskUserCard, parseAskUser, type AskUserData } from "./AskUserCard";
 import { Markdown } from "../common/Markdown";
 import { MessageAttachments } from "./MessageAttachments";
 import "./MessageAttachments.css";
@@ -93,24 +93,6 @@ interface MessageItemProps {
   turnInFlight?: boolean;
 }
 
-/** Save a key from the chat card into the requesting chat's org + audience. Throws so the card can show the error. */
-async function saveRequestedKey(
-  name: string,
-  value: string,
-  permission: "always" | "ask",
-  scope: KeySubmitScope,
-): Promise<void> {
-  await window.electronAPI.customKeys.add({
-    name,
-    value,
-    permission,
-    description: "",
-    orgScope: scope.orgScope,
-    organizationId: scope.organizationId,
-    vaultAudience: scope.vaultAudience,
-  });
-}
-
 /**
  * Render V1-style sequence (interleaved text and tool calls)
  * Expected output:
@@ -128,7 +110,7 @@ function renderSequence(
   connectionPaused = false,
   isFinishingWork = false,
   delegationFollowUps: ChatMessage[] = [],
-  askOpen = false,
+  isKeyDocked: (k: { name: string; status?: string }) => boolean = () => false,
 ): React.ReactNode {
 
 
@@ -203,7 +185,6 @@ function renderSequence(
       string,
       Parameters<typeof KeyRequestCard>[0]["data"]
     >();
-    let askUserData: AskUserData | null = null;
     let googleBlocked: GoogleDataBlockedData | null = null;
     const generatedMediaItems: GeneratedMediaGalleryItem[] = [];
     // Track which jobs/delegations we've already added to exploringItems (to prevent duplicates)
@@ -293,10 +274,6 @@ function renderSequence(
           if (planData) {
             planCardMap.set(planData.planId, planData);
           }
-        }
-
-        if (toolName === "ask_user" && toolCall.result) {
-          askUserData = parseAskUser(toolCall.result) ?? askUserData;
         }
 
         // Gmail/Drive refused (model may train on it) — one card per message
@@ -513,6 +490,8 @@ function renderSequence(
     // Render key request cards (OUTSIDE exploring card, always visible)
     if (keyRequestCardMap.size > 0) {
       keyRequestCardMap.forEach((keyRequestData, keyName) => {
+        // Still waiting on the user: the card is docked above the composer (ComposerDock).
+        if (isKeyDocked(keyRequestData)) return;
         elements.push(
           <KeyRequestCard
             key={`key-request-${keyName}`}
@@ -520,14 +499,13 @@ function renderSequence(
             chatId={chatId}
             onSubmit={handleKeySubmit}
             onCancel={handleKeyCancel}
+            closed
           />,
         );
       });
     }
 
-    if (askUserData) {
-      elements.push(<AskUserCard key="ask-user" data={askUserData} chatId={chatId} open={askOpen} />);
-    }
+    // Open questions are docked above the composer; once answered, the user's reply is the record.
 
     if (googleBlocked) {
       elements.push(<GoogleDataBlockedCard key="google-data-blocked" data={googleBlocked} chatId={chatId} />);
@@ -792,6 +770,11 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
     useChatStore((s) => s.chatStates.get(chatId)?.isFinishingWork) ?? false;
   // Pen's ask_user options stay tappable until the user replies (this is still the last message).
   const askOpen = useChatStore((s) => s.chatStates.get(chatId)?.messages.at(-1)?.id === message.id);
+  // A key request is docked above the composer only while it is unanswered; once the key is
+  // saved the dock drops it, so the thread shows the "saved" receipt instead of nothing.
+  const savedKeys = useCustomKeysStore((s) => s.keys);
+  const isKeyDocked = (k: { name: string; status?: string }) =>
+    askOpen && k.status === "awaiting_user_input" && !savedKeys.some((s) => s.name === k.name);
 
   const copyText = !isUser && !message.isStreaming ? getAssistantCopyText(message) : "";
   const showCopyButton = copyText.length > 0;
@@ -900,7 +883,7 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
             connectionPaused && !!message.isStreaming,
             isFinishingWork && !!message.isStreaming,
             delegationFollowUps,
-            askOpen,
+            isKeyDocked,
           )
         ) : (
           /* FALLBACK: OLD FORMAT (no sequence) */
@@ -953,24 +936,21 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
                   // Card will update to "cancelled" status
                 };
 
-                return Array.from(keyRequestMap.values()).map((keyRequest) => (
+                return Array.from(keyRequestMap.values())
+                  .filter((k) => !isKeyDocked(k))
+                  .map((keyRequest) => (
                   <KeyRequestCard
                     key={`key-request-fallback-${keyRequest.name}`}
                     data={keyRequest}
                     chatId={chatId}
                     onSubmit={handleKeySubmit}
                     onCancel={handleKeyCancel}
+                    closed
                   />
                 ));
               })()}
 
             {mentionCards.map((d) => <MentionCard key={`mention-${d.itemId}`} data={d} chatId={chatId} />)}
-
-            {!isUser && !message.sequence?.length && (() => {
-              const call = [...(message.toolCalls ?? [])].reverse().find((t) => t.name === "ask_user" && t.result);
-              const ask = call ? parseAskUser(call.result) : null;
-              return ask ? <AskUserCard data={ask} chatId={chatId} open={askOpen} /> : null;
-            })()}
 
             {/* Tool calls - only for assistant messages */}
             {!isUser && !isMention && message.toolCalls && message.toolCalls.length > 0 && (

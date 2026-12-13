@@ -1,12 +1,12 @@
 /**
- * PermissionCard - Inline permission request card shown in chat.
- *
- * Renders when a tool (browser, bash with custom keys, etc.) needs user approval.
- * Displayed inline in the message stream instead of as a popup modal.
+ * PermissionCard — "Allow Pen to use KEY?" when a tool needs an ask-each-use key.
+ * Drawn like the Focus / mention cards and docked on the composer (ComposerDock), so the
+ * question is always next to where the user types. Claiming the request suppresses the modal.
  */
 
 import React, { useState, useEffect } from "react";
 import { usePermissionStore } from "../../stores/permissionStore";
+import "./MentionCard.css";
 import "./PermissionCard.css";
 
 export const PermissionCard: React.FC = () => {
@@ -15,9 +15,7 @@ export const PermissionCard: React.FC = () => {
 
   // Claim the request for inline rendering (suppresses the modal fallback)
   useEffect(() => {
-    if (activeRequest) {
-      claimForChat();
-    }
+    if (activeRequest) claimForChat();
   }, [activeRequest, claimForChat]);
 
   // Reset checkbox when request changes
@@ -27,85 +25,34 @@ export const PermissionCard: React.FC = () => {
 
   if (!activeRequest) return null;
 
-  const handleApprove = () => {
-    respond({ approved: true, alwaysAllow: alwaysAllow || undefined });
-  };
-
-  const handleDeny = () => {
-    respond({ approved: false });
-  };
-
-  const toolName = activeRequest.toolContext?.toolName || "Unknown tool";
+  const toolName = activeRequest.toolContext?.toolName;
   const command = activeRequest.toolContext?.command;
 
   return (
-    <div className="permission-card">
-      <div className="permission-card-header">
-        <svg
-          className="permission-card-icon"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-        </svg>
-        <span className="permission-card-title">Permission Required</span>
-      </div>
+    <section className="mention-card permission-card" aria-label={`Allow ${activeRequest.keyName}?`}>
+      <header>
+        <small>Allow key use?</small>
+        {toolName ? <em className="mention-chip">{toolName}</em> : null}
+      </header>
+      <h3>
+        Use <code className="permission-card__key">{activeRequest.keyName}</code>
+      </h3>
+      {activeRequest.description ? <p className="mention-card__text">{activeRequest.description}</p> : null}
+      {command ? <code className="permission-card__cmd">{command}</code> : null}
 
-      <div className="permission-card-body">
-        <p className="permission-card-desc">{activeRequest.description}</p>
+      <label className="permission-card__always">
+        <input type="checkbox" checked={alwaysAllow} onChange={(e) => setAlwaysAllow(e.target.checked)} />
+        Always allow, don't ask again
+      </label>
 
-        <div className="permission-card-details">
-          <div className="permission-detail">
-            <span className="permission-detail-label">Tool</span>
-            <code className="permission-detail-value">{toolName}</code>
-          </div>
-          <div className="permission-detail">
-            <span className="permission-detail-label">Key</span>
-            <code className="permission-detail-value">
-              {activeRequest.keyName}
-            </code>
-          </div>
-          {command && (
-            <div className="permission-detail">
-              <span className="permission-detail-label">Action</span>
-              <code className="permission-detail-value permission-detail-command">
-                {command}
-              </code>
-            </div>
-          )}
-        </div>
-
-        <label className="permission-card-always">
-          <input
-            type="checkbox"
-            checked={alwaysAllow}
-            onChange={(e) => setAlwaysAllow(e.target.checked)}
-          />
-          <span>Always allow (don't ask again)</span>
-        </label>
-      </div>
-
-      <div className="permission-card-actions">
-        <button
-          className="permission-btn permission-btn-deny"
-          onClick={handleDeny}
-        >
-          Deny
-        </button>
-        <button
-          className="permission-btn permission-btn-allow"
-          onClick={handleApprove}
-        >
+      <div className="mention-acts">
+        <button type="button" className="mention-primary" onClick={() => respond({ approved: true, alwaysAllow: alwaysAllow || undefined })}>
           Allow
         </button>
+        <button type="button" className="mention-ghost" onClick={() => respond({ approved: false })}>
+          Deny
+        </button>
       </div>
-    </div>
+    </section>
   );
 };

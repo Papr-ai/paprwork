@@ -306,3 +306,93 @@ export async function previewMergeConflicts(
     return null;
   }
 }
+
+/**
+ * Held-file bookkeeping after a pull. Files kept local keep the commit they're
+ * based on (an earlier hold wins); files the pull settled drop out; holds on
+ * paths this pull didn't touch stay as they were.
+ */
+export function nextHeldFiles(
+  prev: Record<string, string> | undefined,
+  input: { touched: Iterable<string>; kept: Iterable<string>; baseSha: string | null },
+): Record<string, string> {
+  const next: Record<string, string> = { ...(prev ?? {}) };
+  for (const rel of input.touched) delete next[rel];
+  for (const rel of input.kept) {
+    const sha = prev?.[rel] ?? input.baseSha;
+    if (sha) next[rel] = sha;
+  }
+  return next;
+}
+
+/** One file at `sha` (repo-relative path), or undefined when absent/unreadable. */
+export async function readFileAtCommit(
+  repoDir: string,
+  sha: string,
+  repoPath: string,
+  env?: NodeJS.ProcessEnv,
+): Promise<string | undefined> {
+  try {
+    return (await runGit(["show", `${sha}:${repoPath}`], { cwd: repoDir, env })).stdout;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Base content for held files: each one at the commit it is still based on.
+ * `held` maps a key to { repoPath, sha }; returns key → content.
+ */
+export async function readHeldBaseContents(
+  repoDir: string,
+  held: Map<string, { repoPath: string; sha: string }>,
+  env?: NodeJS.ProcessEnv,
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const available = new Map<string, boolean>();
+  for (const [key, { repoPath, sha }] of held) {
+    if (!available.has(sha)) available.set(sha, await ensureCommitAvailable(repoDir, sha, env));
+    if (!available.get(sha)) continue;
+    const content = await readFileAtCommit(repoDir, sha, repoPath, env);
+    if (content !== undefined) out.set(key, content);
+  }
+  return out;
+}
+
+/**
+ * Publish branches from the latest commit. A held file's local edit is based on
+ * an older one, so merge it onto the latest instead of overwriting it: clean
+ * merges replace the write, real overlaps are returned (and nothing is sent).
+ * `held`: repoPath → commit that file is based on.
+ */
+export async function mergeHeldWritesOntoBase(
+  repoDir: string,
+  baseSha: string,
+  writes: Map<string, string>,
+  held: Map<string, string>,
+  env?: NodeJS.ProcessEnv,
+): Promise<{ conflicts: string[]; merged: string[] }> {
+  const conflicts: string[] = [];
+  const merged: string[] = [];
+  for (const [repoPath, local] of writes) {
+    const heldSha = held.get(repoPath);
+    if (!heldSha || heldSha === baseSha) continue;
+    const latest = await readFileAtCommit(repoDir, baseSha, repoPath, env);
+    if (latest === undefined || latest === local) continue; // gone upstream, or already the same
+    const from = (await ensureCommitAvailable(repoDir, heldSha, env))
+      ? await readFileAtCommit(repoDir, heldSha, repoPath, env)
+      : undefined;
+    if (from === undefined) {
+      conflicts.push(repoPath);
+      continue;
+    }
+    const result = await mergeFileContents(local, from, latest);
+    if (result.clean && result.content !== undefined) {
+      writes.set(repoPath, result.content);
+      merged.push(repoPath);
+    } else {
+      conflicts.push(repoPath);
+    }
+  }
+  return { conflicts, merged };
+}

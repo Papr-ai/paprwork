@@ -36,6 +36,8 @@ export interface KeyPermissionRequest {
   };
   /** How long to wait for an answer. Default 30s; tool approvals wait longer so the agent can resume. */
   timeoutMs?: number;
+  /** Chat whose turn asked. The card shows only in that chat; none (jobs) falls back to the modal. */
+  chatId?: string;
 }
 
 /**

@@ -54,6 +54,22 @@ describe("publishProposalMigrations", () => {
     expect(r.published).toBe(false);
   });
 
+  it("records an empty placeholder migration without verifying it", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = mkdtempSync(join(tmpdir(), "papr-ppm-"));
+    mkdirSync(join(root, "migrations"));
+    writeFileSync(join(root, "migrations", "0001_baseline.sql"), "-- registry database baseline\n");
+    const log: string[] = [];
+    const r = await publishProposalMigrations(
+      [{ dbId: "db-1", migrationRoot: root, migrationId: "0001_baseline" }],
+      deps({ verifyOnCloud: async (_db, _root, id) => (log.push(`verify:${id}`), false) }, log),
+    );
+    expect(r).toEqual({ published: true, migrated: ["0001_baseline"] });
+    expect(log).not.toContain("verify:0001_baseline");
+  });
+
   it("stops (no submit) when the cloud schema does not verify", async () => {
     await expect(
       publishProposalMigrations([m("0018_a")], deps({ verifyOnCloud: async () => false })),
