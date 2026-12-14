@@ -115,6 +115,7 @@ import {
   readShareTokenFromCookie,
   resolveCloudAuthReturnToFromRequest,
 } from "./cloudAppHostCookies.js";
+import { respondIfSessionEnded } from "./cloudAppHostSessionEnded.js";
 import {
   ensurePublishedAppRootTrailingSlash,
   injectPublishedAppBaseHref,
@@ -1194,6 +1195,7 @@ export class CloudAppHostService {
       });
       res.json({ location: { kind: "cloud" }, url });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -1244,6 +1246,7 @@ export class CloudAppHostService {
       );
       res.json({ files: visible });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -1658,6 +1661,7 @@ export class CloudAppHostService {
         }),
       );
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -1783,6 +1787,7 @@ export class CloudAppHostService {
       });
       res.json({ sources });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -2780,6 +2785,7 @@ export class CloudAppHostService {
       const { jobs, count } = await listRuntimeJobs(runtimeAuth);
       res.json({ jobs, count });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -2878,6 +2884,7 @@ export class CloudAppHostService {
       }
       res.json(job);
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -3213,6 +3220,7 @@ export class CloudAppHostService {
       invalidateRepoCacheForNamespace(event.namespaceId);
       res.json({ ok: true, appId: event.appId, cacheInvalidated: true });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -3490,6 +3498,7 @@ export class CloudAppHostService {
 
       res.json(schemaPayload);
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -3597,6 +3606,7 @@ export class CloudAppHostService {
 
       await this.sendAppFile(req, res, runtimeAuth, requestedPath, access);
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err, { html: isPublishedPageRequest(requestedPath) })) return;
       res.status(500).send((err as Error).message);
     }
   }
