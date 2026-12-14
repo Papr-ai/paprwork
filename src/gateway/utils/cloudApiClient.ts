@@ -13,7 +13,7 @@ import {
 } from "./cloudActingUser.js";
 import { cloudClientVersionHeaders, noteCloudUpdateRequired } from "./cloudClientVersion.js";
 import { getPaprApiKey } from "./keyResolver.js";
-import { refreshPaprApiKeyAfter401 } from "./paprApiKeyRefresh.js";
+import { isPaprSignInRequired, refreshPaprApiKeyAfter401 } from "./paprApiKeyRefresh.js";
 import { Agent } from "undici";
 
 export function getMemoryServerBaseUrl(): string {
@@ -76,10 +76,25 @@ function longRequestDispatcher(timeoutMs: number): Agent {
   return agent;
 }
 
+/** Same shape memory returns for a rejected key, so callers' existing 401 handling applies. */
+function signInRequiredResponse(): Response {
+  return new Response(
+    JSON.stringify({ detail: "Sign in to Papr again to reconnect.", code: "sign_in_required" }),
+    { status: 401, headers: { "Content-Type": "application/json", "X-Papr-Local": "sign-in-required" } },
+  );
+}
+
 export async function cloudApiFetch(
   cloudPath: string,
   opts: CloudApiFetchOptions = {},
 ): Promise<Response> {
+  // Stored key revoked and only a fresh sign-in fixes it: answer 401 locally instead of
+  // sending it. Every background loop (lease, dispatch stream, heartbeat, db token, app sync)
+  // goes through here, so they all go quiet until the person signs back in (2026-12-14: one
+  // desktop sent ~3,000 rejected calls a day). Request-scoped keys we don't own still go out.
+  if (!opts.apiKey && isPaprSignInRequired()) {
+    return signInRequiredResponse();
+  }
   const apiKey = opts.apiKey ?? (await getPaprApiKey());
   if (!apiKey) {
     throw new Error("PAPR_API_KEY not configured. Login with Papr first.");
