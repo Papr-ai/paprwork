@@ -15,6 +15,7 @@
  */
 
 import { app, ipcMain, BrowserWindow, shell, dialog } from "electron";
+import { isAuth0RefreshRejection } from "../../core/utils/auth0RefreshRejection.js";
 import {
   decideHandoffAccount,
   handoffLanding,
@@ -745,10 +746,9 @@ async function refreshSessionTokenOnce(
   if (!response.ok) {
     const errorData = (await response.json().catch(() => ({}))) as Record<string, string>;
     // If refresh token is revoked/expired, clear it so we don't retry endlessly
-    const rejected =
-      response.status === 403 ||
-      response.status === 401 ||
-      errorData.error === "invalid_grant";
+    // 401/403/invalid_grant, or our Auth0 action's access_denied/session_ended
+    // (which Auth0 sends as HTTP 500). A plain 5xx stays temporary.
+    const rejected = isAuth0RefreshRejection(response.status, errorData);
     if (rejected) {
       const meta = await customKeysStorage.getKeyMetadataByName("PAPR_REFRESH_TOKEN");
       if (meta) await customKeysStorage.deleteKey(meta.id);
