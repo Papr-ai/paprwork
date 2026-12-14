@@ -3,6 +3,7 @@
  * Deploy standalone via cloud-app-host.ts (apps.papr.ai).
  */
 
+import { isPrivateAppPath } from "./privateAppPaths.js";
 import { randomUUID } from "node:crypto";
 import { proxyOAuthCallback } from "./oauthCallbackProxy.js";
 import type { Express, Request, Response } from "express";
@@ -3512,7 +3513,7 @@ export class CloudAppHostService {
         return;
       }
 
-      if (requestedPath === "backend" || requestedPath.startsWith("backend/")) {
+      if (isPrivateAppPath(requestedPath)) {
         res.status(404).send("Not found");
         return;
       }

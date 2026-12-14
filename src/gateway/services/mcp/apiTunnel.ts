@@ -10,6 +10,7 @@
  * per-user isolation — with zero duplication. Cost is one localhost hop (~1ms).
  */
 import type { McpCaller } from "./auth.js";
+import { isPrivateAppPath } from "../appRuntime/privateAppPaths.js";
 
 export type TunnelMethod = "GET" | "POST";
 
@@ -107,6 +108,61 @@ export async function dispatchTunnel(
     /* non-JSON response (rare): pass text through */
   }
   return { status: res.status, body };
+}
+
+/**
+ * App files a card may read through papr_api (the Expand view loads content/*.html,
+ * assets/*.svg, etc. this way: Claude's sandbox has no Papr origin to fetch them from).
+ * Text types only; read-only; never config, server code, data or dotfiles.
+ */
+const APP_FILE_EXT = /\.(html?|css|json|md|txt|csv|svg)$/i;
+const APP_FILE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$/;
+const APP_FILE_MAX_SEGMENTS = 8;
+/** Extra folders cards never read (on top of isPrivateAppPath, which apps.papr.ai also enforces). */
+const CARD_PRIVATE_DIRS = new Set(["data", "__papr__", "jobs", "code"]);
+export const APP_FILE_MAX_BYTES = 2_000_000;
+
+/** Returns the clean relative path ("content/x.html") or throws. Input must not start with "/". */
+export function assertAppFileAllowed(raw: string): string {
+  const pathname = raw.split(/[?#]/, 1)[0];
+  if (/[\\\u0000%]/.test(pathname)) throw new TunnelError("Invalid path");
+  const segs = pathname.replace(/^\.\//, "").split("/");
+  if (segs.length === 0 || segs.length > APP_FILE_MAX_SEGMENTS) throw new TunnelError("Invalid path");
+  for (const s of segs) {
+    if (!APP_FILE_SEGMENT.test(s) || s === "." || s === "..") throw new TunnelError("Invalid path");
+  }
+  const clean = segs.join("/");
+  if (isPrivateAppPath(clean) || CARD_PRIVATE_DIRS.has(segs[0].toLowerCase())) {
+    throw new TunnelError(`${clean} is not available to cards`, 403);
+  }
+  if (!APP_FILE_EXT.test(clean)) throw new TunnelError(`${clean} is not available to cards`, 403);
+  return clean;
+}
+
+/** GET an app file as the caller, through the host's normal app-file route (same access check). */
+export async function dispatchAppFile(
+  port: number,
+  caller: McpCaller,
+  req: { namespaceId: string; slug: string; path: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<TunnelResponse & { contentType?: string }> {
+  if (!SLUG.test(req.namespaceId) || !SLUG.test(req.slug)) throw new TunnelError("Invalid app reference");
+  const rel = assertAppFileAllowed(req.path);
+  const res = await fetchImpl(`http://127.0.0.1:${port}/${req.namespaceId}/${req.slug}/${rel.split("/").map(encodeURIComponent).join("/")}`, {
+    headers: {
+      accept: "*/*",
+      "x-session-token": caller.sessionToken,
+      "x-papr-external-user-id": caller.userId,
+      "x-papr-via": "mcp",
+    },
+    redirect: "manual",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (res.status >= 300 && res.status < 400) return { status: 403, body: { error: "Not allowed" } };
+  const text = await res.text();
+  if (Buffer.byteLength(text) > APP_FILE_MAX_BYTES) throw new TunnelError("File too large for a card", 413);
+  if (!res.ok) return { status: res.status, body: { error: `HTTP ${res.status}` } };
+  return { status: res.status, body: text, contentType: res.headers.get("content-type") ?? "text/plain" };
 }
 
 const VIEW = /^[a-z][a-z0-9-]{0,40}$/;
