@@ -82,9 +82,9 @@ const service = getArg("service", "app-repo-writer");
 // these defaults a dev deploy silently pointed the dev writer at production.
 const isDevService = service.endsWith("-dev");
 const DEV_DEFAULTS = {
-  memoryUrl: "https://memoryserver-development-7dckb3v3oa-uw.a.run.app",
-  appHostUrl: "https://papr-cloud-app-host-dev-7dckb3v3oa-uw.a.run.app",
-  gatewayUrl: "https://papr-cloud-agent-gateway-dev-7dckb3v3oa-uw.a.run.app",
+  memoryUrl: "https://memory-dev.papr.ai",
+  appHostUrl: "https://apps-dev.papr.ai",
+  gatewayUrl: "https://gateway-dev.papr.ai",
 };
 const memoryUrl =
   getArg("memory-url", process.env.PAPR_MEMORY_SERVER_URL) ??
@@ -93,7 +93,7 @@ const appHostUrl = (
   getArg("app-host-url", process.env.PAPR_CLOUD_APPS_HOST) ??
   (isDevService
     ? DEV_DEFAULTS.appHostUrl
-    : "https://papr-cloud-app-host-223473570766.us-west1.run.app")
+    : "https://apps.papr.ai")
 ).replace(/\/$/, "");
 const gatewayUrl = (
   getArg("gateway-url", process.env.CLOUD_AGENT_GATEWAY_URL) ??
