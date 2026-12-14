@@ -110,6 +110,12 @@ export function markPaprSignInRequired(): void {
   paprSignedOut();
 }
 
+/** True once main said the key is revoked and only a fresh sign-in fixes it. Callers that would
+ * otherwise keep calling the memory server (the job scheduler's run lease) check this and stay quiet. */
+export function isPaprSignInRequired(): boolean {
+  return signInRequired;
+}
+
 /** A new key was applied (the person signed in again): allow refreshes again, clear the notice. */
 export function clearPaprSignInRequired(): void {
   signInRequired = false;
