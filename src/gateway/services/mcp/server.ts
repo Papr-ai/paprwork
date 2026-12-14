@@ -33,7 +33,7 @@ import {
   RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/server";
 import { callerOf, createAuth0Verifier, registerProtectedResourceMetadata, type McpCaller } from "./auth.js";
-import { dispatchTunnel, fetchPublishedCard, fetchPublishedCardsManifest, TunnelError, type TunnelMethod } from "./apiTunnel.js";
+import { dispatchAppFile, dispatchTunnel, fetchPublishedCard, fetchPublishedCardsManifest, TunnelError, type TunnelMethod } from "./apiTunnel.js";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { inputSchemaToZodShape, MAX_APP_TOOLS, planAppTools, toolResultFor, appTitle, type AppToolSpec } from "./appTools.js";
 import { asClaudeApp, loadClaudeCatalog, loadClaudeCatalogWithin, memoryAccessibleApps, parseCardsManifest, type CatalogDeps, type ClaudeApp, withSvgNs } from "./catalog.js";
@@ -491,17 +491,23 @@ export function buildMcpServer(
         return { isError: true, content: [{ type: "text", text: "HTTP 403" }], structuredContent: { status: 403, body: { error: "This app isn't available in this connector." } } };
       }
       try {
-        const out = await dispatchTunnel(cfg.loopbackPort, caller, {
-          namespaceId: args.namespaceId,
-          slug: args.slug,
-          method: args.method as TunnelMethod,
-          path: args.path,
-          body: args.body,
-        });
+        // "/api/…" is the app's API; anything else is one of the app's own files (Expand view).
+        const isFile = !args.path.startsWith("/");
+        if (isFile && (args.method !== "GET" || args.body !== undefined)) throw new TunnelError("App files are read-only");
+        const out = isFile
+          ? await dispatchAppFile(cfg.loopbackPort, caller, { namespaceId: args.namespaceId, slug: args.slug, path: args.path })
+          : await dispatchTunnel(cfg.loopbackPort, caller, {
+              namespaceId: args.namespaceId,
+              slug: args.slug,
+              method: args.method as TunnelMethod,
+              path: args.path,
+              body: args.body,
+            });
+        const contentType = "contentType" in out ? out.contentType : undefined;
         return {
           isError: out.status >= 400,
           content: [{ type: "text", text: `HTTP ${out.status}` }],
-          structuredContent: { status: out.status, body: out.body },
+          structuredContent: { status: out.status, body: out.body, ...(contentType ? { contentType } : {}) },
         };
       } catch (err) {
         const status = err instanceof TunnelError ? err.status : 502;
