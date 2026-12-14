@@ -36,6 +36,15 @@ function memoryHeaders(sessionToken?: string): Record<string, string> {
   return headers;
 }
 
+/** Memory refused the caller's Papr session (401). The host checks whether it ended. */
+export class CloudSessionRejectedError extends Error {
+  readonly code = "CLOUD_SESSION_REJECTED";
+  constructor(message: string) {
+    super(message);
+    this.name = "CloudSessionRejectedError";
+  }
+}
+
 export async function resolvePublishedApp(
   namespaceId: string,
   slug: string,
@@ -46,6 +55,9 @@ export async function resolvePublishedApp(
     { headers: memoryHeaders(sessionToken) },
   );
   if (res.status === 404) return null;
+  if (res.status === 401 && sessionToken) {
+    throw new CloudSessionRejectedError(`Resolve app failed (${res.status})`);
+  }
   if (!res.ok) {
     throw new Error(`Resolve app failed (${res.status})`);
   }

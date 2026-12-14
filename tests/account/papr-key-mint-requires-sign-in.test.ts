@@ -43,7 +43,7 @@ describe("Papr API key minting needs a sign-in", () => {
     const b = body("parseGraphQLWithRefresh");
     expect(b).toContain("instanceof SessionRefreshRejectedError)) throw refreshError");
     const once = body("refreshSessionTokenOnce");
-    expect(once).toMatch(/response\.status === 403[\s\S]*invalid_grant/);
+    expect(once).toContain("isAuth0RefreshRejection(response.status, errorData)");
     expect(once).toContain("rejected ? SessionRefreshRejectedError : Error");
   });
 
