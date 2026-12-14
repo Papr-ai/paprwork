@@ -149,6 +149,13 @@ describe("cloudAppPreview", () => {
     expect(html).not.toContain("font-style: italic");
   });
 
+  it("signs in in the same tab unless the gate is framed (Auth0 won't load in an iframe)", () => {
+    const meta = buildPreviewMetaFromSlug("r", "https://apps.papr.ai/ns/r/", "", "");
+    const html = buildPreviewLandingHtml(meta, "", { loginUrl: "/auth/login?returnTo=%2F" });
+    expect(html).toMatch(/if \(window\.top === window\.self\)[\s\S]*removeAttribute\("target"\)/);
+    expect(html.indexOf("removeAttribute")).toBeGreaterThan(html.indexOf('class="gate-form"'));
+  });
+
   it("shows the headline instead of the long description on the gate", () => {
     const base = buildPreviewMetaFromSlug("papr-docs", "https://apps.papr.ai/ns/papr-docs/", "https://x/i", "https://x/i");
     const meta = { ...base, title: "Papr Docs", description: "Write docs together. Live co-editing by paragraph, suggesting mode and more.", headline: "Write docs together, live" };
