@@ -41,17 +41,17 @@ export function ProfileSessions({ isLoggedIn }: { isLoggedIn: boolean }) {
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
-    try {
-      setSessions((await ask<{ sessions: Session[] }>("account:sessions-list")).sessions);
-    } catch {
-      setError("Couldn't load your devices.");
-    }
+    const r = await gateway.send("account:sessions-list", {}).catch(() => null);
+    if (r?.success) return setSessions((r.data as { sessions: Session[] }).sessions);
+    if ((r?.data as { code?: string } | undefined)?.code === "unavailable") return setUnavailable(true); // server not updated yet
+    setError("Couldn't load your devices.");
   }, []);
   useEffect(() => { if (isLoggedIn) void load(); }, [isLoggedIn, load]);
-  if (!isLoggedIn || (!sessions && !error)) return null;
+  if (!isLoggedIn || unavailable || (!sessions && !error)) return null;
 
   const run = async (key: string, confirmText: string, fn: () => Promise<unknown>) => {
     if (!window.confirm(confirmText)) return;

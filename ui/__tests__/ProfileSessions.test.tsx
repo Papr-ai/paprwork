@@ -74,6 +74,12 @@ describe("ProfileSessions", () => {
     expect(screen.getByText("Try again")).toBeTruthy();
   });
 
+  it("server without this feature yet: section stays hidden", async () => {
+    send.mockResolvedValue({ success: false, error: "n/a", data: { code: "unavailable" } });
+    const { container } = await act(async () => render(<ProfileSessions isLoggedIn />));
+    expect(container.textContent).toBe("");
+  });
+
   it("activeText", () => {
     expect(activeText("2026-12-15T08:00:00Z", NOW)).toBe("Active today");
     expect(activeText("2026-12-14T08:00:00Z", NOW)).toBe("Active yesterday");
