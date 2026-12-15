@@ -131,12 +131,44 @@ export function transformToResponsesLite(
   return result;
 }
 
+/**
+ * pi-ai's simple stream API drops `reasoningSummary`, and the Codex request
+ * builder then defaults to summary "auto" — one or two short lines. Patch the
+ * payload so every Codex model streams the full "detailed" summary, matching
+ * the AI SDK path (providerOptions.openai.reasoningSummary).
+ */
+export function applyDetailedReasoningSummary(
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  if (isRecord(body.reasoning)) {
+    body.reasoning = { ...body.reasoning, summary: "detailed" };
+  }
+  return body;
+}
+
+function withDetailedReasoningSummary(
+  base: PiAiCodexStreamOptions,
+): PiAiCodexStreamOptions {
+  const existing = base.onPayload;
+  return {
+    ...base,
+    onPayload: async (body, model) => {
+      let next = applyDetailedReasoningSummary(body);
+      if (existing) {
+        const out = await existing(next, model);
+        if (out !== undefined) next = out;
+      }
+      return next;
+    },
+  };
+}
+
 export function augmentPiAiCodexStreamOptions(
   modelId: string,
   base: PiAiCodexStreamOptions,
 ): PiAiCodexStreamOptions {
   if (!requiresCodexResponsesLite(modelId)) {
-    return base;
+    return withDetailedReasoningSummary(base);
   }
 
   const codexSessionId = resolveCodexSessionId(base.sessionId);
@@ -158,9 +190,11 @@ export function augmentPiAiCodexStreamOptions(
       [CODEX_RESPONSES_LITE_HEADER]: "true",
     },
     onPayload: async (body, model) => {
-      let transformed = transformToResponsesLite(
-        body as Record<string, unknown>,
-        codexSessionId,
+      let transformed = applyDetailedReasoningSummary(
+        transformToResponsesLite(
+          body as Record<string, unknown>,
+          codexSessionId,
+        ),
       );
       if (existingOnPayload) {
         const next = await existingOnPayload(transformed, model);
