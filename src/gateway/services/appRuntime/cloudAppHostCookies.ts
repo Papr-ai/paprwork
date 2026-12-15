@@ -122,6 +122,9 @@ export function buildSessionCookie(
   if (trimmedEmail) {
     payload.email = trimmedEmail;
   }
+  // Marks a session minted by a web sign-in on this host. Only these are ended on
+  // web sign-out: desktop-bridge cookies reuse the desktop's own session.
+  payload.webLogin = true;
   const value = encodeSignedJson(payload, secret);
   // Path=/ is required — Path=/auth only sends the cookie to /auth/* (breaks app routes).
   return `${PAPR_SESSION_COOKIE}=${encodeURIComponent(value)}; ${cookieSuffix(SESSION_MAX_AGE_SEC, secure, "/")}`;
@@ -163,6 +166,8 @@ export interface CloudAppSessionCookie {
   sessionToken: string;
   externalUserId?: string;
   email?: string;
+  /** True when a web sign-in on this host created the session (not desktop-bridge). */
+  webLogin?: boolean;
 }
 
 export function readCloudAppSessionFromCookie(
@@ -179,6 +184,7 @@ export function readCloudAppSessionFromCookie(
       externalUserId?: string;
       email?: string;
       exp?: number;
+      webLogin?: boolean;
     }>(raw, secret);
     if (!parsed?.sessionToken || typeof parsed.exp !== "number") return undefined;
     if (parsed.exp < Date.now()) return undefined;
@@ -188,6 +194,7 @@ export function readCloudAppSessionFromCookie(
       sessionToken: parsed.sessionToken,
       ...(externalUserId ? { externalUserId } : {}),
       ...(email ? { email } : {}),
+      ...(parsed.webLogin === true ? { webLogin: true } : {}),
     };
   }
   return undefined;

@@ -23,6 +23,7 @@ import {
   humanizeAppSlug,
 } from "../../../resources/mini-app-sdk/papr-auth-ui.js";
 import { parseCookieHeader, headerSessionToken } from "./cloudAppHostContext.js";
+import { endParseSession } from "./endParseSession.js";
 import { getVerifiedCaller, verifiedCallerMiddleware } from "./verifiedCallerIdentity.js";
 import {
   buildAuthPendingCookie,
@@ -68,7 +69,7 @@ export class CloudAppHostAuthService {
       (req, res) => this.handleIdentifierLogin(req, res),
     );
     app.get("/auth/callback", (req, res) => void this.handleCallback(req, res));
-    app.get("/auth/logout", (req, res) => this.handleLogout(req, res));
+    app.get("/auth/logout", (req, res) => void this.handleLogout(req, res));
     app.get("/auth/status", (req, res) => this.handleStatus(req, res));
     app.get("/auth/desktop-bridge", (req, res) =>
       void handleCloudAppHostDesktopBridge(req, res).catch((err: unknown) => {
@@ -291,8 +292,12 @@ export class CloudAppHostAuthService {
     }
   }
 
-  private handleLogout(req: Request, res: Response): void {
+  private async handleLogout(req: Request, res: Response): Promise<void> {
     const secure = requestIsSecure(req);
+    // End the session on the server when a web sign-in here created it. A
+    // desktop-bridge cookie shares the desktop's session: leave that one alone.
+    const session = readCloudAppSessionFromCookie(req.headers.cookie);
+    if (session?.webLogin) await endParseSession(session.sessionToken);
     const returnTo = resolveReturnToFromRequest(
       req,
       typeof req.query.returnTo === "string" ? req.query.returnTo : "/",

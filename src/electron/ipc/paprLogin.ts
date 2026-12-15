@@ -65,6 +65,7 @@ import {
   updateWorkspaceMemberRole,
 } from "./paprWorkspaceTeam.js";
 import { registerPaprBillingHandlers } from "./paprBilling.js";
+import { endParseSession } from "../../gateway/services/appRuntime/endParseSession.js";
 import { coalesce, parseFetch } from "./parseTransport.js";
 import * as crypto from "crypto";
 import path from "node:path";
@@ -731,6 +732,7 @@ async function refreshSessionTokenOnce(
     throw new SessionRefreshRejectedError("No refresh token available — user must re-login");
   }
 
+  const currentSessionToken = await customKeysStorage.getKeyByName("PAPR_SESSION_TOKEN");
   console.log("[PaprLogin] Refreshing session token via Auth0...");
 
   const response = await fetch(`https://${AUTH0_DOMAIN}/oauth/token`, {
@@ -740,6 +742,9 @@ async function refreshSessionTokenOnce(
       grant_type: "refresh_token",
       client_id: AUTH0_CLIENT_ID,
       refresh_token: refreshToken,
+      // Keep this device's own Parse session. Without it Auth0 hands back the
+      // account's newest session, so signing out elsewhere would end this one.
+      ...(currentSessionToken ? { papr_session_token: currentSessionToken } : {}),
     }),
   });
 
@@ -4477,6 +4482,9 @@ export function initializePaprLoginIPC(
   ipcMain.handle("papr:logout", async () => {
     try {
       stopPaprAuthCallbackServer();
+      // End the Parse session on the server first, so a copied token stops
+      // working too. Best effort: sign-out still completes if this fails.
+      await endParseSession(await customKeysStorage.getKeyByName("PAPR_SESSION_TOKEN"));
       const keys = await customKeysStorage.listKeys();
 
       for (const key of keys) {
