@@ -8,6 +8,9 @@
  *   account:email-get    → { email, textOnly }  (text-only = made by texting Pen, no email yet)
  *   account:email-start  → { email, switch? } emails a 6-digit code
  *   account:email-verify → { email, code, switch? } adds it, or moves the phone to that email's account
+ *   account:sessions-list   → { sessions: [{ id, label, kind, location, createdAt, lastActiveAt, current }] }
+ *   account:sessions-end    → { id } logs out one device (not this one)
+ *   account:sessions-others → logs out every other device, incl. AI app (MCP) connections
  * Errors keep the server's message and add `code` (phone_in_use, wrong_code, code_expired, …).
  */
 import type { WebSocket } from "ws";
@@ -19,6 +22,7 @@ const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 export async function setupAccountHandlers(ws: WebSocket, message: WSMessage): Promise<void> {
   const p = (message.payload ?? {}) as Record<string, unknown>;
   if (message.type.startsWith("account:email-")) return handleEmail(ws, message, p);
+  if (message.type.startsWith("account:sessions-")) return handleSessions(ws, message, p);
   const svc = await import("../services/accountPhone.js");
   try {
     let data;
@@ -79,6 +83,24 @@ async function handleEmail(ws: WebSocket, message: WSMessage, p: Record<string, 
     if (error instanceof svc.AccountEmailError) {
       sendResponse(ws, { id: message.id, success: false, error: error.message,
         data: { code: error.code, other: error.other ?? null, me: error.me ?? null } });
+      return;
+    }
+    sendError(ws, message.id, error instanceof Error ? error : String(error));
+  }
+}
+
+async function handleSessions(ws: WebSocket, message: WSMessage, p: Record<string, unknown>): Promise<void> {
+  const svc = await import("../services/accountSessions.js");
+  try {
+    let data;
+    if (message.type === "account:sessions-list") data = await svc.listSessions();
+    else if (message.type === "account:sessions-end") data = await svc.endSession(str(p.id));
+    else if (message.type === "account:sessions-others") data = await svc.endOtherSessions();
+    else return sendError(ws, message.id, `Unknown account message: ${message.type}`);
+    sendResponse(ws, { id: message.id, success: true, data });
+  } catch (error) {
+    if (error instanceof svc.AccountSessionsError) {
+      sendResponse(ws, { id: message.id, success: false, error: error.message, data: { code: error.code } });
       return;
     }
     sendError(ws, message.id, error instanceof Error ? error : String(error));

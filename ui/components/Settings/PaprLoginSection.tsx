@@ -18,6 +18,7 @@ import { useCloudMemoryStatusStore } from "../../stores/cloudMemoryStatusStore";
 import { formatPaprLoginStatusLine } from "../../utils/cloudMemoryStatus";
 import { openPaprPlanSettings } from "../../utils/paprCloudFeatureUi";
 import { ProfileAiConnections } from "./ProfileAiConnections";
+import { ProfileSessions } from "./ProfileSessions";
 import { ProfilePhoneField, ProfilePhoneLine, useAccountPhone } from "./ProfilePhone";
 import { ProfileEmailField, ProfileEmailNote, useAccountEmail } from "./ProfileEmail";
 import { formatNamespaceOptionLabel } from "./formatNamespaceOptionLabel";
@@ -880,6 +881,7 @@ export function PaprLoginSection({ onApiKeyReceived, profileFields, view = "prof
               onLogout={() => void handleLogout()}
               onSwitchAccount={() => void (async () => { await handleLogout(); await handleLogin("login"); })()}
             />
+            <ProfileSessions isLoggedIn />
             <ProfileAiConnections />
           </>
         ) : (
