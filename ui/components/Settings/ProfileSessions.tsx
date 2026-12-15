@@ -1,0 +1,105 @@
+/**
+ * Where you're logged in (Settings › Profile): every device signed in to this account, with
+ * Log out per device and Log out everywhere else (includes AI app connections like Claude).
+ * This device is listed first and can only be signed out with the normal Sign out.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { gateway } from "../../src/lib/gateway";
+
+export interface Session {
+  id: string;
+  label: string;
+  kind: "desktop" | "web" | "mcp" | "unknown";
+  location: string | null;
+  createdAt: string | null;
+  lastActiveAt: string | null;
+  current: boolean;
+}
+
+const day = (d: string) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+
+export function activeText(iso: string | null, now = Date.now()): string {
+  if (!iso) return "";
+  const days = Math.floor((now - new Date(iso).getTime()) / 86_400_000);
+  if (days <= 0) return "Active today";
+  if (days === 1) return "Active yesterday";
+  return days < 30 ? `Active ${days} days ago` : `Active ${day(iso)}`;
+}
+
+function detail(s: Session): string {
+  const signed = s.createdAt ? `${s.kind === "mcp" ? "Connected" : "Signed in"} ${day(s.createdAt)}` : "";
+  return [s.location, signed, s.current ? "Active now" : activeText(s.lastActiveAt)].filter(Boolean).join(" · ");
+}
+
+async function ask<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
+  const r = await gateway.send(type, payload);
+  if (!r?.success) throw new Error(r?.error || "Something went wrong. Try again.");
+  return r.data as T;
+}
+
+export function ProfileSessions({ isLoggedIn }: { isLoggedIn: boolean }) {
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+
+  const load = useCallback(async () => {
+    setError(null);
+    const r = await gateway.send("account:sessions-list", {}).catch(() => null);
+    if (r?.success) return setSessions((r.data as { sessions: Session[] }).sessions);
+    if ((r?.data as { code?: string } | undefined)?.code === "unavailable") return setUnavailable(true); // server not updated yet
+    setError("Couldn't load your devices.");
+  }, []);
+  useEffect(() => { if (isLoggedIn) void load(); }, [isLoggedIn, load]);
+  if (!isLoggedIn || unavailable || (!sessions && !error)) return null;
+
+  const run = async (key: string, confirmText: string, fn: () => Promise<unknown>) => {
+    if (!window.confirm(confirmText)) return;
+    setBusy(key);
+    setError(null);
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const others = (sessions ?? []).filter((s) => !s.current);
+
+  return (
+    <div className="profile-sessions">
+      <h3 className="profile-sessions__title">Where you're logged in</h3>
+      {error && (
+        <div className="profile-sessions__error">
+          {error} <button type="button" className="profile-merged__sync-link" onClick={() => void load()}>Try again</button>
+        </div>
+      )}
+      <ul className="profile-sessions__list">
+        {(sessions ?? []).map((s) => (
+          <li key={s.id} className="profile-sessions__row">
+            <div className="profile-sessions__text">
+              <span className="profile-sessions__label">{s.label}{s.current && <em> · This device</em>}</span>
+              <span className="profile-sessions__detail">{detail(s)}</span>
+            </div>
+            {!s.current && (
+              <button type="button" className="profile-sessions__logout" disabled={busy !== null}
+                onClick={() => void run(s.id, `Log out ${s.label}? It will need to sign in again.`,
+                  () => ask("account:sessions-end", { id: s.id }))}>
+                {busy === s.id ? "Logging out…" : "Log out"}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {others.length > 0 && (
+        <button type="button" className="profile-sessions__all" disabled={busy !== null}
+          onClick={() => void run("all", "Log out everywhere except this device? Claude and other connected AI apps will need to reconnect.",
+            () => ask("account:sessions-others"))}>
+          {busy === "all" ? "Logging out…" : "Log out everywhere else"}
+        </button>
+      )}
+    </div>
+  );
+}

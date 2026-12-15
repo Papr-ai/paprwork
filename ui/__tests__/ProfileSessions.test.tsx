@@ -1,0 +1,88 @@
+/**
+ * Settings › Profile: Where you're logged in. This device first with no Log out button; other
+ * devices can be logged out one by one or all at once (confirm says AI apps will need to reconnect).
+ */
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+
+const send = vi.hoisted(() => vi.fn());
+vi.mock("../src/lib/gateway", () => ({ gateway: { send: (t: string, p: unknown) => send(t, p) } }));
+
+import { ProfileSessions, activeText } from "../components/Settings/ProfileSessions";
+
+const NOW = new Date("2026-12-15T20:00:00Z").getTime();
+const rows = [
+  { id: "s1", label: "Papr for Mac", kind: "desktop", location: "Sacramento, CA", createdAt: "2026-12-15T10:00:00Z", lastActiveAt: "2026-12-15T19:00:00Z", current: true },
+  { id: "s2", label: "Chrome on Mac · apps.papr.ai", kind: "web", location: null, createdAt: "2026-12-14T10:00:00Z", lastActiveAt: "2026-12-14T10:00:00Z", current: false },
+  { id: "s3", label: "AI app connection (Claude, ChatGPT…)", kind: "mcp", location: null, createdAt: "2026-12-13T10:00:00Z", lastActiveAt: "2026-12-13T10:00:00Z", current: false },
+];
+
+async function mount(list = rows) {
+  let current = [...list];
+  send.mockImplementation(async (type: string, p: { id?: string }) => {
+    if (type === "account:sessions-list") return { success: true, data: { sessions: current } };
+    if (type === "account:sessions-end") { current = current.filter((s) => s.id !== p.id); return { success: true, data: { ended: 1 } }; }
+    if (type === "account:sessions-others") { current = current.filter((s) => s.current); return { success: true, data: { ended: 2 } }; }
+    return { success: false, error: "?" };
+  });
+  await act(async () => { render(<ProfileSessions isLoggedIn />); });
+}
+
+describe("ProfileSessions", () => {
+  beforeEach(() => { send.mockReset(); vi.spyOn(window, "confirm").mockReturnValue(true); });
+
+  it("lists this device first with city, and no Log out on it", async () => {
+    await mount();
+    expect(screen.getByText("Where you're logged in")).toBeTruthy();
+    expect(screen.getByText(/This device/)).toBeTruthy();
+    expect(screen.getByText(/Sacramento, CA · Signed in/)).toBeTruthy();
+    expect(screen.getAllByText("Log out")).toHaveLength(2);
+  });
+
+  it("logs out one device after confirming", async () => {
+    await mount();
+    await act(async () => { fireEvent.click(screen.getAllByText("Log out")[0]); });
+    expect(send).toHaveBeenCalledWith("account:sessions-end", { id: "s2" });
+    expect(screen.queryByText(/Chrome on Mac/)).toBeNull();
+  });
+
+  it("does nothing when the confirm is cancelled", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    await mount();
+    await act(async () => { fireEvent.click(screen.getAllByText("Log out")[0]); });
+    expect(send).not.toHaveBeenCalledWith("account:sessions-end", expect.anything());
+  });
+
+  it("log out everywhere else warns about AI apps and keeps this device", async () => {
+    await mount();
+    await act(async () => { fireEvent.click(screen.getByText("Log out everywhere else")); });
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Claude"));
+    expect(send).toHaveBeenCalledWith("account:sessions-others", {});
+    expect(screen.getByText(/This device/)).toBeTruthy();
+    expect(screen.queryByText("Log out everywhere else")).toBeNull();
+  });
+
+  it("only this device: no everywhere-else button", async () => {
+    await mount([rows[0]]);
+    expect(screen.queryByText("Log out everywhere else")).toBeNull();
+  });
+
+  it("load failure shows a retry", async () => {
+    send.mockResolvedValue({ success: false, error: "boom" });
+    await act(async () => { render(<ProfileSessions isLoggedIn />); });
+    expect(screen.getByText(/Couldn't load your devices/)).toBeTruthy();
+    expect(screen.getByText("Try again")).toBeTruthy();
+  });
+
+  it("server without this feature yet: section stays hidden", async () => {
+    send.mockResolvedValue({ success: false, error: "n/a", data: { code: "unavailable" } });
+    const { container } = await act(async () => render(<ProfileSessions isLoggedIn />));
+    expect(container.textContent).toBe("");
+  });
+
+  it("activeText", () => {
+    expect(activeText("2026-12-15T08:00:00Z", NOW)).toBe("Active today");
+    expect(activeText("2026-12-14T08:00:00Z", NOW)).toBe("Active yesterday");
+    expect(activeText("2026-12-10T08:00:00Z", NOW)).toBe("Active 5 days ago");
+  });
+});
