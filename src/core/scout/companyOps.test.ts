@@ -20,9 +20,70 @@ describe("findCompanies", () => {
     expect(body).toMatchObject({ seeds: ["pinecone.io"], filters: { tld: "io" }, max_results: 5, explain: true });
     expect(r.mode).toBe("lookalike");
     expect(r.companies.map((c) => c.domain)).toEqual(["weaviate.io"]);
-    expect(r.companies[0].why).toContain("40% overlap");
+    expect(r.companies[0].why).toBe("matches tld"); // one seed: no "% overlap", it would always be meaningless
     expect(r.companies[0]).not.toHaveProperty("description"); // nulls dropped
     expect(findSummary(r)).toContain("weaviate.io");
+  });
+
+  it("never prints a % overlap, and with several seeds says how many listed the company", async () => {
+    const call = vi.fn<CommonsCall>(async () => ({
+      data: { results: [{ score: 1, why: { seed_overlap: 1 }, record: rec("a.io") }, { score: 0.5, why: { seed_overlap: 0.5 }, record: rec("b.io") }] },
+    }));
+    const one = await findCompanies(call, { like: ["x.io"], max_results: 5 });
+    expect(one.companies[0].why).toBeUndefined();
+    const many = await findCompanies(call, { like: ["x.io", "y.io"], max_results: 5 });
+    expect(many.companies.map((c) => c.why)).toEqual(["similar to 2 of your 2 seeds", "similar to 1 of your 2 seeds"]);
+    expect(findSummary(many)).not.toMatch(/%/);
+  });
+
+  it("SEED_NOT_FOUND: every seed unknown", async () => {
+    const call = vi.fn<CommonsCall>(async () => ({
+      data: { results: [], pending_seeds: [] },
+      warnings: [{ code: "SEED_NOT_FOUND", path: "/seeds/0", message: "'nope.example' isn't in the release; skipped." },
+        { code: "NO_VALID_SEEDS", path: "/seeds", message: "None resolved." }],
+      notices: [],
+    }));
+    const r = await findCompanies(call, { like: ["https://www.nope.example/"], max_results: 5 });
+    expect(r).toMatchObject({ status: "SEED_NOT_FOUND", seedsNotFound: ["nope.example"], companies: [] });
+    expect(findSummary(r)).toMatch(/^SEED_NOT_FOUND: nope\.example isn't in Scout's dataset/);
+  });
+
+  it("NO_LOOKALIKES: seed known, nothing similar", async () => {
+    const call = vi.fn<CommonsCall>(async () => ({
+      data: { results: [], pending_seeds: [] }, warnings: [],
+      notices: [{ code: "NO_LOOKALIKES", path: "/seeds", message: "too few links" }],
+    }));
+    const r = await findCompanies(call, { like: ["tiny.io"], max_results: 5 });
+    expect(r.status).toBe("NO_LOOKALIKES");
+    expect(findSummary(r)).toMatch(/^NO_LOOKALIKES:/);
+  });
+
+  it("a partly-unknown seed list still returns results, and names the skipped seed", async () => {
+    const call = vi.fn<CommonsCall>(async () => ({
+      data: { results: [{ score: 1, why: { seed_overlap: 1 }, record: rec("adyen.com") }] },
+      warnings: [{ code: "SEED_NOT_FOUND", path: "/seeds/0", message: "'nope.example' isn't in the release; skipped." }],
+      notices: [],
+    }));
+    const r = await findCompanies(call, { like: ["nope.example", "stripe.com"], max_results: 5 });
+    expect(r.status).toBeUndefined();
+    expect(r.seedsNotFound).toEqual(["nope.example"]);
+    expect(findSummary(r)).toContain("Not in Scout's dataset, skipped: nope.example");
+  });
+
+  it("reports an alias seed as treated as its canonical domain", async () => {
+    const call = vi.fn<CommonsCall>(async () => ({
+      data: { results: [{ score: 1, record: rec("osn.com") }] }, warnings: [],
+      notices: [{ code: "ALIAS_RESOLVED", path: "/seeds/0", message: "'shahid.mbc.net' is an alias of shahid.net; used shahid.net." }],
+    }));
+    const r = await findCompanies(call, { like: ["shahid.mbc.net"], max_results: 5 });
+    expect(r.aliased).toEqual({ "shahid.mbc.net": "shahid.net" });
+    expect(findSummary(r)).toContain("shahid.mbc.net → shahid.net");
+  });
+
+  it("a filter-only miss stays a plain 'No matching companies.' with no status", async () => {
+    const r = await findCompanies(vi.fn<CommonsCall>(async () => ({ data: { results: [] } })), { filters: { tld: "zz" }, max_results: 5 });
+    expect(r.status).toBeUndefined();
+    expect(findSummary(r)).toBe("No matching companies.");
   });
 
   it("uses /filter without seeds and passes exclusions", async () => {
