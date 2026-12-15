@@ -28,7 +28,22 @@ export async function respondIfSessionEnded(
   options: { html?: boolean } = {},
   validate: typeof validateParseSessionToken = validateParseSessionToken,
 ): Promise<boolean> {
-  if (!(err instanceof CloudSessionRejectedError) || res.headersSent) return false;
+  if (!(err instanceof CloudSessionRejectedError)) return false;
+  return respondIfCookieSessionDead(req, res, options, validate);
+}
+
+/**
+ * Same as respondIfSessionEnded, for paths that never throw: memory answers a dead
+ * session with "no access" (canRead false). Call only on a denial, so live traffic
+ * pays nothing extra.
+ */
+export async function respondIfCookieSessionDead(
+  req: Request,
+  res: Response,
+  options: { html?: boolean } = {},
+  validate: typeof validateParseSessionToken = validateParseSessionToken,
+): Promise<boolean> {
+  if (res.headersSent) return false;
   const token = readCloudAppSessionFromCookie(req.headers.cookie)?.sessionToken;
   // Only the browser cookie can be cleared here; a live session means the 401 was something else.
   if (!token || (await validate(token))) return false;
