@@ -17,6 +17,17 @@ describe("isAuth0RefreshRejection", () => {
     ).toBe(true);
   });
 
+  it("keeps the action's other denials temporary (Parse down, session create failed)", () => {
+    expect(
+      isAuth0RefreshRejection(500, { error: "access_denied", error_description: "session_check_unavailable" }),
+    ).toBe(false);
+    expect(
+      isAuth0RefreshRejection(500, { error: "access_denied", error_description: "error log in: Error: fetch failed" }),
+    ).toBe(false);
+    expect(isAuth0RefreshRejection(500, { error: "access_denied" })).toBe(false);
+    expect(isAuth0RefreshRejection(500, { error_description: "session_ended" })).toBe(false);
+  });
+
   it("keeps a real server error or empty body temporary", () => {
     expect(isAuth0RefreshRejection(500, { error: "server_error" })).toBe(false);
     expect(isAuth0RefreshRejection(502, {})).toBe(false);
