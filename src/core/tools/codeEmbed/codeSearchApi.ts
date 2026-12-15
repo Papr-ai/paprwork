@@ -47,7 +47,10 @@ export async function codeSearch(input: CodeSearchInput): Promise<CodeSearchResu
     }
 
     const { repoHitsForGrep } = await import("./repoGrep.js");
-    let r = await repoHitsForGrep(target, query, 2_000, undefined, { command: `code_search ${query}`, pattern: query });
+    let r = await repoHitsForGrep(target, query, 2_000, undefined, { command: `code_search ${query}`, pattern: query }, true);
+    if (r.pending === "warming") return none("Local model is warming up. Retry the same search shortly.");
+    if (r.pending === "timeout") return none("Local search timed out. Retry the same query.");
+    if (r.pending === "unavailable") return none("Local search is not ready. Check model status in Papr Work.");
     if (r.askRepo) return none(`${r.askRepo} is not indexed yet. Ask the user in Papr Work to allow it (code_index_repo works for repos and plain folders).`);
     if (!r.hits.length) {
       const { deviceHitsForGrep } = await import("./runtime.js");
