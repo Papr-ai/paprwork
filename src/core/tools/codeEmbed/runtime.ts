@@ -737,6 +737,28 @@ function defaultUpgrade(): ((root: string, base: Embedder) => Promise<Embedder>)
 }
 
 let shared: Promise<CodeEmbedRuntime | null> | null = null;
+/**
+ * Memory client for code search, or null when there is no usable key. A revoked key (the desktop is waiting
+ * for the person to sign in again) gets null too: every call would be a 401, two every 5 minutes per
+ * signed-out desktop (paprwork#1608 follow-up). Cloud sync stays dirty and resumes after sign-in.
+ */
+export function codeCloudClient(
+  getKey: () => Promise<string | null | undefined>,
+  signInRequired: () => boolean,
+): () => Promise<PostClient | null> {
+  return async () => {
+    if (signInRequired()) return null;
+    const k = await getKey().catch(() => null);
+    if (!k) return null;
+    const { default: Papr } = await import("@papr/memory");
+    // Same memory server as Jev and the rest of the gateway: PAPR_MEMORY_SERVER_URL (dev sandbox -> dev memory).
+    // Without it the SDK falls back to PAPR_BASE_URL / memory.papr.ai, so a dev cloud agent indexed into prod.
+    const baseURL = process.env.PAPR_MEMORY_SERVER_URL?.replace(/\/$/, "") || undefined;
+    const c = new Papr({ xAPIKey: k, ...(baseURL ? { baseURL } : {}) });
+    return { post: (p, o) => c.post(p, { body: o.body, timeout: o.timeout }) };
+  };
+}
+
 /** Bumped on reset (workspace switch): a runtime still being created for the old workspace is discarded. */
 let generation = 0;
 
@@ -759,16 +781,8 @@ export function getCodeEmbedRuntime(): Promise<CodeEmbedRuntime | null> {
           import("../../../gateway/utils/keyResolver.js"),
         ]);
         const key = await getApiKey("PAPR_API_KEY").catch(() => null);
-        const cloud = async (): Promise<PostClient | null> => {
-          const k = await getApiKey("PAPR_API_KEY").catch(() => null);
-          if (!k) return null;
-          const { default: Papr } = await import("@papr/memory");
-          // Same memory server as Jev and the rest of the gateway: PAPR_MEMORY_SERVER_URL (dev sandbox -> dev memory).
-          // Without it the SDK falls back to PAPR_BASE_URL / memory.papr.ai, so a dev cloud agent indexed into prod.
-          const baseURL = process.env.PAPR_MEMORY_SERVER_URL?.replace(/\/$/, "") || undefined;
-          const c = new Papr({ xAPIKey: k, ...(baseURL ? { baseURL } : {}) });
-          return { post: (p, o) => c.post(p, { body: o.body, timeout: o.timeout }) };
-        };
+        const { isPaprSignInRequired } = await import("../../../gateway/utils/paprApiKeyRefresh.js");
+        const cloud = codeCloudClient(() => getApiKey("PAPR_API_KEY"), isPaprSignInRequired);
         const scope = await activeCodeScope();
         const { readActiveWorkspacePointer } = await import("../../utils/paprWorkspace.js");
         const activeScopeSync = () => {
