@@ -273,9 +273,15 @@ let mainWindow = null;
  * Key revoked / session ended: only a sign-in fixes it. The gateway raises one
  * Urgent notice (Pen leans out with "Sign in", stays until signed in again).
  */
+/** Many callers can hit the same ended session at once; tell the gateway at most once a minute. */
+const PAPR_SIGN_IN_NOTICE_THROTTLE_MS = 60 * 1000;
+let lastPaprSignInNoticeAt = 0;
 function notifyPaprSignInRequired() {
   try {
+    const now = Date.now();
+    if (now - lastPaprSignInNoticeAt < PAPR_SIGN_IN_NOTICE_THROTTLE_MS) return;
     if (gatewayProcess && !gatewayProcess.killed && gatewayProcess.connected) {
+      lastPaprSignInNoticeAt = now;
       gatewayProcess.send({ type: "PAPR_SIGN_IN_REQUIRED" });
     }
   } catch (error) {
@@ -2988,6 +2994,7 @@ app.whenReady().then(async () => {
   // Register Papr IPC before any slow network (namespace API key, OAuth). macOS
   // "activate" can open the window while those await; handlers must exist first.
   initializePaprLoginIPC(customKeysStorage, settingsStorage, {
+    onSignInRequired: () => notifyPaprSignInRequired(),
     // Hand-offs from Claude land in the main window (re-created if it was closed), never in a
     // hidden preview window from webview_launch_app.
     getMainWindow: async () => {
@@ -3456,6 +3463,7 @@ app.whenReady().then(async () => {
       );
       // Key is good: clear a "Sign in to Papr again" notice left from an earlier run.
       try {
+        lastPaprSignInNoticeAt = 0;
         if (gatewayProcess?.connected) gatewayProcess.send({ type: "PAPR_SIGNED_IN" });
       } catch {
         /* gateway restarting: it re-checks on its own */

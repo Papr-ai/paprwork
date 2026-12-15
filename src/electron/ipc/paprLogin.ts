@@ -833,7 +833,7 @@ async function parseGraphQLWithRefresh(
         // token: only a fresh sign-in can recover. A 5xx or network error is
         // temporary and must not tell the person to sign in again.
         if (!(refreshError instanceof SessionRefreshRejectedError)) throw refreshError;
-        throw new PaprSignInRequiredError(
+        throw signInRequired(
           `Your Papr session ended. Sign in again to continue. (${refreshError.message})`,
         );
       }
@@ -2375,6 +2375,21 @@ export class PaprSignInRequiredError extends Error {
   }
 }
 
+/** Set by main: raises the "Sign in to Papr again" notice. */
+let signInRequiredListener: (() => void) | undefined;
+
+/**
+ * Build the error for a confirmed "only a fresh sign-in fixes it" state and tell
+ * main right away, so a running app shows the notice even when the caller
+ * swallows the error (profile refresh, workspace list, background prefetch).
+ * Only call this for confirmed states: a refused Auth0 refresh, a revoked key,
+ * no stored session. Never for a 5xx or network error.
+ */
+function signInRequired(message: string): PaprSignInRequiredError {
+  try { signInRequiredListener?.(); } catch { /* notice is best effort */ }
+  return new PaprSignInRequiredError(message);
+}
+
 async function resolveOrgApiKey(
   sessionToken: string,
   userId: string,
@@ -2425,7 +2440,7 @@ async function resolveOrgApiKey(
   // paths (startup sync, 401 recovery) must not, or a key an admin revoked
   // comes straight back with nobody approving it.
   if (options.allowCreate === false) {
-    throw new PaprSignInRequiredError(
+    throw signInRequired(
       existingKeys.length > 0
         ? "Your Papr API key was revoked. Sign in again to continue."
         : "No Papr API key for this workspace. Sign in again to continue.",
@@ -2974,7 +2989,7 @@ async function refreshActiveNamespaceApiKey(input: {
   );
   if (!auth) {
     if (!input.allowCreate) {
-      throw new PaprSignInRequiredError(
+      throw signInRequired(
         "Your Papr session ended. Sign in again to continue.",
       );
     }
@@ -4047,9 +4062,12 @@ export function initializePaprLoginIPC(
     trackLoginEvent?: LoginTelemetryTracker;
     /** Main window, created or shown if needed. Hand-offs land here, never in a preview window. */
     getMainWindow?: () => Promise<BrowserWindow | null> | BrowserWindow | null;
+    /** Raise the "Sign in to Papr again" notice (main throttles repeats). */
+    onSignInRequired?: () => void;
   },
 ) {
   trackLoginEvent = options?.trackLoginEvent;
+  signInRequiredListener = options?.onSignInRequired;
   mainWindowProvider = options?.getMainWindow;
   void restorePkceFromDisk().then(() =>
     rearmPendingLoopbackLogin(customKeysStorage, settingsStorage),
