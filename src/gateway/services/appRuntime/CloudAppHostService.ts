@@ -115,7 +115,7 @@ import {
   readShareTokenFromCookie,
   resolveCloudAuthReturnToFromRequest,
 } from "./cloudAppHostCookies.js";
-import { respondIfSessionEnded } from "./cloudAppHostSessionEnded.js";
+import { respondIfCookieSessionDead, respondIfSessionEnded } from "./cloudAppHostSessionEnded.js";
 import {
   ensurePublishedAppRootTrailingSlash,
   injectPublishedAppBaseHref,
@@ -1648,6 +1648,8 @@ export class CloudAppHostService {
 
       const trimmedAppId = requestedAppId?.trim() || undefined;
       const access = await this.resolveAccess(req, trimmedAppId);
+      // A dead session reads as "no access"; tell the app to sign in again instead.
+      if (!access?.canRead && (await respondIfCookieSessionDead(req, res))) return;
       const caller = this.callerFor(req, runtimeAuth, access);
       const loggedIn = caller.loggedIn;
       const appId = trimmedAppId ?? access?.appId;
