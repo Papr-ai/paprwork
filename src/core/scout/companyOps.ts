@@ -32,12 +32,56 @@ function pick(record: Rec, fields: string[]): Rec {
 }
 
 export interface FoundCompany { domain: string; name?: string; score?: number; why?: string; [k: string]: unknown }
-export interface FindResult { companies: FoundCompany[]; mode: "lookalike" | "filter"; pending: string[]; release?: string }
+/** Why a lookalike search came back empty, so an agent can tell "unknown company" from "nothing similar" from "no match for your filters". */
+export type FindStatus = "SEED_NOT_FOUND" | "NO_LOOKALIKES";
+export interface FindResult {
+  companies: FoundCompany[]; mode: "lookalike" | "filter"; pending: string[]; release?: string;
+  /** Set only when there are no companies and we know why. */
+  status?: FindStatus;
+  /** Seeds Commons doesn't know (skipped). Can be non-empty even when companies is not. */
+  seedsNotFound?: string[];
+  /** Seeds that were an alias of another domain: { shahid.mbc.net: "shahid.net" }. */
+  aliased?: Record<string, string>;
+}
 
-function whyLine(why: unknown): string | undefined {
+type Msg = { code?: string; path?: string; message?: string };
+const msgs = (body: unknown, key: "warnings" | "notices"): Msg[] => {
+  const v = (body as Record<string, unknown> | null)?.[key];
+  return Array.isArray(v) ? (v as Msg[]) : [];
+};
+
+/** Seeds the server skipped (SEED_NOT_FOUND), by their position in the request. */
+function seedsNotFound(warnings: Msg[], seeds: string[]): string[] {
+  const out = warnings.filter((w) => w.code === "SEED_NOT_FOUND").map((w) => {
+    const i = Number(/^\/seeds\/(\d+)$/.exec(w.path ?? "")?.[1]);
+    return Number.isInteger(i) && seeds[i] ? seeds[i] : (/^'(.+?)' isn't/.exec(w.message ?? "")?.[1] ?? "");
+  }).filter(Boolean);
+  return [...new Set(out)];
+}
+
+function aliasMap(notices: Msg[], seeds: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const n of notices) {
+    if (n.code !== "ALIAS_RESOLVED") continue;
+    const m = /^'(.+?)' is an alias of (\S+?);/.exec(n.message ?? "");
+    const i = Number(/^\/seeds\/(\d+)$/.exec(n.path ?? "")?.[1]);
+    const from = Number.isInteger(i) && seeds[i] ? seeds[i] : m?.[1];
+    if (from && m?.[2]) out[from] = m[2];
+  }
+  return out;
+}
+
+/**
+ * "% overlap" means nothing with one seed (it's always 100%), so say nothing then. With several seeds, say how many of
+ * them listed this company.
+ */
+function whyLine(why: unknown, seedCount: number): string | undefined {
   const w = (why ?? {}) as { seed_overlap?: number | null; filters_matched?: string[]; matched_text?: string | null };
   const parts: string[] = [];
-  if (typeof w.seed_overlap === "number") parts.push(`similar to seeds (${Math.round(w.seed_overlap * 100)}% overlap)`);
+  if (seedCount > 1 && typeof w.seed_overlap === "number") {
+    const n = Math.max(1, Math.round(w.seed_overlap * seedCount));
+    parts.push(`similar to ${n} of your ${seedCount} seeds`);
+  }
   if (w.filters_matched?.length) parts.push(`matches ${w.filters_matched.join(", ")}`);
   if (w.matched_text) parts.push(`"${w.matched_text.slice(0, 120)}"`);
   return parts.length ? parts.join("; ") : undefined;
@@ -53,14 +97,26 @@ export async function findCompanies(call: CommonsCall, input: FindCompaniesInput
   const exclude = (input.exclude_domains ?? []).map(cleanDomain).filter(Boolean);
   const common = { filters, max_results: max, fields: FIND_FIELDS, ...(exclude.length ? { exclude: { ids: exclude } } : {}) };
   if (seeds.length) {
-    const d = data(await call("POST", "/search", { ...common, seeds, explain: true }));
+    const body = await call("POST", "/search", { ...common, seeds, explain: true });
+    const d = data(body);
     const rows = (d.results as Rec[] | undefined) ?? [];
+    const warnings = msgs(body, "warnings");
+    const notFound = seedsNotFound(warnings, seeds);
+    const aliased = aliasMap(msgs(body, "notices"), seeds);
+    const companies = rows
+      .map((r): FoundCompany => ({ ...(pick((r.record ?? {}) as Rec, FIND_FIELDS) as FoundCompany), score: r.score as number, why: whyLine(r.why, seeds.length) }))
+      .filter((c) => !seeds.includes(String(c.domain)));
+    const pending = (d.pending_seeds as string[] | undefined) ?? [];
+    let status: FindStatus | undefined;
+    if (!companies.length && !pending.length) {
+      if (notFound.length >= seeds.length) status = "SEED_NOT_FOUND";
+      else if (msgs(body, "notices").some((n) => n.code === "NO_LOOKALIKES")) status = "NO_LOOKALIKES";
+    }
     return {
-      mode: "lookalike",
-      pending: (d.pending_seeds as string[] | undefined) ?? [],
-      companies: rows
-        .map((r): FoundCompany => ({ ...(pick((r.record ?? {}) as Rec, FIND_FIELDS) as FoundCompany), score: r.score as number, why: whyLine(r.why) }))
-        .filter((c) => !seeds.includes(String(c.domain))),
+      mode: "lookalike", pending, companies,
+      ...(status ? { status } : {}),
+      ...(notFound.length ? { seedsNotFound: notFound } : {}),
+      ...(Object.keys(aliased).length ? { aliased } : {}),
     };
   }
   const d = data(await call("POST", "/filter", common));
@@ -87,14 +143,25 @@ export async function enrichCompanies(call: CommonsCall, input: EnrichCompaniesI
 
 /** Short readable summary; the structured result goes alongside it. */
 export function findSummary(r: FindResult): string {
+  const missed = r.seedsNotFound?.length ? `\nNot in Scout's dataset, skipped: ${r.seedsNotFound.join(", ")}.` : "";
+  const aliased = r.aliased ? `\nTreated as: ${Object.entries(r.aliased).map(([a, c]) => `${a} → ${c}`).join(", ")}.` : "";
   if (!r.companies.length) {
-    return r.pending.length
-      ? `No results yet: ${r.pending.join(", ")} ${r.pending.length === 1 ? "is" : "are"} new to Scout and computing. Try again in a few minutes.`
-      : "No matching companies.";
+    if (r.pending.length) {
+      return `No results yet: ${r.pending.join(", ")} ${r.pending.length === 1 ? "is" : "are"} new to Scout and computing. Try again in a few minutes.${missed}`;
+    }
+    if (r.status === "SEED_NOT_FOUND") {
+      return `SEED_NOT_FOUND: ${r.seedsNotFound?.join(", ")} ${r.seedsNotFound?.length === 1 ? "isn't" : "aren't"} in Scout's dataset, so there are no lookalikes. ` +
+        "Check the domain (try the company's main domain, not a regional or marketing one) or use different seeds.";
+    }
+    if (r.status === "NO_LOOKALIKES") {
+      return "NO_LOOKALIKES: these companies are in the dataset but have too few links to other sites to find similar companies. " +
+        `Try a larger, better-known seed in the same space.${missed}${aliased}`;
+    }
+    return `No matching companies.${missed}${aliased}`;
   }
   const lines = r.companies.map((c, i) => `${i + 1}. ${c.name ? `${c.name} (${c.domain})` : c.domain}${c.why ? ` — ${c.why}` : ""}`);
   const tail = r.pending.length ? `\nStill computing: ${r.pending.join(", ")}.` : "";
-  return `${r.companies.length} companies (${r.mode}):\n${lines.join("\n")}${tail}`;
+  return `${r.companies.length} companies (${r.mode}):\n${lines.join("\n")}${tail}${missed}${aliased}`;
 }
 
 export function enrichSummary(r: EnrichResult): string {
