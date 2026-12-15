@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { Request, Response } from "express";
 import { CloudSessionRejectedError } from "./cloudAppPublishClient.js";
 import { buildSessionCookie } from "./cloudAppHostCookies.js";
-import { respondIfSessionEnded } from "./cloudAppHostSessionEnded.js";
+import { respondIfCookieSessionDead, respondIfSessionEnded } from "./cloudAppHostSessionEnded.js";
 
 beforeAll(() => {
   process.env.PAPR_CLOUD_APP_COOKIE_SECRET ??= "test-cookie-secret-test-cookie-secret";
@@ -68,5 +68,20 @@ describe("respondIfSessionEnded", () => {
     expect(await respondIfSessionEnded(reqWithCookie(cookieFor("r:dead")), fakeRes() as unknown as Response, new Error("boom"), {}, validate)).toBe(false);
     expect(await respondIfSessionEnded(reqWithCookie(), fakeRes() as unknown as Response, rejected, {}, validate)).toBe(false);
     expect(validate).not.toHaveBeenCalled();
+  });
+});
+
+describe("respondIfCookieSessionDead (access check denial)", () => {
+  it("answers 401 session_ended when the cookie session is dead", async () => {
+    const res = fakeRes();
+    expect(await respondIfCookieSessionDead(reqWithCookie(cookieFor("r:dead")), res as unknown as Response, {}, async () => null)).toBe(true);
+    expect(res.statusCode).toBe(401);
+    expect(res.body).toMatchObject({ error: "session_ended" });
+  });
+
+  it("leaves a live session's denial alone", async () => {
+    const res = fakeRes();
+    expect(await respondIfCookieSessionDead(reqWithCookie(cookieFor("r:live")), res as unknown as Response, {}, async () => ({ objectId: "u1" }))).toBe(false);
+    expect(res.statusCode).toBe(200);
   });
 });
