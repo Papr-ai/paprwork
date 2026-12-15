@@ -37,6 +37,8 @@ export interface CloudApiFetchOptions {
    * where acting-user scoping would hide other publishers' apps.
    */
   skipActingUser?: boolean;
+  /** Extra request headers (e.g. X-Papr-Device-Session for "Where you're logged in"). */
+  headers?: Record<string, string>;
   /** Request-scoped key (cloud app host session enrichment). */
   apiKey?: string;
 }
@@ -117,6 +119,7 @@ export async function cloudApiFetch(
         ...cloudClientVersionHeaders(),
         "Accept-Encoding": "gzip",
         ...(opts.skipActingUser === true ? {} : await cloudActingUserProofHeaders()),
+        ...(opts.headers ?? {}),
       },
       signal,
     };
