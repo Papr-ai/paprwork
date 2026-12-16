@@ -1,6 +1,6 @@
 /**
- * Settings › Profile: Where you're logged in. This device first with no Log out button; other
- * devices can be logged out one by one or all at once (confirm says AI apps will need to reconnect).
+ * Settings › Profile: Where you're logged in. This device first; its Log out is the app's normal sign-out.
+ * Other devices can be logged out one by one, or all at once from the header (confirm says AI apps reconnect).
  */
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -17,7 +17,7 @@ const rows = [
   { id: "s3", label: "AI app connection (Claude, ChatGPT…)", kind: "mcp", location: null, createdAt: "2026-12-13T10:00:00Z", lastActiveAt: "2026-12-13T10:00:00Z", current: false },
 ];
 
-async function mount(list = rows) {
+async function mount(list = rows, onLogout?: () => void) {
   let current = [...list];
   send.mockImplementation(async (type: string, p: { id?: string }) => {
     if (type === "account:sessions-list") return { success: true, data: { sessions: current } };
@@ -25,13 +25,30 @@ async function mount(list = rows) {
     if (type === "account:sessions-others") { current = current.filter((s) => s.current); return { success: true, data: { ended: 2 } }; }
     return { success: false, error: "?" };
   });
-  await act(async () => { render(<ProfileSessions isLoggedIn />); });
+  await act(async () => { render(<ProfileSessions isLoggedIn onLogout={onLogout} />); });
 }
 
 describe("ProfileSessions", () => {
   beforeEach(() => { send.mockReset(); vi.spyOn(window, "confirm").mockReturnValue(true); });
 
-  it("lists this device first with city, and no Log out on it", async () => {
+  it("this device's Log out is the normal sign-out, with no extra confirm", async () => {
+    const onLogout = vi.fn();
+    await mount(rows, onLogout);
+    expect(screen.getAllByText("Log out")).toHaveLength(3);
+    (window.confirm as unknown as ReturnType<typeof vi.fn>).mockClear();
+    fireEvent.click(screen.getAllByText("Log out")[0]);
+    expect(onLogout).toHaveBeenCalledTimes(1);
+    expect(window.confirm).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalledWith("account:sessions-end", expect.anything());
+  });
+
+  it("Log out everywhere else sits in the section header", async () => {
+    await mount();
+    const header = screen.getByText("Where you're logged in").parentElement!;
+    expect(header.textContent).toContain("Log out everywhere else");
+  });
+
+  it("lists this device first with city, and no Log out on it without onLogout", async () => {
     await mount();
     expect(screen.getByText("Where you're logged in")).toBeTruthy();
     expect(screen.getByText(/This device/)).toBeTruthy();
@@ -84,5 +101,22 @@ describe("ProfileSessions", () => {
     expect(activeText("2026-12-15T08:00:00Z", NOW)).toBe("Active today");
     expect(activeText("2026-12-14T08:00:00Z", NOW)).toBe("Active yesterday");
     expect(activeText("2026-12-10T08:00:00Z", NOW)).toBe("Active 5 days ago");
+  });
+
+  it("server without this feature yet: Log out for this device still shows", async () => {
+    send.mockResolvedValue({ success: false, data: { code: "unavailable" } });
+    const onLogout = vi.fn();
+    await act(async () => { render(<ProfileSessions isLoggedIn onLogout={onLogout} />); });
+    expect(screen.queryByText("Where you're logged in")).toBeNull();
+    fireEvent.click(screen.getByText("Log out"));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it("list failed to load: this device can still log out", async () => {
+    send.mockResolvedValue({ success: false, error: "boom" });
+    const onLogout = vi.fn();
+    await act(async () => { render(<ProfileSessions isLoggedIn onLogout={onLogout} />); });
+    fireEvent.click(screen.getByText("Log out"));
+    expect(onLogout).toHaveBeenCalledTimes(1);
   });
 });

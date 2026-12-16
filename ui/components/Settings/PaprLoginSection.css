@@ -1371,5 +1371,6 @@ select.papr-team__seat {
 .profile-sessions__logout, .profile-sessions__all { flex-shrink: 0; background: none; border: 1px solid var(--border-color); border-radius: 6px; padding: 4px 10px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
 .profile-sessions__logout:hover:not(:disabled), .profile-sessions__all:hover:not(:disabled) { color: var(--error-color, #d93025); border-color: currentColor; }
 .profile-sessions__logout:disabled, .profile-sessions__all:disabled { opacity: 0.5; cursor: default; }
-.profile-sessions__all { display: block; margin: 8px 0 0 auto; }
+.profile-sessions__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.profile-sessions__header .profile-sessions__title { margin: 0; }
 .profile-sessions__error { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }

@@ -1,7 +1,7 @@
 /**
  * Where you're logged in (Settings › Profile): every device signed in to this account, with
  * Log out per device and Log out everywhere else (includes AI app connections like Claude).
- * This device is listed first and can only be signed out with the normal Sign out.
+ * This device is listed first; its Log out is the normal sign-out of this app (onLogout).
  */
 import { useCallback, useEffect, useState } from "react";
 import { gateway } from "../../src/lib/gateway";
@@ -37,7 +37,7 @@ async function ask<T>(type: string, payload: Record<string, unknown> = {}): Prom
   return r.data as T;
 }
 
-export function ProfileSessions({ isLoggedIn }: { isLoggedIn: boolean }) {
+export function ProfileSessions({ isLoggedIn, onLogout }: { isLoggedIn: boolean; onLogout?: () => void }) {
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -51,7 +51,15 @@ export function ProfileSessions({ isLoggedIn }: { isLoggedIn: boolean }) {
     setError("Couldn't load your devices.");
   }, []);
   useEffect(() => { if (isLoggedIn) void load(); }, [isLoggedIn, load]);
-  if (!isLoggedIn || unavailable || (!sessions && !error)) return null;
+  if (!isLoggedIn) return null;
+  // Server without this feature yet: keep a plain Log out so this device can still sign out.
+  if (unavailable) return onLogout ? (
+    <div className="profile-sessions profile-sessions__header">
+      <span />
+      <button type="button" className="profile-sessions__logout" onClick={onLogout}>Log out</button>
+    </div>
+  ) : null;
+  if (!sessions && !error) return null;
 
   const run = async (key: string, confirmText: string, fn: () => Promise<unknown>) => {
     if (!window.confirm(confirmText)) return;
@@ -70,7 +78,19 @@ export function ProfileSessions({ isLoggedIn }: { isLoggedIn: boolean }) {
 
   return (
     <div className="profile-sessions">
-      <h3 className="profile-sessions__title">Where you're logged in</h3>
+      <div className="profile-sessions__header">
+        <h3 className="profile-sessions__title">Where you're logged in</h3>
+        {!sessions && onLogout && (
+          <button type="button" className="profile-sessions__logout" onClick={onLogout}>Log out</button>
+        )}
+        {others.length > 0 && (
+          <button type="button" className="profile-sessions__all" disabled={busy !== null}
+            onClick={() => void run("all", "Log out everywhere except this device? Claude and other connected AI apps will need to reconnect.",
+              () => ask("account:sessions-others"))}>
+            {busy === "all" ? "Logging out…" : "Log out everywhere else"}
+          </button>
+        )}
+      </div>
       {error && (
         <div className="profile-sessions__error">
           {error} <button type="button" className="profile-merged__sync-link" onClick={() => void load()}>Try again</button>
@@ -83,7 +103,11 @@ export function ProfileSessions({ isLoggedIn }: { isLoggedIn: boolean }) {
               <span className="profile-sessions__label">{s.label}{s.current && <em> · This device</em>}</span>
               <span className="profile-sessions__detail">{detail(s)}</span>
             </div>
-            {!s.current && (
+            {s.current ? onLogout && (
+              <button type="button" className="profile-sessions__logout" disabled={busy !== null} onClick={onLogout}>
+                Log out
+              </button>
+            ) : (
               <button type="button" className="profile-sessions__logout" disabled={busy !== null}
                 onClick={() => void run(s.id, `Log out ${s.label}? It will need to sign in again.`,
                   () => ask("account:sessions-end", { id: s.id }))}>
@@ -93,13 +117,6 @@ export function ProfileSessions({ isLoggedIn }: { isLoggedIn: boolean }) {
           </li>
         ))}
       </ul>
-      {others.length > 0 && (
-        <button type="button" className="profile-sessions__all" disabled={busy !== null}
-          onClick={() => void run("all", "Log out everywhere except this device? Claude and other connected AI apps will need to reconnect.",
-            () => ask("account:sessions-others"))}>
-          {busy === "all" ? "Logging out…" : "Log out everywhere else"}
-        </button>
-      )}
     </div>
   );
 }
