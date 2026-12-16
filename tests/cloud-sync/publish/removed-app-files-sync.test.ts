@@ -165,6 +165,18 @@ describe("publish: deletes come from the manifest, not the cache", () => {
     expect(panel.map((c) => c.path)).toEqual(deletesIn(files).map((f) => f.path));
   });
 
+  it("files Papr writes itself are not listed as edits, but still go out with a real change", async () => {
+    await synced({ "index.html": "<html/>", ".papr-cloud-revision": "aaa\n", "papr-cloud-dependencies.json": "{}\n" });
+    write(".papr-cloud-revision", "bbb\n");
+    write("papr-cloud-dependencies.json", '{"updatedAt":"now"}\n');
+    expect((await listLocalCodeChanges(home, appId)).changes).toEqual([]);
+    write("index.html", "<html>edit</html>");
+    const listed = (await listLocalCodeChanges(home, appId)).changes.map((c) => c.path);
+    expect(listed).toEqual(["index.html"]);
+    const sent = (await collectAppOpFiles(home, appId)).files.map((f) => f.path);
+    expect(sent).toEqual(expect.arrayContaining(["index.html", ".papr-cloud-revision"]));
+  });
+
   it("after the delete is acked, the path leaves both cache and manifest", async () => {
     await synced({ "index.html": "<html/>", "a.ts": "a" });
     await removeCachedPaths(appId, ["a.ts"]);

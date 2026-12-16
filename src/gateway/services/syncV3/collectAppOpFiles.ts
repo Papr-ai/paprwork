@@ -27,6 +27,7 @@ import {
   registrySlugFromLocalPath,
 } from "../DatabaseRegistryService.js";
 import { computeBlobOidForContent } from "./computeParentHash.js";
+import { isExcludedFromFolderContentHash } from "../cloudSync/syncState.js";
 import { readOidCache } from "./OidCache.js";
 import { appliedSet, isAppliedMigration, ledgerForFolder, type AppliedMigrations } from "../jobs/migrationOwnership.js";
 import { readSyncManifest, updateSyncManifest } from "./SyncManifest.js";
@@ -842,6 +843,11 @@ export async function listLocalCodeChanges(
   const cachedOids = (await readOidCache()).apps[appId] ?? {};
   const changes: LocalCodeChange[] = [];
   for (const candidate of walk.candidates) {
+    // Same rule as the "unpublished changes" flag (appDirtyState): files Papr
+    // writes itself before publish (.papr-cloud-revision, app-meta.json,
+    // papr-cloud-dependencies.json, ...) still upload with a real change but
+    // are never listed as the user's edits on their own.
+    if (isExcludedFromFolderContentHash(`apps/${appId}/${candidate.repoPath}`)) continue;
     const outcome = await candidateToOpFile(candidate, cachedOids);
     if (outcome.kind !== "op") continue;
     changes.push({
