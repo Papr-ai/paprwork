@@ -10,6 +10,7 @@ import { useChatStore } from "../../stores/chatStore";
 import { useDismissOnOutsideClick } from "../../hooks/useDismissOnOutsideClick";
 import { Tab } from "./Tab";
 import { TabOverview } from "./TabOverview";
+import { useTabGroupsUi } from "./groups/useTabGroupsUi";
 import { ChatHistoryDropdown } from "../Chat/ChatHistoryDropdown";
 import "./TabBar.css";
 
@@ -28,6 +29,8 @@ export function TabBar() {
     moveTab,
   } = useTabs();
   const chats = useChatStore((s) => s.chats);
+  // Tab groups: the group button + which tabs the bar shows (one group, or all clustered by group).
+  const groupsUi = useTabGroupsUi(getVisibleTabs());
   const { createChat } = useChat();
   const [dropIndicatorStyle, setDropIndicatorStyle] =
     useState<React.CSSProperties>({ display: "none" });
@@ -291,8 +294,15 @@ export function TabBar() {
         </button>
       </div>
 
-      <div className="tab-bar__tabs" id="header-tabs" ref={tabBarRef}>
-        {getVisibleTabs().map((tab, visibleIndex) => {
+      {groupsUi.control}
+
+      <div
+        className={`tab-bar__tabs${groupsUi.inGroup ? " tab-bar__tabs--group" : ""}`}
+        id="header-tabs"
+        ref={tabBarRef}
+        style={groupsUi.inGroup ? ({ "--tg-group": groupsUi.inGroup.color } as React.CSSProperties) : undefined}
+      >
+        {groupsUi.rendered.map((tab, visibleIndex) => {
           // Only show standalone and parent tabs (children are hidden)
           const isActive = tab.id === activeLeftTab;
 
@@ -331,6 +341,7 @@ export function TabBar() {
               tabIndex={actualTabIndex}
               isStreaming={isStreaming}
               onDragPositionChange={handleDragPositionChange}
+              {...groupsUi.tabExtras(tab, visibleIndex)}
             />
           );
         })}
@@ -398,6 +409,7 @@ export function TabBar() {
         </div>
       </div>
       {showOverview ? <TabOverview onClose={() => setShowOverview(false)} /> : null}
+      {groupsUi.layers}
     </div>
   );
 }
