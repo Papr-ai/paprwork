@@ -348,6 +348,10 @@ export function useAppCloudSyncStatus(
         pendingUpdate: body.pendingUpdate ?? null,
         updatesPaused: body.updatesPaused ?? null,
       });
+      // This IS the live check. Tab open sets liveSyncPending and calls this
+      // directly (no full refresh), so without clearing it here a "newer
+      // version on web" answer stayed suppressed until a manual refresh.
+      setLiveSyncPending(false);
     } catch {
       // Non-blocking metadata check
     }
