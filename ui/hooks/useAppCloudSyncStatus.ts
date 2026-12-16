@@ -352,6 +352,12 @@ export function useAppCloudSyncStatus(
       // directly (no full refresh), so without clearing it here a "newer
       // version on web" answer stayed suppressed until a manual refresh.
       setLiveSyncPending(false);
+      // No cached sync status yet (first open on this desktop, or cache
+      // cleared): the bar has nothing to merge this answer into, so it would
+      // keep saying "Up to date". Load the status once, only when there's news.
+      if (body.upToDate === false && !hasLoadedOnceRef.current) {
+        void refreshRef.current?.(false);
+      }
     } catch {
       // Non-blocking metadata check
     }
