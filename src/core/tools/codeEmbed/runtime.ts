@@ -630,18 +630,36 @@ export class CodeEmbedRuntime {
   }
 
   /** On-device (or cloud-tier) semantic hits for a query in one root, within budgetMs. [] when not ready. */
-  async search(root: string, query: string, opts: { limit?: number; budgetMs?: number } = {}): Promise<{ tier: EmbedTier; hits: DeviceHit[] }> {
+  async search(root: string, query: string, opts: { limit?: number; budgetMs?: number; waitForReady?: boolean } = {}): Promise<{ tier: EmbedTier; hits: DeviceHit[]; pending?: "warming" | "timeout" | "unavailable" }> {
     this.touch(root);
+    const deadline = Date.now() + (opts.budgetMs ?? 2_000);
     if (this.tier === "local" && !this.emb) {
-      void this.embedder();
-      return { tier: "local", hits: [] };
+      const loading = this.embedder();
+      // Ordinary grep never waits. Explicit search reuses the in-flight load within its own budget.
+      if (!opts.waitForReady) return { tier: "local", hits: [] };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const ready = await Promise.race([
+          loading,
+          new Promise<undefined>((resolve) => {
+            timer = setTimeout(() => resolve(undefined), Math.max(0, deadline - Date.now()));
+          }),
+        ]);
+        if (!ready) return { tier: this.tier, hits: [], pending: ready === undefined ? "warming" : "unavailable" };
+      } finally {
+        clearTimeout(timer);
+      }
     }
     if (this.tier === "off") return { tier: "off", hits: [] };
     const t0 = Date.now();
+    if (opts.waitForReady && t0 >= deadline) return { tier: this.tier, hits: [], pending: "timeout" };
     const work = this.indexer.search(query, { root, limit: opts.limit ?? 10 }).then((r) => { this.querySamples.add(Date.now() - t0); return r; });
-    const timeout = new Promise<null>((r) => setTimeout(() => r(null), opts.budgetMs ?? 2_000).unref?.());
-    const res = await Promise.race([work.catch(() => null), timeout]);
-    if (!res) return { tier: this.tier, hits: [] };
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), Math.max(0, deadline - t0)).unref?.());
+    const res = await Promise.race([work.catch(() => undefined), timeout]);
+    if (!res) {
+      if (!opts.waitForReady) return { tier: this.tier, hits: [] };
+      return { tier: this.tier, hits: [], pending: res === null ? "timeout" : "unavailable" };
+    }
     return { tier: res.tier, hits: res.hits.map((h) => ({ path: h.path, score: h.score, lineStart: h.lineStart, lineEnd: h.lineEnd })) };
   }
 
