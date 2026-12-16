@@ -21,6 +21,15 @@ interface TabProps {
     position: "before" | "after" | "on-top" | null,
     targetElement: HTMLElement | null,
   ) => void;
+  /** Tab groups: color line under the tab in All tabs, gap before each group's first tab. */
+  groupColor?: string;
+  groupStart?: boolean;
+  /** Folding into the group button / unfolding out of it (index staggers the unfold). */
+  folding?: boolean;
+  unfoldIndex?: number;
+  /** In a group, × removes the tab from the group instead of closing it. */
+  closeLabel?: string;
+  onRemoveFromGroup?: () => void;
 }
 
 export function Tab({
@@ -31,6 +40,12 @@ export function Tab({
   tabIndex,
   isStreaming = false,
   onDragPositionChange,
+  groupColor,
+  groupStart,
+  folding,
+  unfoldIndex,
+  closeLabel,
+  onRemoveFromGroup,
 }: TabProps) {
   const { switchToTab, closeTab, moveTab, enableSplitView, disableSplitView } =
     useTabs();
@@ -63,7 +78,8 @@ export function Tab({
 
   const handleClose = (e: React.MouseEvent) => {
     e.stopPropagation();
-    closeTab(tab.id);
+    if (onRemoveFromGroup) onRemoveFromGroup();
+    else closeTab(tab.id);
   };
 
   const handleDragStart = (e: React.DragEvent) => {
@@ -186,7 +202,8 @@ export function Tab({
   return (
     <div
       ref={tabRef}
-      className={`tab ${isActive ? "tab--active" : ""} ${isDragging ? "tab--dragging" : ""} ${dragPosition === "on-top" ? "tab--split-preview" : ""} ${dragPosition ? "tab--drag-over" : ""} ${isMerged ? "tab--merged" : ""} ${tabStatusClass}`}
+      className={`tab ${isActive ? "tab--active" : ""} ${isDragging ? "tab--dragging" : ""} ${dragPosition === "on-top" ? "tab--split-preview" : ""} ${dragPosition ? "tab--drag-over" : ""} ${isMerged ? "tab--merged" : ""} ${tabStatusClass}${groupColor ? " tab--grouped" : ""}${groupStart ? " tab--group-start" : ""}${folding ? " tab--folding" : ""}${unfoldIndex !== undefined ? " tab--unfolding" : ""}`}
+      style={groupColor || unfoldIndex !== undefined || folding ? ({ "--tg-c": groupColor, "--tg-k": unfoldIndex ?? 0, "--tg-o": tabIndex } as React.CSSProperties) : undefined}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
       draggable
@@ -211,7 +228,8 @@ export function Tab({
         <button
           className="tab__close"
           onClick={handleClose}
-          aria-label="Close tab"
+          aria-label={closeLabel ?? "Close tab"}
+          title={closeLabel}
         >
           ×
         </button>
