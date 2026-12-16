@@ -18,18 +18,19 @@ export interface Session {
 
 const day = (d: string) => new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-export function activeText(iso: string | null, now = Date.now()): string {
-  if (!iso) return "";
-  const days = Math.floor((now - new Date(iso).getTime()) / 86_400_000);
-  if (days <= 0) return "Active today";
-  if (days === 1) return "Active yesterday";
-  return days < 30 ? `Active ${days} days ago` : `Active ${day(iso)}`;
-}
 
+// The server only knows when a session started, not when it was last used, so other devices
+// show "Signed in <date>" only. This device is the one you're using: "Active now".
 function detail(s: Session): string {
   const signed = s.createdAt ? `${s.kind === "mcp" ? "Connected" : "Signed in"} ${day(s.createdAt)}` : "";
-  return [s.location, signed, s.current ? "Active now" : activeText(s.lastActiveAt)].filter(Boolean).join(" · ");
+  return [s.location, signed, s.current ? "Active now" : ""].filter(Boolean).join(" · ");
 }
+
+// This app knows what it is, even when its sign-in predates device names on the server.
+const OS = typeof navigator === "undefined" ? "" : /Mac/i.test(navigator.platform || navigator.userAgent) ? "Mac"
+  : /Win/i.test(navigator.platform || navigator.userAgent) ? "Windows" : "Linux";
+export const thisAppLabel = () => `Papr for ${OS || "desktop"}`;
+const labelOf = (s: Session) => (s.current ? thisAppLabel() : s.label);
 
 async function ask<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
   const r = await gateway.send(type, payload);
@@ -100,7 +101,7 @@ export function ProfileSessions({ isLoggedIn, onLogout }: { isLoggedIn: boolean;
         {(sessions ?? []).map((s) => (
           <li key={s.id} className="profile-sessions__row">
             <div className="profile-sessions__text">
-              <span className="profile-sessions__label">{s.label}{s.current && <em> · This device</em>}</span>
+              <span className="profile-sessions__label">{labelOf(s)}{s.current && <em> · This device</em>}</span>
               <span className="profile-sessions__detail">{detail(s)}</span>
             </div>
             {s.current ? onLogout && (
@@ -109,7 +110,7 @@ export function ProfileSessions({ isLoggedIn, onLogout }: { isLoggedIn: boolean;
               </button>
             ) : (
               <button type="button" className="profile-sessions__logout" disabled={busy !== null}
-                onClick={() => void run(s.id, `Log out ${s.label}? It will need to sign in again.`,
+                onClick={() => void run(s.id, `Log out ${labelOf(s)}? It will need to sign in again.`,
                   () => ask("account:sessions-end", { id: s.id }))}>
                 {busy === s.id ? "Logging out…" : "Log out"}
               </button>

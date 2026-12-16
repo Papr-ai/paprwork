@@ -8,9 +8,8 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 const send = vi.hoisted(() => vi.fn());
 vi.mock("../src/lib/gateway", () => ({ gateway: { send: (t: string, p: unknown) => send(t, p) } }));
 
-import { ProfileSessions, activeText } from "../components/Settings/ProfileSessions";
+import { ProfileSessions, thisAppLabel } from "../components/Settings/ProfileSessions";
 
-const NOW = new Date("2026-12-15T20:00:00Z").getTime();
 const rows = [
   { id: "s1", label: "Papr for Mac", kind: "desktop", location: "Sacramento, CA", createdAt: "2026-12-15T10:00:00Z", lastActiveAt: "2026-12-15T19:00:00Z", current: true },
   { id: "s2", label: "Chrome on Mac · apps.papr.ai", kind: "web", location: null, createdAt: "2026-12-14T10:00:00Z", lastActiveAt: "2026-12-14T10:00:00Z", current: false },
@@ -97,10 +96,12 @@ describe("ProfileSessions", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("activeText", () => {
-    expect(activeText("2026-12-15T08:00:00Z", NOW)).toBe("Active today");
-    expect(activeText("2026-12-14T08:00:00Z", NOW)).toBe("Active yesterday");
-    expect(activeText("2026-12-10T08:00:00Z", NOW)).toBe("Active 5 days ago");
+  it("this device is named by the app; other devices show only when they signed in", async () => {
+    await mount([{ ...rows[0], label: "Earlier sign-in (device unknown)" }, ...rows.slice(1)]);
+    expect(screen.getByText(thisAppLabel())).toBeTruthy();
+    expect(screen.queryByText(/Earlier sign-in/)).toBeNull();
+    expect(screen.queryByText(/Active (today|yesterday|[0-9]+ days)/)).toBeNull();
+    expect(screen.getByText(/Active now/)).toBeTruthy();
   });
 
   it("server without this feature yet: Log out for this device still shows", async () => {
