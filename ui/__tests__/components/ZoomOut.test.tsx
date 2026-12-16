@@ -95,3 +95,13 @@ describe("ZoomOut", () => {
     expect(screen.queryByText("Other tabs")).toBeNull();
   });
 });
+
+describe("ZoomOut fast drop", () => {
+  it("pairs on a drop in the middle even without a hover first", () => {
+    render(<ZoomOut onClose={() => {}} />);
+    const d = dt();
+    fireEvent.dragStart(tile("Scout").querySelector(".zo-face")!, { dataTransfer: d });
+    at("drop", tile("Release Desk"), 50, d);
+    expect(useTabStore.getState().tabs.find((t) => t.id === "b")?.childTabIds).toContain("e");
+  });
+});
