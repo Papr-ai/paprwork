@@ -878,11 +878,10 @@ export function PaprLoginSection({ onApiKeyReceived, profileFields, view = "prof
               {...profileFields}
               isLoggedIn
               userEmail={userEmail}
-              onLogout={() => void handleLogout()}
               onSwitchAccount={() => void (async () => { await handleLogout(); await handleLogin("login"); })()}
             />
-            <ProfileSessions isLoggedIn />
             <ProfileAiConnections />
+            <ProfileSessions isLoggedIn onLogout={() => void handleLogout()} />
           </>
         ) : (
           <div className="papr-section__header">
@@ -1121,12 +1120,10 @@ function ProfileIdentitySection({
   fileInputRef,
   isLoggedIn,
   userEmail,
-  onLogout,
   onSwitchAccount,
 }: ProfileFieldsBinding & {
   isLoggedIn: boolean;
   userEmail: string | null;
-  onLogout?: () => void;
   /** A text-only account picked its email's account as main: sign in to that one. */
   onSwitchAccount?: () => void;
 }) {
@@ -1228,15 +1225,6 @@ function ProfileIdentitySection({
             )}
           </div>
 
-          {isLoggedIn && onLogout && (
-            <button
-              type="button"
-              className="profile-merged__logout-btn"
-              onClick={onLogout}
-            >
-              Logout
-            </button>
-          )}
         </div>
         {photoInput}
       </div>
@@ -1255,11 +1243,6 @@ function ProfileIdentitySection({
             disabled={saving}
           >
             Cancel
-          </button>
-        )}
-        {isLoggedIn && onLogout && (
-          <button type="button" className="profile-merged__logout-btn" onClick={onLogout}>
-            Logout
           </button>
         )}
       </div>
