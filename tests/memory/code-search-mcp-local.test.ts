@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { codeSearch, codeSearchText } from "../../src/core/tools/codeEmbed/codeSearchApi.js";
 import { codeSearchSchema, CODE_SEARCH_DESCRIPTION, registerLocalCodeSearch } from "../../src/gateway/services/mcp/localCodeSearch.js";
 
@@ -14,6 +14,21 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 const tmp = (): string => { const d = mkdtempSync(path.join(tmpdir(), "csmcp-")); dirs.push(d); return d; };
 
 describe("codeSearch", () => {
+  test.each(["warming", "timeout", "unavailable"] as const)("reports %s instead of retrying grep or claiming no index", async (pending) => {
+    const repo = await import("../../src/core/tools/codeEmbed/repoGrep.js");
+    const rt = await import("../../src/core/tools/codeEmbed/runtime.js");
+    const lookup = vi.spyOn(repo, "repoHitsForGrep").mockResolvedValue({ tier: "local", backend: "fake", hits: [], pending });
+    const fallback = vi.spyOn(rt, "deviceHitsForGrep");
+    try {
+      const r = await codeSearch({ path: tmp(), query: "find retry handler" });
+      expect(lookup.mock.calls[0]?.[5]).toBe(true);
+      expect(fallback).not.toHaveBeenCalled();
+      expect(r.note).toMatch(({ warming: /warming/, timeout: /timed out/, unavailable: /not ready/ })[pending]);
+    } finally {
+      fallback.mockRestore();
+      lookup.mockRestore();
+    }
+  });
   test("short query and unknown paths give a note, never throw", async () => {
     expect((await codeSearch({ path: tmp(), query: "ab" })).note).toMatch(/too short/);
     const r = await codeSearch({ path: path.join(tmp(), "nope"), query: "where is the retry logic" });
