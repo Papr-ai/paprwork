@@ -53,11 +53,11 @@ export interface McpTracker {
   toolCalled(tool: string, ok: boolean, ms: number): void;
 }
 
-export function mcpTracker(userId: string, client: McpClientName, connector: string): McpTracker {
+export function mcpTracker(userId: string, client: McpClientName, connector: string, requestId?: string): McpTracker {
   const send = (event: string, props: Record<string, unknown>) => {
     if (process.env.MCP_TELEMETRY_ENABLED === "false") return;
     try {
-      clientFor(userId).trackFireAndForget(event, { surface: "mcp", mcp_client: client, connector, ...props });
+      clientFor(userId).trackFireAndForget(event, { surface: "mcp", mcp_client: client, connector, ...(requestId ? { request_id: requestId } : {}), ...props });
     } catch {
       /* telemetry never breaks a tool call */
     }
@@ -65,6 +65,6 @@ export function mcpTracker(userId: string, client: McpClientName, connector: str
   return {
     connected: () => send(TelemetryEvents.MCP_CONNECTED, {}),
     toolCalled: (tool, ok, ms) =>
-      send(TelemetryEvents.MCP_TOOL_CALLED, { tool_name: tool, tool_kind: mcpToolKind(tool), success: ok, duration_ms: Math.round(ms) }),
+      send(TelemetryEvents.MCP_TOOL_CALLED, { tool_name: mcpToolKind(tool) === "app_card" ? "app_card" : tool, tool_kind: mcpToolKind(tool), success: ok, duration_ms: Math.round(ms) }),
   };
 }
