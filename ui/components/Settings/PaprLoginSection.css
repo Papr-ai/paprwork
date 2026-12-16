@@ -1360,8 +1360,9 @@ select.papr-team__seat {
 
 /* Where you're logged in (ProfileSessions) */
 .profile-sessions { margin-top: 16px; }
-/* Same section label as Default memory sharing and Connected AI Models. */
-.profile-sessions__title { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-tertiary); }
+.profile-sessions__title { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: normal; text-transform: none; color: var(--text-secondary); }
+/* Profile section headers match Connections / API Keys (.svc-sec__h h3). */
+.papr-memory-default .papr-selector__label { font-size: 13px; font-weight: 600; letter-spacing: normal; text-transform: none; color: var(--text-secondary); margin-bottom: 0; }
 .profile-sessions__list { list-style: none; margin: 0; padding: 0; }
 .profile-sessions__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-color); }
 .profile-sessions__row:last-child { border-bottom: none; }
