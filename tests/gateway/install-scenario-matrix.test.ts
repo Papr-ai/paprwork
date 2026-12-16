@@ -88,6 +88,11 @@ vi.mock("../../src/gateway/services/cloudSync/cloudGitClone.js", async (orig) =>
 vi.mock("../../src/gateway/services/cloudSync/trackUpstreamRevision.js", async (orig) => ({
   ...(await orig<object>()),
   fetchPublishedAppRevision: vi.fn(async () => null),
+  fetchPublishedAppHead: vi.fn(async (...args: unknown[]) => {
+    const { fetchPublishedAppRevision: rev } = await import("../../src/gateway/services/cloudSync/trackUpstreamRevision.js");
+    const revision = await (rev as (...a: unknown[]) => Promise<string | null>)(...args);
+    return revision ? { revision, commit: null } : null;
+  }),
 }));
 
 /** Fail the next N cloud credential calls (simulated network drop). */

@@ -44,6 +44,12 @@ export interface CopyFacts {
   /** Local edits not yet published to this copy's own link. */
   hasUnpublishedEdits: boolean;
   publisherAhead: boolean;
+  /**
+   * Files an earlier update kept local, still waiting on Keep mine / Take
+   * theirs. The copy is based on the team's latest otherwise, so this is
+   * neither "Publisher has updates" nor "Up to date".
+   */
+  heldFiles?: number;
   pullState: "idle" | "pulling" | "conflict";
   lastPublishFailed: boolean;
   proposal: CopyProposalStatus;
@@ -113,6 +119,10 @@ function resolveChip(s: CopyState): CopyBar["chip"] {
     return chip("Proposal needs update", "warn", "update_and_repropose", "Update & re-propose");
   if (linked && s.updatesPaused) return chip("Updates paused", "warn", "recheck_access", "Check again");
   if (linked && s.publisherAhead) return chip("Publisher has updates", "info", "get_updates", "Get updates");
+  if (linked && (s.heldFiles ?? 0) > 0) {
+    const n = s.heldFiles ?? 0;
+    return chip(`${n} file${n === 1 ? "" : "s"} need${n === 1 ? "s" : ""} your decision`, "warn", "get_updates", "Decide");
+  }
   if (linked && s.proposal === "rejected") return chip("Proposal declined", "bad", "see_decline", "See why");
   // New edits after an accepted proposal are the thing to act on; "accepted" would hide them.
   if (onTeam && s.hasUnproposedEdits !== false && s.hasLocalEdits === true)

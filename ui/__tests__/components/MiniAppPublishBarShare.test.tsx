@@ -9,7 +9,7 @@ vi.mock("../../hooks/useAppCloudSyncStatus", () => ({
   useAppCloudSyncStatus: () => ({
     status: null, gitSyncEnabled: null, globalAutoUploadEnabled: false, loading: false,
     refreshing: false, pushing: false, pulling: false, applyingUpdates: false, error: null,
-    lastCheckedAt: null, publisherUpdatesAvailable: false, updatesPaused: null,
+    lastCheckedAt: null, publisherUpdatesAvailable: false, publisherHeldFiles: [], updatesPaused: null,
     pushNow: vi.fn(async () => {}), pullUpdates: vi.fn(async () => true),
     checkStatus: vi.fn(), refresh: vi.fn(),
   }),
