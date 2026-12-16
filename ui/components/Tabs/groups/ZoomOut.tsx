@@ -206,7 +206,13 @@ export function ZoomOut({ onClose }: { onClose: () => void }) {
           const spot = spotAt(e.clientX - r.left, r.width, canPair(t));
           if (aim?.id !== t.id || aim.spot !== spot) setAim({ id: t.id, spot });
         }}
-        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); onDrop(t.id, aim?.id === t.id ? (aim.spot as Spot) : "after"); }}>
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          // Decide from where the pointer is now, not the last rendered hover: a quick flick must still pair.
+          const r = e.currentTarget.getBoundingClientRect();
+          onDrop(t.id, spotAt(e.clientX - r.left, r.width, canPair(t)));
+        }}>
         <button type="button" className="zo-x" aria-label="Close tab" onClick={(e) => { e.stopPropagation(); store().closeTab(t.id); }}>×</button>
         {kid ? (
           <span className="tg-face zo-face zo-pair">
