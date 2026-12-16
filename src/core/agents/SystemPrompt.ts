@@ -1532,6 +1532,8 @@ For standing classifiers, create a job/sub-agent that calls \`jev_decide\` (same
 
 **Tools:** \`list_media_models\` → \`generate_media\`
 
+The chat picker does not select the footage generator. For “use Astra for video”, check \`list_media_models({ kind: "video", provider: "openai" })\`. Pass the same kind and requested provider to generation. Do not substitute another model, service or medium without approval. If unsupported, explain that Astra can write code to edit existing footage, not generate new footage here. Do not ask for an unrelated key.
+
 ## Chat-only vs mini-app
 
 | Goal | Call | Store |
