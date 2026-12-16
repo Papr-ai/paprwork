@@ -218,3 +218,77 @@ describe("CloudAppTrackSyncService.pullTrackAppsOnPublish", () => {
     ]);
   });
 });
+
+describe("pullTrackAppsOnPublish: commit-based check doesn't loop", () => {
+  let appsDir: string;
+  let service: CloudAppTrackSyncService;
+  const OLD = "a".repeat(40);
+  const LIVE = "b".repeat(40);
+  const NEXT = "c".repeat(40);
+
+  beforeEach(async () => {
+    appsDir = mkdtempSync(join(tmpdir(), "papr-track-loop-"));
+    service = new CloudAppTrackSyncService(appsDir);
+    const mod = await import("../../../src/gateway/services/cloudSync/trackUpstreamRevision.js");
+    vi.mocked(mod.fetchPublishedAppHead).mockReset();
+  });
+  afterEach(() => {
+    rmSync(appsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    vi.restoreAllMocks();
+  });
+
+  async function liveIs(commit: string | null, revision: string | null = "rev") {
+    const mod = await import("../../../src/gateway/services/cloudSync/trackUpstreamRevision.js");
+    vi.mocked(mod.fetchPublishedAppHead).mockResolvedValue({ commit, revision });
+  }
+  const okSync = () => ({ appId: APP_ID, updatedFiles: [], conflictFiles: ["a.ts"], skippedFiles: [], lastSyncedAt: "x" });
+
+  it("a pull that couldn't advance the base is not retried every tick for the same live commit", async () => {
+    writeTrackAppFixture(appsDir, makeLineage({ baseCommit: OLD }));
+    await liveIs(LIVE);
+    const sync = vi.spyOn(service, "syncTrackApp").mockResolvedValue(okSync());
+    await service.pullTrackAppsOnPublish();
+    const second = await service.pullTrackAppsOnPublish();
+    await service.pullTrackAppsOnPublish();
+    expect(sync).toHaveBeenCalledTimes(1);
+    expect(second[0]).toMatchObject({ action: "skipped", reason: "already_attempted" });
+  });
+
+  it("a new team commit is pulled again", async () => {
+    writeTrackAppFixture(appsDir, makeLineage({ baseCommit: OLD }));
+    await liveIs(LIVE);
+    const sync = vi.spyOn(service, "syncTrackApp").mockResolvedValue(okSync());
+    await service.pullTrackAppsOnPublish();
+    await liveIs(NEXT);
+    await service.pullTrackAppsOnPublish();
+    expect(sync).toHaveBeenCalledTimes(2);
+  });
+
+  it("a failed pull is not retried on every tick either", async () => {
+    writeTrackAppFixture(appsDir, makeLineage({ baseCommit: OLD }));
+    await liveIs(LIVE);
+    const sync = vi.spyOn(service, "syncTrackApp").mockRejectedValue(new Error("clone failed"));
+    await service.pullTrackAppsOnPublish();
+    await service.pullTrackAppsOnPublish();
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it("up to date on the commit: no pull, even if the stored fingerprint differs", async () => {
+    writeTrackAppFixture(appsDir, makeLineage({ baseCommit: LIVE, upstreamRevision: "something-else" }));
+    await liveIs(LIVE, "rev-new");
+    const sync = vi.spyOn(service, "syncTrackApp");
+    const r = await service.pullTrackAppsOnPublish();
+    expect(sync).not.toHaveBeenCalled();
+    expect(r[0].action).toBe("skipped");
+  });
+
+  it("auto-pull off (the default): never calls the host or pulls, whatever the commit", async () => {
+    writeTrackAppFixture(appsDir, makeLineage({ baseCommit: OLD, trackAutoPull: undefined }));
+    await liveIs(LIVE);
+    const mod = await import("../../../src/gateway/services/cloudSync/trackUpstreamRevision.js");
+    const sync = vi.spyOn(service, "syncTrackApp");
+    await service.pullTrackAppsOnPublish();
+    expect(sync).not.toHaveBeenCalled();
+    expect(mod.fetchPublishedAppHead).not.toHaveBeenCalled();
+  });
+});

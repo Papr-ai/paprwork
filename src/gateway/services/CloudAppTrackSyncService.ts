@@ -996,6 +996,9 @@ export class CloudAppTrackSyncService {
   /**
    * Poll published revisions and auto-pull track installs when the owner ships.
    */
+  /** appId -> "liveCommit:baseCommit" of the last background pull (no retry loops). */
+  private readonly autoPullAttempted = new Map<string, string>();
+
   async pullTrackAppsOnPublish(): Promise<TrackPullOnPublishResult[]> {
     const index = await getCloudAppLineageService(this.appsDir).buildIndex();
     const results: TrackPullOnPublishResult[] = [];
@@ -1033,6 +1036,15 @@ export class CloudAppTrackSyncService {
         liveCommit: live?.commit ?? null,
       });
 
+      // A pull that couldn't move the base (old base unknown + files kept)
+      // leaves the copy "behind" the same live commit. Pull it once, not on
+      // every heartbeat; a new team commit or Get updates tries again.
+      const attemptKey = live?.commit ? `${live.commit}:${lineage.baseCommit ?? ""}` : null;
+      if (decision.action === "pull" && attemptKey && this.autoPullAttempted.get(appId) === attemptKey) {
+        results.push({ appId, action: "skipped", upstreamRevision: lineage.upstreamRevision ?? null, liveRevision, reason: "already_attempted" });
+        continue;
+      }
+
       if (decision.action === "skip") {
         results.push({
           appId,
@@ -1043,6 +1055,7 @@ export class CloudAppTrackSyncService {
         continue;
       }
 
+      if (attemptKey) this.autoPullAttempted.set(appId, attemptKey);
       try {
         const syncResult = await this.syncTrackApp(appId);
         results.push({
