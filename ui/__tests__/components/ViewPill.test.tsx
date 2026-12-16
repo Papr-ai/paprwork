@@ -62,7 +62,7 @@ describe("resolveViewPill", () => {
 
   it("teammate updates and conflicts are Live's status", () => {
     const m = resolveViewPill({ ...base, copyBar: chip("Publisher has updates", "info", "get_updates", "Get updates") });
-    expect(m.live).toMatchObject({ label: "Update ready", tone: "warn", verb: "Get updates" });
+    expect(m.live).toMatchObject({ label: "Newer version", tone: "warn", verb: "Get updates" });
     expect(m.preview.empty).toBe(true);
     expect(resolveViewPill({ ...base, copyBar: chip("Update conflicts", "bad", "review_conflicts", "Review") }).live)
       .toMatchObject({ label: "Conflicts", tone: "warn" });
@@ -75,6 +75,17 @@ describe("resolveViewPill", () => {
     expect(m.live).toMatchObject({ label: "Publish failed", tone: "warn" });
   });
 
+  it("owner: a newer web version is a Get updates button on Live, and on Preview while Publish is blocked", () => {
+    const newer = { label: "Newer version on web", tone: "info" as const };
+    const clean = resolveViewPill({ ...base, copyBar: null, ownerChip: newer });
+    expect(clean.live).toMatchObject({ label: "Newer version", tone: "warn", verb: "Get updates", action: "get_updates" });
+    expect(clean.preview.empty).toBe(true);
+    const edited = resolveViewPill({ ...base, copyBar: null, ownerChip: newer, ownerHasUnpublished: true });
+    expect(edited.live).toMatchObject({ verb: "Get updates", action: "get_updates" });
+    expect(edited.preview).toMatchObject({ label: "Not published yet", verb: "Get updates", action: "get_updates" });
+    expect(edited.preview.hint).toContain("then publish");
+  });
+
   it("labels are short; accepted, local-only and in-progress states", () => {
     expect(resolveViewPill({ ...base, copyBar: chip("Proposal accepted", "ok", "view_proposal", "View") }))
       .toMatchObject({ live: { label: "Change accepted", tone: "ok" }, preview: { empty: true } });
@@ -83,7 +94,7 @@ describe("resolveViewPill", () => {
       .toMatchObject({ label: "Publishing…", tone: "idle" });
     expect(resolveViewPill({ ...base, copyBar: null, ownerChip: { label: "Live · last checked 3h ago", tone: "ok" } }).live.label)
       .toBe("Up to date");
-    for (const l of ["Update ready", "Conflicts", "Publish failed", "Without edits", "Change pending", "Change accepted", "Local only"])
+    for (const l of ["Newer version", "Conflicts", "Publish failed", "Without edits", "Change pending", "Change accepted", "Local only"])
       expect(l.split(" ").length).toBeLessThanOrEqual(2);
   });
 
