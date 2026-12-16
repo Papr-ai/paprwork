@@ -202,6 +202,7 @@ export function Tab({
   return (
     <div
       ref={tabRef}
+      data-tab-id={tab.id}
       className={`tab ${isActive ? "tab--active" : ""} ${isDragging ? "tab--dragging" : ""} ${dragPosition === "on-top" ? "tab--split-preview" : ""} ${dragPosition ? "tab--drag-over" : ""} ${isMerged ? "tab--merged" : ""} ${tabStatusClass}${groupColor ? " tab--grouped" : ""}${groupStart ? " tab--group-start" : ""}${folding ? " tab--folding" : ""}${unfoldIndex !== undefined ? " tab--unfolding" : ""}`}
       style={groupColor || unfoldIndex !== undefined || folding ? ({ "--tg-c": groupColor, "--tg-k": unfoldIndex ?? 0, "--tg-o": tabIndex } as React.CSSProperties) : undefined}
       onClick={handleClick}

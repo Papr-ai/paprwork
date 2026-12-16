@@ -9,7 +9,7 @@ import { useChat } from "../../hooks/useChat";
 import { useChatStore } from "../../stores/chatStore";
 import { useDismissOnOutsideClick } from "../../hooks/useDismissOnOutsideClick";
 import { Tab } from "./Tab";
-import { TabOverview } from "./TabOverview";
+import { ZoomOut } from "./groups/ZoomOut";
 import { useTabGroupsUi } from "./groups/useTabGroupsUi";
 import { ChatHistoryDropdown } from "../Chat/ChatHistoryDropdown";
 import "./TabBar.css";
@@ -294,7 +294,21 @@ export function TabBar() {
         </button>
       </div>
 
-      {groupsUi.control}
+      <div className="tg-duo">
+        {groupsUi.control}
+        <button
+          type="button"
+          className="tg-zoombtn"
+          aria-label="See all tabs"
+          title="See all tabs: search, filter, reorder, side by side (pinch the tab bar, or ⌘⇧\)"
+          onClick={() => setShowOverview(true)}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+            <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2" />
+            <rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2" /><rect x="9" y="9" width="4.5" height="4.5" rx="1.2" />
+          </svg>
+        </button>
+      </div>
 
       <div
         className={`tab-bar__tabs${groupsUi.inGroup ? " tab-bar__tabs--group" : ""}`}
@@ -408,7 +422,7 @@ export function TabBar() {
         )}
         </div>
       </div>
-      {showOverview ? <TabOverview onClose={() => setShowOverview(false)} /> : null}
+      {showOverview ? <ZoomOut onClose={() => setShowOverview(false)} /> : null}
       {groupsUi.layers}
     </div>
   );

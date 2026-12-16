@@ -21,6 +21,8 @@ interface TabGroupState extends Saved {
   createGroup: (name: string, tabIds: string[], goal?: string) => string;
   replaceGroups: (groups: TabGroup[]) => void;
   removeFromGroup: (tabId: string) => void;
+  /** Zoom out rearranges groups directly (move between groups, reorder inside one). */
+  setGroups: (groups: TabGroup[]) => void;
   dismissNudge: () => void;
   syncTabs: (ids: string[]) => void;
 }
@@ -79,6 +81,8 @@ export const useTabGroupStore = create<TabGroupState>()((set, get) => ({
   replaceGroups: (groups) => set({ groups, view: ALL, nudgeDismissed: true }),
 
   removeFromGroup: (tabId) => set({ groups: assignTabs(get().groups, [tabId], null) }),
+
+  setGroups: (groups) => set({ groups }),
 
   dismissNudge: () => set({ nudgeDismissed: true }),
 
