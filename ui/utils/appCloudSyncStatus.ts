@@ -1119,6 +1119,8 @@ export interface RemoteCodeCheckSnapshot {
   publisherUpdatesAvailable?: boolean;
   publisherLiveRevision?: string | null;
   storedUpstreamRevision?: string | null;
+  /** Track copies: files an earlier update kept local, waiting on a decision. */
+  heldFiles?: string[];
   /** Publisher stopped sharing this copy (no access / code sharing off). */
   updatesPaused?: { reason: string; at?: string } | null;
   /** Remote commit arrived but auto-pull is deferred (gateway appRepoPendingUpdate). */

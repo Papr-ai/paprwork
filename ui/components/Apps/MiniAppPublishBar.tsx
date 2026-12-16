@@ -445,6 +445,7 @@ export function MiniAppPublishBar({
     checkStatus: webSyncCheckStatus,
     lastCheckedAt: webSyncLastCheckedAt,
     publisherUpdatesAvailable: webSyncPublisherUpdatesAvailableRaw,
+    publisherHeldFiles: webSyncPublisherHeldFiles,
     updatesPaused: webSyncUpdatesPausedRaw,
     refresh: webSyncRefresh,
   } = useAppCloudSyncStatus(appId, {
@@ -1018,6 +1019,7 @@ export function MiniAppPublishBar({
           hasUnproposedEdits: collabUnproposed,
           hasUnpublishedEdits: webSyncStatus?.hasLocalChanges === true,
           publisherAhead: webSyncPublisherUpdatesAvailable,
+          heldFiles: isTrackCollaborator ? webSyncPublisherHeldFiles.length : 0,
           updatesPaused: isTrackCollaborator ? webSyncUpdatesPausedRaw : null,
           pullState: upstreamPulling
             ? "pulling"
