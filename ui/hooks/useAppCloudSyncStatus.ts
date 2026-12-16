@@ -27,6 +27,8 @@ import {
 } from "../utils/appCloudSyncFocusRefresh";
 import { isWorkspaceSwitchReloading } from "../lib/workspaceSwitchReload";
 
+const EMPTY_HELD: string[] = [];
+
 const GATEWAY =
   typeof import.meta !== "undefined" && import.meta.env?.VITE_GATEWAY_PORT
     ? `http://${import.meta.env.VITE_GATEWAY_HOST || "localhost"}:${import.meta.env.VITE_GATEWAY_PORT || "18789"}`
@@ -228,6 +230,8 @@ export function useAppCloudSyncStatus(
   applyRemoteUpdates: () => Promise<void>;
   /** Track-mode installs: publisher has newer code than last upstream sync. */
   publisherUpdatesAvailable: boolean;
+  /** Track-mode installs: files kept local by an earlier update, awaiting a decision. */
+  publisherHeldFiles: string[];
   /** Track-mode installs: publisher stopped sharing (updates paused, with why). */
   updatesPaused: { reason: string; at?: string } | null;
 } {
@@ -340,6 +344,7 @@ export function useAppCloudSyncStatus(
         publisherUpdatesAvailable: body.publisherUpdatesAvailable,
         publisherLiveRevision: body.publisherLiveRevision ?? null,
         storedUpstreamRevision: body.storedUpstreamRevision ?? null,
+        heldFiles: Array.isArray(body.heldFiles) ? body.heldFiles : [],
         pendingUpdate: body.pendingUpdate ?? null,
         updatesPaused: body.updatesPaused ?? null,
       });
@@ -703,6 +708,7 @@ export function useAppCloudSyncStatus(
     pullUpdates,
     applyRemoteUpdates,
     publisherUpdatesAvailable: remoteCodeCheck?.publisherUpdatesAvailable ?? false,
+    publisherHeldFiles: remoteCodeCheck?.heldFiles ?? EMPTY_HELD,
     updatesPaused: remoteCodeCheck?.updatesPaused ?? null,
   };
 }

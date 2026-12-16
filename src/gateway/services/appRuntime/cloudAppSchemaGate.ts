@@ -46,6 +46,12 @@ export interface SchemaGateResult {
 
 export interface AppRevisionSchemaPayload {
   revision: string;
+  /**
+   * Commit being served (per-app repos only). Collaborator copies compare it
+   * with their baseCommit: it moves on every publish, including jobs-only and
+   * database-only ones that leave `revision` unchanged.
+   */
+  commit?: string | null;
   requiredSchemaVersion: string | null;
   remoteSchemaVersion: string | null;
   schemaReady: boolean;

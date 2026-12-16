@@ -10,6 +10,11 @@ vi.mock("../../../src/core/utils/paprRoot.js", async (orig) => ({
 }));
 vi.mock("../../../src/gateway/services/cloudSync/trackUpstreamRevision.js", () => ({
   fetchPublishedAppRevision: vi.fn().mockResolvedValue("d94ca5b7986eae8d"),
+  fetchPublishedAppHead: vi.fn(async (...args: unknown[]) => {
+    const { fetchPublishedAppRevision: rev } = await import("../../../src/gateway/services/cloudSync/trackUpstreamRevision.js");
+    const revision = await (rev as (...a: unknown[]) => Promise<string | null>)(...args);
+    return revision ? { revision, commit: null } : null;
+  }),
 }));
 vi.mock("../../../src/gateway/services/appRuntime/cloudPreviewRuntimeAuth.js", () => ({
   buildCloudPreviewAuthHeaders: vi.fn().mockResolvedValue({}),

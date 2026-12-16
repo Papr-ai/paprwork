@@ -576,13 +576,19 @@ export class CloudAppInstallService {
       };
 
       if (prepare.mode === "track") {
+        // The fingerprint of the commit just cloned (same commit as baseCommit),
+        // not whatever the web answers now: a publish landing mid-install would
+        // otherwise record a newer fingerprint than the code on disk.
+        const { readClonedRevisionMarker } = await import("./CloudAppTrackSyncService.js");
         const { fetchPublisherRevisionSignedIn } = await import(
           "./syncV3/checkPublisherUpstreamRevision.js"
         );
-        const upstreamRevision = await fetchPublisherRevisionSignedIn(
-          prepare.source.namespaceId,
-          prepare.source.slug,
-        );
+        const upstreamRevision =
+          (await readClonedRevisionMarker(cloned.sourceDir)) ??
+          (await fetchPublisherRevisionSignedIn(
+            prepare.source.namespaceId,
+            prepare.source.slug,
+          ));
         if (upstreamRevision) {
           lineage.upstreamRevision = upstreamRevision;
         }

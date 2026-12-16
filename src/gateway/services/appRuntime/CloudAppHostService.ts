@@ -97,6 +97,7 @@ import {
   invalidateRepoCacheForPublishedApp,
   pinPublishedAppCommit,
   lookupCachedSlugForApp,
+  resolveAppServedCommit,
   invalidateRepoCacheForNamespace,
   validateCachedAccess,
 } from "./cloudAppHostCache.js";
@@ -3498,7 +3499,8 @@ export class CloudAppHostService {
         };
       }
 
-      res.json(schemaPayload);
+      const commit = await resolveAppServedCommit(runtimeAuth);
+      res.json(commit ? { ...schemaPayload, commit } : schemaPayload);
     } catch (err) {
       if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });

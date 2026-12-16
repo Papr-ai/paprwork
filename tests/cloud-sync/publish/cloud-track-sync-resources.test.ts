@@ -66,6 +66,11 @@ vi.mock("../../../src/gateway/services/AppService.js", () => ({
 
 vi.mock("../../../src/gateway/services/cloudSync/trackUpstreamRevision.js", () => ({
   fetchPublishedAppRevision: vi.fn().mockResolvedValue("rev-new"),
+  fetchPublishedAppHead: vi.fn(async (...args: unknown[]) => {
+    const { fetchPublishedAppRevision: rev } = await import("../../../src/gateway/services/cloudSync/trackUpstreamRevision.js");
+    const revision = await (rev as (...a: unknown[]) => Promise<string | null>)(...args);
+    return revision ? { revision, commit: null } : null;
+  }),
 }));
 
 import { CloudAppTrackSyncService } from "../../../src/gateway/services/CloudAppTrackSyncService.js";
