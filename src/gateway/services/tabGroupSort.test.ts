@@ -1,0 +1,49 @@
+import { describe, expect, it, vi } from "vitest";
+import { suggestTabGroups } from "./tabGroupSort.js";
+import type { JevFn } from "./focusAttribution.js";
+
+const goals = [
+  { id: "g1", title: "G1 Pre-seed raise", scope: "investors, pitch deck, data room" },
+  { id: "g2", title: "papr-embed-v2", scope: "training, curation, weights" },
+];
+const tabs = [
+  { id: "a", title: "Papr Investor pitch deck", type: "app" },
+  { id: "b", title: "Release Desk", type: "app" },
+  { id: "c", title: "New Chat", type: "chat" },
+];
+
+describe("suggestTabGroups", () => {
+  it("puts confident tabs in their group and the rest in Not sure", async () => {
+    const jev = vi.fn<JevFn>(async () => ({
+      tab_1: { choice: "g1", probabilities: { g1: 0.92, NONE: 0.08 } },
+      tab_2: { choice: "product", confidence: 0.81 },
+      tab_3: { choice: "g2", probabilities: { g2: 0.4, NONE: 0.6 } },
+    }));
+    const out = await suggestTabGroups(tabs, goals, jev);
+    expect(out.via).toBe("jev");
+    expect(out.groups.map((g) => [g.name, g.tabIds])).toEqual([
+      ["Pre-seed raise", ["a"]], ["papr-embed-v2", []], ["Product", ["b"]], ["Operations", []],
+    ]);
+    expect(out.unsure).toEqual(["c"]);
+    expect(out.groups[0].goal).toBe("investors");
+  });
+
+  it("falls back to word matching when Jev is missing or fails", async () => {
+    const fails = vi.fn<JevFn>(async () => { throw new Error("offline"); });
+    for (const jev of [null, fails]) {
+      const out = await suggestTabGroups([...tabs, { id: "d", title: "Fix Books: Brex sync" }], goals, jev);
+      expect(out.via).toBe("words");
+      const where = Object.fromEntries(out.groups.flatMap((g) => g.tabIds.map((id) => [id, g.key])));
+      expect(where).toEqual({ a: "g1", b: "product", d: "ops" });
+      expect(out.unsure).toEqual(["c"]);
+    }
+  });
+
+  it("asks in batches of 20 and ignores bad rows", async () => {
+    const many = Array.from({ length: 45 }, (_, i) => ({ id: `t${i}`, title: `Tab ${i}` }));
+    const jev = vi.fn<JevFn>(async (_s, q) => Object.fromEntries(Object.keys(q).map((k) => [k, { choice: "NONE", confidence: 0.9 }])));
+    const out = await suggestTabGroups([...many, { id: 5 } as never], goals, jev);
+    expect(jev).toHaveBeenCalledTimes(3);
+    expect(out.unsure).toHaveLength(45);
+  });
+});

@@ -35,6 +35,19 @@ async function run(res: Response, fn: () => Promise<unknown>): Promise<void> {
 const bad = (message: string) => Object.assign(new Error(message), { status: 400 });
 
 export function registerFocusRoutes(app: Express): void {
+  // Tab groups: Pen sorts the open tabs into Your three + Product / Operations (Jev, word-match fallback).
+  app.post("/api/tab-groups/suggest", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const tabs = (req.body as { tabs?: unknown } | undefined)?.tabs;
+      if (!Array.isArray(tabs)) throw bad("tabs must be an array");
+      const { getFocus } = await import("./focusGoals.js");
+      const three = await getFocus().then((f) => f.three).catch(() => []);
+      const { suggestTabGroups, defaultTabSortJev } = await import("./tabGroupSort.js");
+      return suggestTabGroups(tabs, three.map((g) => ({ id: g.id, title: g.title, scope: g.scope })), await defaultTabSortJev());
+    });
+  });
+
   // Save one brief. Validated (date key, hero, sections) before it is written, then read back.
   app.post("/api/focus/brief", (req, res) => {
     if (!guard(req, res)) return;
