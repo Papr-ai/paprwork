@@ -1,0 +1,83 @@
+/* Zoom out: the tab bar, zoomed out. Same tiles and groups as Pen's sort; one gesture, read by where you let go. */
+.zo {
+  position: fixed; inset: 0; z-index: 5000; display: flex; flex-direction: column; color: var(--text-primary);
+  background: color-mix(in srgb, var(--glass-bg-active) 88%, transparent); backdrop-filter: blur(40px) saturate(1.7); -webkit-backdrop-filter: blur(40px) saturate(1.7);
+  animation: zo-in 0.42s cubic-bezier(0.2, 0.9, 0.3, 1) both; -webkit-app-region: no-drag; font-family: var(--font-sans, -apple-system, sans-serif);
+}
+@keyframes zo-in { from { opacity: 0; } }
+.zo-head { display: grid; grid-template-columns: 1fr minmax(240px, 520px) 1fr; align-items: center; gap: 12px; padding: 52px clamp(16px, 4%, 48px) 6px; }
+.zo-search { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 12px; color: var(--text-secondary);
+  background: var(--glass-bg-active); box-shadow: 0 0 0 0.5px var(--border-color), 0 6px 20px -8px rgba(0, 0, 0, 0.18); }
+.zo-search:focus-within { box-shadow: 0 0 0 2.5px rgba(1, 97, 224, 0.45), 0 6px 20px -8px rgba(0, 0, 0, 0.18); }
+.zo-search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: 15px var(--font-sans, -apple-system, sans-serif); color: var(--text-primary); }
+.zo-search kbd { font: 11px var(--font-sans, -apple-system, sans-serif); color: var(--text-tertiary); }
+.zo-done { justify-self: end; }
+.zo-chips { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; padding: 10px clamp(16px, 4%, 48px) 0; }
+.zo-chip { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 0; border-radius: 999px; cursor: pointer;
+  font: 500 12.5px var(--font-sans, -apple-system, sans-serif); color: var(--text-primary); background: rgba(120, 120, 128, 0.12); transition: background 0.2s, color 0.2s, transform 0.15s; }
+.zo-chip:hover { background: rgba(120, 120, 128, 0.2); }
+.zo-chip:active { transform: scale(0.96); }
+.zo-chip em { font-style: normal; font-size: 11.5px; color: var(--text-tertiary); }
+.zo-chip.is-on { color: var(--glass-bg-active, #fff); background: var(--text-primary); }
+.zo-chip.is-on em { color: inherit; opacity: 0.7; }
+.zo-chip .tg-dot { width: 8px; height: 8px; }
+.zo-hint { margin: 8px auto 0; font-size: 12px; color: var(--text-secondary); text-align: center; transition: opacity 0.4s; }
+.zo-hint.is-gone { opacity: 0; height: 0; margin: 0; overflow: hidden; }
+.zo-in { flex: 1; overflow: auto; display: grid; gap: 14px; align-content: start; padding: 14px clamp(16px, 4%, 48px) 28px; }
+.zo-none { text-align: center; color: var(--text-secondary); padding: 40px 0; }
+.zo-sec { border-radius: 18px; padding: 2px 8px 8px; transition: background 0.2s, box-shadow 0.2s; }
+.zo-sec header { display: flex; align-items: center; gap: 9px; padding: 8px 6px 10px; }
+.zo-sec header b { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.zo-sec header small { display: flex; gap: 4px; align-items: center; font-size: 12px; color: var(--text-secondary); }
+.zo-sec header em { margin-left: auto; font-style: normal; font-size: 12px; color: var(--text-tertiary); }
+.zo.is-dragging .zo-sec { box-shadow: inset 0 0 0 1.5px rgba(120, 120, 128, 0.16); }
+.zo-sec.is-over { background: rgba(1, 97, 224, 0.06); box-shadow: inset 0 0 0 2px rgba(1, 97, 224, 0.5); }
+
+.zo-tile { position: relative; cursor: pointer; transition: opacity 0.25s, filter 0.25s; }
+.zo-tile .zo-face { cursor: grab; }
+.zo-tile .zo-face:active { cursor: grabbing; }
+.zo-tile.is-dim { opacity: 0.18; filter: saturate(0.3); }
+.zo-tile.is-cur .zo-face { box-shadow: 0 0 0 3px var(--glass-bg-active, #fff), 0 0 0 5px var(--c), 0 10px 22px -10px var(--c); }
+.zo-tile.is-needs .zo-face::after { content: ""; position: absolute; top: -3px; right: -3px; width: 12px; height: 12px; border-radius: 50%; background: #f0a742; box-shadow: 0 0 0 2.5px var(--glass-bg-active, #fff); }
+.zo-cap small { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zo-cap .zo-l { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.zo-cap { display: block; }
+.zo-tile mark { background: rgba(1, 97, 224, 0.16); color: inherit; border-radius: 3px; padding: 0 1px; }
+.zo-x { position: absolute; top: -4px; left: calc(50% - 40px); z-index: 2; width: 20px; height: 20px; border-radius: 50%; border: 0; font-size: 13px; line-height: 1;
+  color: var(--text-secondary); background: var(--glass-bg-active, #fff); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2); opacity: 0; transform: scale(0.7); transition: 0.18s; cursor: pointer; }
+.zo-tile:hover .zo-x { opacity: 1; transform: none; }
+
+/* A pair: two halves of one tile, like the split itself. Pull a half off to separate. */
+.tg-face.zo-pair { width: 84px; display: flex; gap: 2px; overflow: visible; background: none; box-shadow: none; }
+.zo-half { flex: 1; height: 64px; display: grid; place-items: center; cursor: grab; color: #fff; transition: transform 0.25s cubic-bezier(0.3, 1.4, 0.5, 1);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 72%, #fff), var(--c)); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 8px 18px -10px var(--c); }
+.zo-half:first-child { border-radius: 16px 4px 4px 16px; }
+.zo-half:nth-child(2) { border-radius: 4px 16px 16px 4px; filter: brightness(1.08) saturate(0.85); }
+.zo-half b { font: 600 24px/1 "SF Pro Rounded", var(--font-sans, -apple-system, sans-serif); }
+.zo-tile.is-pair:hover .zo-half:first-child { transform: translateX(-3px); }
+.zo-tile.is-pair:hover .zo-half:nth-child(2) { transform: translateX(3px); }
+.zo-sep { position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%) scale(0.7); width: 22px; height: 22px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  color: var(--text-primary); background: var(--glass-bg-active, #fff); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22); opacity: 0; transition: 0.18s; cursor: pointer; }
+.zo-tile.is-pair:hover .zo-sep { opacity: 1; transform: translateX(-50%); }
+
+/* What a drop will do, shown before you let go. Middle = side by side. Edge = reorder. */
+.zo-tile.is-onto .zo-face { transform: scale(1.1); box-shadow: 0 0 0 3px var(--glass-bg-active, #fff), 0 0 0 5.5px #0161e0, 0 18px 32px -12px rgba(1, 97, 224, 0.55); }
+.zo-tile.is-onto::after { content: "Side by side"; position: absolute; top: -26px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; font-weight: 600;
+  color: #fff; background: #0161e0; padding: 3px 8px; border-radius: 999px; pointer-events: none; }
+.zo-tile.is-before::before, .zo-tile.is-after::before { content: ""; position: absolute; top: 4px; height: 64px; width: 3px; border-radius: 2px; background: #0161e0; }
+.zo-tile.is-before::before { left: -6px; }
+.zo-tile.is-after::before { right: -6px; }
+
+/* Zoom out sits with the group button: one place to organize tabs. */
+.tg-duo { display: flex; align-items: center; gap: 2px; flex: none; -webkit-app-region: no-drag; }
+.tg-duo .tg-pill { border-radius: 8px 4px 4px 8px; }
+.tg-zoombtn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 4px 8px 8px 4px; cursor: pointer;
+  color: var(--text-secondary); background: rgba(120, 120, 128, 0.12); transition: background 0.2s, color 0.2s, transform 0.15s; }
+.tg-zoombtn:hover { background: rgba(120, 120, 128, 0.2); color: var(--text-primary); }
+.tg-zoombtn:active { transform: scale(0.92); }
+@media (max-width: 760px) {
+  .zo-head { grid-template-columns: 1fr auto; } .zo-head > span { display: none; }
+  .zo-chips { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .zo-chip { flex: none; }
+  .tg-face.zo-pair { width: 70px; } .zo-half { height: 54px; }
+}
+@media (prefers-reduced-motion: reduce) { .zo { animation: none; } }
