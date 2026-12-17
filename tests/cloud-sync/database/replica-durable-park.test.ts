@@ -11,6 +11,11 @@ import {
 } from "../../../src/gateway/services/tursoReplica/replicaDurablePark.js";
 import { isParkedReplicaError } from "../../../src/gateway/services/cloudSync/flushAppNow.js";
 
+vi.mock("../../../src/gateway/services/cloudSync/publishWebAheadGuard.js", () => ({
+  assertWebNotAheadOfLocal: async () => undefined,
+}));
+
+
 /** A worker that reports the btree panic from the real crash report, then aborts. */
 function btreePanicWorker(): { command: string; args: string[] } {
   const script = `
