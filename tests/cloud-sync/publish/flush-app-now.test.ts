@@ -105,6 +105,11 @@ vi.mock("../../../src/gateway/services/tursoReplica/tursoReplicaRouting.js", () 
 
 import { flushAppNow } from "../../../src/gateway/services/cloudSync/flushAppNow.js";
 
+vi.mock("../../../src/gateway/services/cloudSync/publishWebAheadGuard.js", () => ({
+  assertWebNotAheadOfLocal: async () => undefined,
+}));
+
+
 describe("flushAppNow", () => {
   const sync = {
     getPaprDir: () => "/tmp/papr",
