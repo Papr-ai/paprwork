@@ -9,7 +9,7 @@ const t0 = Date.now();
 const grep = async (p: string) => {
   const t = Date.now();
   const r: any = await executeBashCommand({ command: `grep -rn "${p}" ${appDir}`, timeout: 30_000 } as any);
-  return { ms: Date.now() - t, out: String(r?.data?.stdout ?? r?.error ?? "") };
+  return { ms: Date.now() - t, out: String(r?.data?.searchHints ?? ""), stdout: r?.data?.stdout, exit: r?.data?.exitCode };
 };
 
 // 1. Cold: model not loaded, index empty. Grep must come back at normal speed with no device block.
@@ -33,7 +33,7 @@ console.log(`INDEXED in ${((Date.now() - t0) / 1000).toFixed(1)} s: tier=${rt.ti
 // 3. Warm greps: device block leads, pointer block uses it, grep results unchanged underneath.
 for (const p of patterns) {
   const w = await grep(p);
-  const block = w.out.split("=== Grep Results")[0]!;
+  const block = w.out;
   console.log(`\nWARM grep "${p}" ${w.ms} ms\n${block.split("\n").filter((l) => !l.startsWith("   ")).slice(0, 18).join("\n")}`);
 }
 // 4. Agent edits a file: the next grep finds it by its new content.
@@ -43,7 +43,7 @@ fs.writeFileSync(probe, "// Reconciles Stripe invoices against the ledger and fl
 rt.touch(root, true);
 for (let i = 0; i < 60 && rt.store.pendingBlobs(root).length; i++) await new Promise((r) => setTimeout(r, 500));
 const e = await grep("refunds that never settled");
-console.log(`\nAFTER EDIT grep ${e.ms} ms: device block lists probe: ${/Semantic code search[\s\S]*zz-e2e-probe\.ts/.test(e.out.split("=== Grep Results")[0]!)}`);
+console.log(`\nAFTER EDIT grep ${e.ms} ms: device block lists probe: ${/Semantic code search[\s\S]*zz-e2e-probe\.ts/.test(e.out)}`);
 fs.unlinkSync(probe);
 console.log(`backend at end: ${rt.backend}; status: ${rt.status}`);
 await rt.close();

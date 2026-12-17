@@ -27,6 +27,8 @@ import {
   type FileSearchResult,
   type SearchMatch,
 } from "./fileSearch.js";
+import { toolCallIdFromExecuteContext } from "./context.js";
+import { startDecision } from "./codeEmbed/searchTrace.js";
 import { getPaprAppsRoot } from "../utils/paprRoot.js";
 
 /** Resolve ~, Papr workspace paths, and cloud bundled agent-docs (src/resources → dist/resources). */
@@ -528,13 +530,11 @@ async function executeGuardedSearch(
     SearchFilesInput,
     "query" | "filePattern" | "caseSensitive" | "maxResults" | "appId"
   >,
+  ctx?: unknown,
 ): Promise<ToolResult<SearchFilesOutput>> {
+  const trace = startDecision("files", "file-search", toolCallIdFromExecuteContext(ctx));
   try {
     const appId = input.appId?.trim() || getActiveAppIdForTools();
-    // Semantic hits run alongside the text search (bounded, never fails the tool).
-    const semantic = import("./codeEmbed/searchHits.js")
-      .then((m) => m.semanticHitsForSearch(searchPath, input.query))
-      .catch(() => null);
     const outcome = await runGuardedFileSearch({
       searchPath,
       query: input.query,
@@ -545,6 +545,7 @@ async function executeGuardedSearch(
     });
 
     if ("blocked" in outcome) {
+      trace.finish("blocked");
       return {
         success: false,
         error: outcome.error,
@@ -553,10 +554,14 @@ async function executeGuardedSearch(
     }
 
     const data: SearchFilesOutput = fileSearchResultToToolData(outcome);
-    const sem = await semantic;
+    // Do not retrieve for blocked/broad paths. Use the actual scope selected by the guard.
+    const sem = await import("./codeEmbed/searchHits.js")
+      .then((m) => m.semanticHitsForSearch(outcome.path, input.query, 1500, trace))
+      .catch(() => { trace.finish("error"); return null; });
     if (sem) data.semanticHits = sem;
     return { success: true, data };
   } catch (error) {
+    trace.finish("error");
     const message = error instanceof Error ? error.message : String(error);
     return {
       success: false,
@@ -568,9 +573,10 @@ async function executeGuardedSearch(
 
 async function searchFiles(
   input: SearchFilesInput,
+  ctx?: unknown,
 ): Promise<ToolResult<SearchFilesOutput>> {
   const searchPath = expandPath(input.path);
-  return executeGuardedSearch(searchPath, input);
+  return executeGuardedSearch(searchPath, input, ctx);
 }
 
 export const SearchAppFilesSchema = z.object({
@@ -587,9 +593,10 @@ export type SearchAppFilesInput = z.infer<typeof SearchAppFilesSchema>;
 
 async function searchAppFiles(
   input: SearchAppFilesInput,
+  ctx?: unknown,
 ): Promise<ToolResult<SearchFilesOutput>> {
   const appRoot = path.join(getPaprAppsRoot(), input.appId.trim());
-  return executeGuardedSearch(appRoot, input);
+  return executeGuardedSearch(appRoot, input, ctx);
 }
 
 // ========================================

@@ -10,6 +10,7 @@
  * and the caller keeps its previous output.
  */
 import * as path from "path";
+import { fieldLinks } from "./codeEmbed/fieldLinks.js";
 import {
   Links,
   extractDefinitions,
@@ -101,6 +102,7 @@ export async function readCorpus(
     }
     for (const e of entries) {
       if (out.length >= MAX_FILES) return;
+      if (e.isSymbolicLink()) continue;
       if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
       const full = path.join(dir, e.name);
       if (e.isDirectory()) {
@@ -113,8 +115,8 @@ export async function readCorpus(
       )
         continue;
       try {
-        const st = await fs.stat(full);
-        if (st.size > MAX_BYTES) continue;
+        const st = await fs.lstat(full);
+        if (!st.isFile() || st.size > MAX_BYTES) continue;
         out.push({
           path: prefix + path.relative(root, full).split(path.sep).join("/"),
           text: await fs.readFile(full, "utf8"),
@@ -124,7 +126,10 @@ export async function readCorpus(
       }
     }
   };
-  for (const r of roots) await walk(r.dir, r.dir, r.prefix);
+  for (const r of roots) {
+    if (!(await fs.lstat(r.dir).catch(() => null))?.isDirectory()) continue;
+    await walk(r.dir, r.dir, r.prefix);
+  }
   return out;
 }
 
@@ -305,13 +310,20 @@ export async function codePointerBlock(input: PointerInput): Promise<string> {
     );
     if (files.length === 0) return "";
     const ranked = rankPointers(files, repo, input);
-    const { alsoCheck } = ranked;
     const byJev = await jevPointers(files, ranked.pool, input);
     const pointers = byJev ?? ranked.pointers;
-    if (pointers.length === 0 && alsoCheck.length === 0) return "";
+    const links = fieldLinks(files, input.pattern, [
+      ...(input.grepHits ?? []), ...input.memoryHits.slice(0, 3).map((h) => h.path),
+    ]);
+    // Once we have an explicit field mapping, a lexical-only homonym is weaker evidence.
+    const alsoCheck = links.length
+      ? ranked.alsoCheck.filter((h) => h.why.some((why) => why !== SOURCE_LABEL.bm25))
+      : ranked.alsoCheck;
+    if (pointers.length === 0 && alsoCheck.length === 0 && links.length === 0) return "";
     let out = byJev
       ? "=== Code pointers (papr-code-search v2.1: papr-embed + code graph, ranked by Jev) ===\n"
       : "=== Code pointers (papr-code-search v2: papr-embed + code graph) ===\n";
+    if (links.length) out += links.join("\n") + "\n";
     out += pointers.map(line).join("\n");
     if (alsoCheck.length)
       out += `${pointers.length ? "\n" : ""}also check (not in the semantic results):\n${alsoCheck.map(line).join("\n")}`;
@@ -341,19 +353,19 @@ export async function codePointersForGrep(
   userRequest?: string,
 ): Promise<string> {
   try {
-    const projectId = grepPath.match(
-      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
-    )?.[0];
-    if (!projectId) return "";
     const [{ grepHitFiles }, roots, fsMod] = await Promise.all([
-      import("./codeSearchGrepHits.js"),
-      import("../utils/paprRoot.js"),
-      import("fs"),
+      import("./codeSearchGrepHits.js"), import("../utils/paprRoot.js"), import("fs"),
     ]);
-    const projectRoot = [roots.getPaprAppsRoot(), roots.getPaprJobsRoot()]
-      .map((r) => path.join(r, projectId))
-      .find((r) => fsMod.existsSync(r));
-    if (!projectRoot) return "";
+    const match = grepPath.replace(/\\/g,"/").match(/\/(apps|jobs)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/|$)/i);
+    if (!match) return "";
+    const projectId = match[2];
+    const projectRoot = path.join(
+      match[1].toLowerCase() === "jobs" ? roots.getPaprJobsRoot() : roots.getPaprAppsRoot(), projectId,
+    );
+    if (!(grepPath === projectRoot || grepPath.startsWith(projectRoot + path.sep)) || !fsMod.existsSync(projectRoot)) return "";
+    // A shell command can change the filesystem between observation and retrieval.
+    const canonicalRoot = fsMod.realpathSync(roots.getPaprRoot());
+    if (fsMod.realpathSync(projectRoot) !== path.join(canonicalRoot, path.relative(roots.getPaprRoot(), projectRoot))) return "";
     const entities = path.join(roots.getPaprWorkspaceDir(), "entities");
     // Index paths come in several layouts (~/Papr/apps/<id>/…, ~/PAPR/apps/…, …/orgs/…/namespaces/…/apps/<id>/…):
     // cut on the project id, not on today's root.
@@ -372,7 +384,7 @@ export async function codePointersForGrep(
       command,
       pattern,
       grepHits: grepHitFiles(grepStdout).map(rel),
-      workspaceEntitiesDir: fsMod.existsSync(entities) ? entities : undefined,
+      workspaceEntitiesDir: fsMod.existsSync(entities) && fsMod.realpathSync(entities) === path.join(canonicalRoot, "workspace", "entities") ? entities : undefined,
       hitLines: Object.fromEntries(
         memoryHits
           .filter((h) => h.lineStart && h.lineEnd)

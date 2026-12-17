@@ -11,16 +11,29 @@ name: Curation Bench
 # says so: run the GPU step (workflow_dispatch with rebuild=true) before merging.
 
 on:
-  pull_request:
-    paths:
+  push:
+    branches: [development]
+    paths: &search_paths
       - "src/core/tools/codeSearchV2.ts"
       - "src/core/tools/codeFusion.ts"
       - "src/core/tools/codeCandidates.ts"
       - "src/core/tools/codeSearchGrepHits.ts"
+      - "src/core/tools/codeJevRerank.ts"
+      - "src/core/tools/searchDefaults.ts"
       - "src/core/tools/codeEmbed/**"
       - "src/core/tools/bash.ts"
+      - "src/core/tools/filesystem.ts"
+      - "src/gateway/services/agent/compactToolResults.ts"
+      - "src/gateway/services/agent/repeatedReadDedup.ts"
+      - "src/gateway/services/storage/turnMetricsStore.ts"
+      - "tests/agent/repeated-read-dedup.test.ts"
+      - "tests/memory/curation-bench.test.ts"
+      - "tests/memory/review-search-replay.test.ts"
+      - "tests/memory/search-shell-parity.test.ts"
       - "scripts/curation-bench/**"
       - ".github/workflows/curation-bench.yml"
+  pull_request:
+    paths: *search_paths
   schedule:
     - cron: "0 9 * * 1" # weekly, so drift in the cloud path shows up even without code changes
   workflow_dispatch:
@@ -59,6 +72,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: npm ci
+      - name: Review session — routing, shell parity, field links and outcomes
+        env:
+          REQUIRE_RG: "1"
+        run: |
+          command -v rg || (sudo apt-get update -qq && sudo apt-get install -y ripgrep)
+          npm rebuild better-sqlite3
+          npx --no-install vitest run --project unit-backend --silent tests/memory/curation-bench.test.ts tests/memory/review-search-replay.test.ts tests/memory/search-shell-parity.test.ts tests/agent/repeated-read-dedup.test.ts
+          python -B scripts/curation-bench/test_search_outcomes.py
+          echo 'Review session: routing + command parity, field links, duplicate reads and outcome scoring passed.' >> "$GITHUB_STEP_SUMMARY"
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
@@ -177,8 +199,9 @@ jobs:
         if: steps.gate.outputs.failed == '1'
         env:
           GH_TOKEN: ${{ github.token }}
+          SUBJECT: ${{ github.event.pull_request.title || github.ref_name }}
         run: |
-          T="Curation Bench regression: ${{ github.event.pull_request.title || github.ref_name }}"
+          T="Curation Bench regression: $SUBJECT"
           { cat cb/report.md; echo; echo "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             [ -n "${{ github.event.pull_request.number }}" ] && echo "PR: #${{ github.event.pull_request.number }}"; } > cb/issue.md
           gh issue create --title "$T" --body-file cb/issue.md --label curation-bench || gh issue create --title "$T" --body-file cb/issue.md

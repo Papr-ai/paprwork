@@ -1171,9 +1171,10 @@ export class AgentService {
         // row this annotates.
         const storage = resolveStreamStorage();
         if (assistantMessageSaved && storage?.recordTurnMetrics) {
+          const { describeDecisions } = await import("../../core/tools/codeEmbed/searchTrace.js");
           await storage.recordTurnMetrics(
             assistantMessageId,
-            summary,
+            { ...summary, localSearchTrace: describeDecisions(turnMetrics, toolCalls) },
             durationMs,
           );
         }
