@@ -31,6 +31,7 @@ import {
 } from "./paprHandoff.js";
 import { CustomKeysStorage, SettingsStorage } from "../../core/storage/index.js";
 import { invalidateKeyCache } from "./customKeys.js";
+import { invalidatePaprIdentityKeys } from "./paprIdentityKeys.js";
 import { pickUsableApiKey } from "../../core/papr/apiKeyProbe.js";
 import {
   activatePaprWorkspaceLocally,
@@ -795,6 +796,8 @@ async function refreshSessionTokenOnce(
     name: "PAPR_SESSION_TOKEN",
     value: newSessionToken,
   });
+  // The gateway caches the old token for the life of the process.
+  invalidatePaprIdentityKeys(invalidateKeyCache);
 
   const profile = settingsStorage.getPaprProfile();
   if (profile) {
@@ -3744,7 +3747,7 @@ async function finalizeLoginWithProvisioning(
     );
     trackLoginStep("gateway_switch_failed", { error: workspaceResult.error });
   }
-  invalidateKeyCache("PAPR_API_KEY");
+  invalidatePaprIdentityKeys(invalidateKeyCache);
 
   await syncProfileToGatewaySettings(
     email || "",
@@ -4493,8 +4496,8 @@ export function initializePaprLoginIPC(
         }
       }
 
-      // Invalidate Gateway's cached PAPR_API_KEY so it stops using the old key
-      invalidateKeyCache("PAPR_API_KEY");
+      // Drop the gateway's cached sign-in keys (API key AND session token)
+      invalidatePaprIdentityKeys(invalidateKeyCache);
 
       // Clear PKCE state
       clearInMemoryPkceState();
