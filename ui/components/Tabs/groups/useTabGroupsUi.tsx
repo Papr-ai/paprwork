@@ -38,6 +38,7 @@ export function useTabGroupsUi(visible: Tab[]) {
   const [sheet, setSheet] = useState<"" | "sort" | "new">("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => initTabGroups(), []);
   const ids = visible.map((t) => t.id).join("|");
@@ -55,10 +56,12 @@ export function useTabGroupsUi(visible: Tab[]) {
     setMenu(false);
     setSheet("sort");
     setDraft(null);
+    setFailed(false);
     setLoading(true);
     fetchSuggestion(useTabStore.getState().getVisibleTabs())
       .then(setDraft)
-      .catch(() => setDraft({ groups: [], unsure: useTabStore.getState().getVisibleTabs().map((t) => t.id) }))
+      // Say so instead of quietly showing every tab as "Not sure".
+      .catch(() => { setFailed(true); setDraft({ groups: [], unsure: useTabStore.getState().getVisibleTabs().map((t) => t.id) }); })
       .finally(() => setLoading(false));
   }, []);
 
@@ -91,7 +94,7 @@ export function useTabGroupsUi(visible: Tab[]) {
           onCreate={(name, picked) => { setSheet(""); const id = s.createGroup(name, picked); go(id); }} />
       ) : null}
       {sheet === "sort" ? (
-        <SortOverview tabs={visible} initial={draft} loading={loading} onClose={() => setSheet("")}
+        <SortOverview tabs={visible} initial={draft} loading={loading} failed={failed} onRetry={openSort} onClose={() => setSheet("")}
           onUse={(d) => { setSheet(""); s.replaceGroups(fromDraft(d)); }} />
       ) : null}
     </>

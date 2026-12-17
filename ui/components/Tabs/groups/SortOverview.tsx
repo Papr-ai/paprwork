@@ -13,8 +13,8 @@ import { moveDraft, type Draft, type DraftGroup } from "./sortDraft";
 const UNSURE = "";
 const NEW = "+new";
 
-export function SortOverview({ tabs, initial, loading, onUse, onClose }: {
-  tabs: Tab[]; initial: Draft | null; loading: boolean; onUse: (d: Draft) => void; onClose: () => void;
+export function SortOverview({ tabs, initial, loading, failed = false, onRetry, onUse, onClose }: {
+  tabs: Tab[]; initial: Draft | null; loading: boolean; failed?: boolean; onRetry?: () => void; onUse: (d: Draft) => void; onClose: () => void;
 }) {
   const [draft, setDraft] = useState<Draft | null>(initial);
   const [pick, setPick] = useState("");
@@ -53,6 +53,7 @@ export function SortOverview({ tabs, initial, loading, onUse, onClose }: {
     setFocusName("");
   }, [focusName]);
 
+  const sectionOf = (tabId: string) => draft?.groups.find((g) => g.tabIds.includes(tabId))?.key ?? UNSURE;
   const move = (id: string, to: string) => {
     if (!draft || !id) return;
     const snap = new Map<string, DOMRect>();
@@ -80,13 +81,17 @@ export function SortOverview({ tabs, initial, loading, onUse, onClose }: {
     onClick: pick ? (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest(".tg-tile, input")) return; move(pick, to); } : undefined,
   });
 
-  const tile = (id: string, color: string) => {
+  const tile = (id: string, color: string, home: string) => {
     const t = byId.get(id);
     if (!t) return null;
     return (
       <button key={id} data-id={id} className={`tg-tile${pick === id ? " is-lift" : ""}${drag === id ? " is-drag" : ""}`}
         style={{ "--c": color } as React.CSSProperties} draggable title={t.title}
-        onClick={() => setPick((p) => (p === id ? "" : id))}
+        // With a tab picked, tapping any tile in another group moves it there (the group is the target, not the tile).
+        onClick={(e) => {
+          if (pick && pick !== id && home !== sectionOf(pick)) { e.stopPropagation(); move(pick, home); return; }
+          setPick((p) => (p === id ? "" : id));
+        }}
         onDragStart={(e) => {
           e.dataTransfer.setData("text/plain", id);
           e.dataTransfer.effectAllowed = "move";
@@ -121,7 +126,7 @@ export function SortOverview({ tabs, initial, loading, onUse, onClose }: {
           )}
           <em>{ids.length}</em>
         </header>
-        <div className="tg-tiles">{ids.length ? ids.map((x) => tile(x, color)) : <p className="tg-none">Drop tabs here</p>}</div>
+        <div className="tg-tiles">{ids.length ? ids.map((x) => tile(x, color, id)) : <p className="tg-none">Drop tabs here</p>}</div>
       </section>
     );
   };
@@ -137,8 +142,10 @@ export function SortOverview({ tabs, initial, loading, onUse, onClose }: {
         <header className="tg-over__head">
           <span className="tg-spark"><SparkIcon /></span>
           <div>
-            <h2>{loading || !draft ? "Pen is sorting your tabs…" : `Pen sorted ${n} tabs into ${groups.filter((g) => g.tabIds.length).length} groups`}</h2>
-            <p>{pickedTitle ? <>Now tap the group <b>{pickedTitle}</b> belongs in.</> : "Your three Focus goals come first. Drag a tab to move it."}</p>
+            <h2>{loading || !draft ? "Pen is sorting your tabs…" : failed ? "Pen couldn't sort your tabs" : `Pen sorted ${n} tabs into ${groups.filter((g) => g.tabIds.length).length} groups`}</h2>
+            <p>{pickedTitle ? <>Now tap the group <b>{pickedTitle}</b> belongs in.</>
+              : failed ? <>Couldn't reach Pen just now. {onRetry ? <button className="tg-link" onClick={onRetry}>Try again</button> : null} or drop tabs on New group to sort them yourself.</>
+              : "Your three Focus goals come first. Drag a tab to move it."}</p>
           </div>
         </header>
         {draft ? (

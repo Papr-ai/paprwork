@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { suggestTabGroups } from "./tabGroupSort.js";
+import { pick, suggestTabGroups } from "./tabGroupSort.js";
 import type { JevFn } from "./focusAttribution.js";
 
 const goals = [
@@ -45,5 +45,15 @@ describe("suggestTabGroups", () => {
     const out = await suggestTabGroups([...many, { id: 5 } as never], goals, jev);
     expect(jev).toHaveBeenCalledTimes(3);
     expect(out.unsure).toHaveLength(45);
+  });
+
+  it("places a likely group that beats 'none of these' instead of leaving the tab in Not sure", () => {
+    const keys = new Set(["g1", "g2", "product", "ops"]);
+    expect(pick({ probabilities: { g1: 0.47, ops: 0.24, NONE: 0.19 } }, keys)).toBe("g1");
+    expect(pick({ probabilities: { product: 0.41, ops: 0.36, NONE: 0.19 } }, keys)).toBe("product");
+    expect(pick({ probabilities: { g2: 0.43, NONE: 0.48 } }, keys)).toBeNull();
+    expect(pick({ probabilities: { g1: 0.25, g2: 0.24, NONE: 0.2 } }, keys)).toBeNull();
+    expect(pick({ choice: "NONE", probabilities: { NONE: 0.98, product: 0.02 } }, keys)).toBeNull();
+    expect(pick({ choice: "g1", confidence: 0.5 }, keys)).toBeNull();
   });
 });
