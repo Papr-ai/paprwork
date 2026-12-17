@@ -29,6 +29,32 @@ describe("codeSearch", () => {
       lookup.mockRestore();
     }
   });
+  test.each(["off", "cloud"] as const)("an allowed repo reports unavailable after warm-up switches to %s", async (tier) => {
+    const repo = await import("../../src/core/tools/codeEmbed/repoGrep.js");
+    const rt = await import("../../src/core/tools/codeEmbed/runtime.js");
+    const root = tmp();
+    mkdirSync(path.join(root, ".git"));
+    const runtime = new rt.CodeEmbedRuntime({ dataDir: tmp(), tierOverride: tier, cloudAvailable: tier === "cloud", cloud: async () => null });
+    const running = vi.spyOn(rt, "runningCodeEmbedRuntime").mockResolvedValue(runtime);
+    const fallback = vi.spyOn(rt, "deviceHitsForGrep");
+    const search = vi.spyOn(runtime, "search");
+    try {
+      expect(runtime.setRepoConsent(root, true)?.allowed).toBe(true);
+      const result = await codeSearch({ path: root, query: "find retry handler" });
+      expect(result.files).toEqual([]);
+      expect(result.note).toMatch(/local search is not ready/i);
+      expect(fallback).not.toHaveBeenCalled();
+      expect((await repo.repoHitsForGrep(root, "find retry handler")).pending).toBeUndefined();
+      expect(runtime.setRepoConsent(root, false)?.allowed).toBe(false);
+      expect((await repo.repoHitsForGrep(root, "find retry handler", 2000, undefined, undefined, true)).pending).toBeUndefined();
+      expect(search).not.toHaveBeenCalled();
+    } finally {
+      search.mockRestore();
+      fallback.mockRestore();
+      running.mockRestore();
+      await runtime.close();
+    }
+  });
   test("short query and unknown paths give a note, never throw", async () => {
     expect((await codeSearch({ path: tmp(), query: "ab" })).note).toMatch(/too short/);
     const r = await codeSearch({ path: path.join(tmp(), "nope"), query: "where is the retry logic" });
