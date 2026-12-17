@@ -51,6 +51,27 @@ describe("GroupMenu", () => {
 });
 
 describe("SortOverview", () => {
+  it("with a tab picked, tapping a tile in another group moves it there", () => {
+    const onUse = vi.fn();
+    render(<SortOverview tabs={tabs} initial={draft()} loading={false} onUse={onUse} onClose={() => {}} />);
+    const tiles = screen.getAllByRole("button").filter((b) => b.classList.contains("tg-tile"));
+    const [first] = tiles;
+    const home = first.closest("section");
+    const other = tiles.find((t) => t.closest("section") !== home)!;
+    const target = other.closest("section");
+    fireEvent.click(first);
+    fireEvent.click(other);
+    expect(screen.getByTitle(first.title).closest("section")).toBe(target);
+  });
+
+  it("says so when Pen couldn't sort, with Try again", () => {
+    const retry = vi.fn();
+    render(<SortOverview tabs={tabs} initial={{ groups: [], unsure: tabs.map((t) => t.id) }} loading={false} failed onRetry={retry} onUse={() => {}} onClose={() => {}} />);
+    expect(screen.getByText("Pen couldn't sort your tabs")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalled();
+  });
+
   const draft = () => toDraft({ groups: [{ key: "g1", name: "Fundraising", goal: "investors", tabIds: ["a"] }, { key: "product", name: "Product", tabIds: ["b"] }], unsure: ["c", "d"] });
   const sec = (name: string) => screen.getByDisplayValue(name).closest("section")!;
   const tile = (title: string) => screen.getByTitle(title);
