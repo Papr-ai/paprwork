@@ -1171,9 +1171,10 @@ export class AgentService {
         // row this annotates.
         const storage = resolveStreamStorage();
         if (assistantMessageSaved && storage?.recordTurnMetrics) {
+          const { describeDecisions } = await import("../../core/tools/codeEmbed/searchTrace.js");
           await storage.recordTurnMetrics(
             assistantMessageId,
-            summary,
+            { ...summary, localSearchTrace: describeDecisions(turnMetrics, toolCalls) },
             durationMs,
           );
         }
@@ -1622,6 +1623,7 @@ export class AgentService {
       const jevTrimRegistry = createJevTrimRegistry(toolTrimArm, userMessage);
       const piToolContext = {
         chatId,
+        assistantMessageId,
         turnMetrics,
         shouldYield: () => isYieldRequested(chatId),
         jevTrim: jevTrimRegistry,

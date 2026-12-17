@@ -218,6 +218,13 @@ export class CodeVectorStore {
     return this.db.prepare(`SELECT path, blob_sha FROM files WHERE root=?`).all(root).map((r) => ({ path: r.path, blobSha: r.blob_sha }));
   }
 
+  /** Empty local search only: seek the root and stop at the first unembedded file. */
+  hasPendingForRoot(root: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM files f WHERE f.root=? AND NOT EXISTS (
+      SELECT 1 FROM chunks c WHERE c.model=? AND c.blob_sha=f.blob_sha
+    ) LIMIT 1`).get(root, this.model);
+  }
+
   /** Blobs referenced by the manifest that have no vector for this model. */
   pendingBlobs(root?: string): string[] {
     const sql = `SELECT DISTINCT f.blob_sha AS b FROM files f LEFT JOIN chunks c ON c.model=? AND c.blob_sha=f.blob_sha
