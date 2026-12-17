@@ -193,6 +193,8 @@ async function pollProposalEventsForCurrentUser(paprDir: string): Promise<void> 
   // Your notices from the server list: boot pull once, then a catch-up pull every heartbeat (notices.changed pulls sooner).
   await import("../notifications/noticeCloudSync.js").then(async (m) => { await m.startNoticeCloudSync(); m.scheduleNoticePull("heartbeat", 0); }).catch(() => undefined);
   await pollProposalEvents(paprDir, userId);
+  // A proposal decided where the server didn't clear its notice must not keep the app blue.
+  await import("../notifications/settleProposalNotices.js").then((m) => m.maybeSettleProposalNotices()).catch(() => undefined);
   await import("../collab/mentions.js").then((m) => m.remindPromises()).catch(() => undefined);
 }
 
