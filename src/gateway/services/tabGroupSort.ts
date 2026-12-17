@@ -11,6 +11,8 @@ export interface SuggestedGroup { key: string; name: string; goal?: string; tabI
 export interface SortResult { groups: SuggestedGroup[]; unsure: string[]; via: "jev" | "words" }
 
 export const ACCEPT = 0.6;
+/** Below ACCEPT, still place the tab if its best group is at least this likely and beats "none of these". */
+export const LEAN = 0.3;
 const BATCH = 20;
 const NONE = "NONE";
 const MAX_TABS = 200;
@@ -41,15 +43,19 @@ function byWords(tab: SortTab, goals: SortGoal[]): string | null {
   return null;
 }
 
-function pick(a: { choice?: string; confidence?: number; probabilities?: Record<string, number> } | undefined, keys: Set<string>): string | null {
+/**
+ * The group a tab goes to. Placed when the best real group is a clear call (>= ACCEPT), or when it is
+ * at least LEAN and beats "none of these": a likely group the person can move beats a pile of "Not sure".
+ */
+export function pick(a: { choice?: string; confidence?: number; probabilities?: Record<string, number> } | undefined, keys: Set<string>): string | null {
   if (!a) return null;
-  let best = a.choice;
-  let p = a.confidence ?? 0;
-  if (a.probabilities) {
-    for (const [k, v] of Object.entries(a.probabilities)) if (v > (a.probabilities[best ?? ""] ?? -1)) best = k;
-    p = a.probabilities[best ?? ""] ?? p;
-  }
-  return best && best !== NONE && keys.has(best) && p >= ACCEPT ? best : null;
+  const probs = a.probabilities;
+  if (!probs) return a.choice && a.choice !== NONE && keys.has(a.choice) && (a.confidence ?? 0) >= ACCEPT ? a.choice : null;
+  let best: string | null = null;
+  for (const k of keys) if ((probs[k] ?? 0) > (best ? probs[best] ?? 0 : 0)) best = k;
+  if (!best) return null;
+  const p = probs[best] ?? 0;
+  return p >= ACCEPT || (p >= LEAN && p > (probs[NONE] ?? 0)) ? best : null;
 }
 
 export async function suggestTabGroups(tabsIn: SortTab[], goalsIn: SortGoal[], jev: JevFn | null): Promise<SortResult> {

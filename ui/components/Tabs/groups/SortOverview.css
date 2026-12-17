@@ -57,3 +57,5 @@ input.tg-secname:focus { background: rgba(120, 120, 128, 0.14); }
   .tg-secname { max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .tg-over, .tg-loading i { animation: none !important; } }
+.tg-link { border: 0; padding: 0; background: none; color: #0161e0; font: inherit; font-weight: 600; cursor: pointer; }
+.tg-link:hover { text-decoration: underline; }
