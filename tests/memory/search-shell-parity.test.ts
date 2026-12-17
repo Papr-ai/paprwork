@@ -264,7 +264,8 @@ test("a discovery hint reaches a capped prompt without changing the full shell o
     join(cwd, "many.ts"),
     ("// score " + "x".repeat(100) + "\n").repeat(590),
   );
-  const result = await run(`grep -rnEi 'score|thesis' .`);
+  // Reproduce the Linux traversal ordering even on macOS. The mapping comes last.
+  const result = await run(`grep -nEi 'score|thesis' many.ts data.ts`);
   expect(result.data!.stdout!.length).toBeGreaterThan(50000);
   expect(result.data!.stdout).not.toContain("Field link:");
   const id = "call_000000000011111111112222222222",
@@ -272,7 +273,8 @@ test("a discovery hint reaches a capped prompt without changing the full shell o
   const full = JSON.stringify(result, null, 2);
   const clipped = truncateToolResultForModelContext(full, id, name);
   expect(clipped.length).toBeLessThanOrEqual(40000);
-  expect(clipped).toContain("fit_score → .fit");
+  expect(result.data!.stdout!.indexOf("data.ts:1:")).toBeGreaterThan(50000);
+  expect(clipped.includes("fit_score → .fit")).toBe(true);
   const caller = {
     role: "assistant",
     content: [{ type: "toolCall", id, name, arguments: {} }],

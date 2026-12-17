@@ -208,3 +208,22 @@ describe("live code path in a synthetic project", () => {
     ).toBeUndefined();
   });
 });
+
+test("repeated matches in one file cannot exhaust the distinct-file budget", async () => {
+  const { grepHitFiles } =
+    await import("../../src/core/tools/codeSearchGrepHits.js");
+  const noise = Array.from(
+    { length: 590 },
+    (_, i) => `./many.ts:${i + 1}:score ${"x".repeat(100)}\n`,
+  ).join("");
+  const anchor = "./data.ts:1:fit_score\n";
+  for (const out of [noise + anchor, anchor + noise]) {
+    expect(grepHitFiles(out)).toContain("data.ts");
+    expect(grepHitFiles(out + "./extra.ts:1:score\n", 2).sort()).toEqual([
+      "data.ts",
+      "many.ts",
+    ]);
+    expect(grepHitFiles(out, 0)).toEqual([]);
+  }
+  expect(grepHitFiles(noise.repeat(2) + anchor)).not.toContain("data.ts");
+});
