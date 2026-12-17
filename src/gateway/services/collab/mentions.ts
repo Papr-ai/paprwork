@@ -510,10 +510,56 @@ async function receiveFollowUp(e: CollabEvent): Promise<void> {
   if (itemId) broadcast({ type: "collab:mention", data: { itemId } });
 }
 
+/**
+ * Is this mention event about an ask in the org this workspace belongs to? The event feed is per user
+ * (every org you're in), and the event carries no org. The mention itself does: GET /mentions/:id is
+ * scoped to this workspace's org and says "Mention not found" for another org's ask. Any other failure
+ * (offline, 5xx) keeps the event, so a flaky read never loses a real reply.
+ */
+export async function inThisOrgMention(itemId: string | null | undefined, read: typeof getMention = getMention): Promise<boolean> {
+  if (!itemId) return true;
+  try {
+    await read(itemId);
+    return true;
+  } catch (err) {
+    return !/mention not found/i.test((err as Error).message);
+  }
+}
+
+/** Reply / follow-up notices name their ask in the key ("mention.done:<id>"). */
+const MENTION_NOTICE = /^mention(?:\.done|\.needs_reply|\.due)?:(.+)$/;
+
+/**
+ * One pass per workspace: before inThisOrgMention, replies to asks in other orgs became notices here
+ * ("People · 54" from teammates who aren't in this org). Drop those on this device only; the server
+ * copy still shows in the org it belongs to. Marker file so it runs once.
+ */
+export async function sweepOtherOrgMentionNotices(read: typeof getMention = getMention): Promise<number> {
+  const { getPaprRoot } = await import("../../../core/utils/paprRoot.js");
+  const marker = path.join(getPaprRoot(), "data", "mention-org-sweep.json");
+  try { readFileSync(marker); return 0; } catch { /* not swept yet */ }
+  const { getNoticeService } = await import("../notifications/NoticeService.js");
+  const svc = getNoticeService();
+  let dropped = 0, failed = false;
+  for (const n of svc.listOpen()) {
+    const id = n.source.id === "people" ? MENTION_NOTICE.exec(n.key)?.[1] : undefined;
+    if (!id) continue;
+    try { await read(id); } catch (err) {
+      if (/mention not found/i.test((err as Error).message)) { if (svc.dropLocal(n.key)) dropped++; }
+      else failed = true; // offline: try the whole pass again next time
+    }
+  }
+  if (!failed) { try { mkdirSync(path.dirname(marker), { recursive: true }); writeFileSync(marker, JSON.stringify({ at: new Date().toISOString(), dropped })); } catch { /* retried */ } }
+  if (dropped) console.info(`[Mentions] cleared ${dropped} notice(s) from another org`);
+  return dropped;
+}
+
 /** Called from the heartbeat event poll with this page's mention events. Never throws. */
 export async function handleCollabEvents(events: CollabEvent[]): Promise<void> {
   for (const e of events) {
     try {
+      // receiveMention reads the mention itself (another org's = not found); replies and follow-ups don't.
+      if (e.type !== "mention" && !(await inThisOrgMention(e.requestId))) continue;
       if (e.type === "mention") await receiveMention(e);
       else if (e.type === "mention.replied") await receiveReply(e);
       else if (e.type === "mention.followup") await receiveFollowUp(e);
