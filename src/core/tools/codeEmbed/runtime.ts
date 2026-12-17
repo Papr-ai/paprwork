@@ -659,6 +659,11 @@ export class CodeEmbedRuntime {
     if (!res) {
       return { tier: this.tier, hits: [], pending: res === null ? "timeout" : "unavailable" };
     }
+    // When the model has loaded but the local manifest is still being embedded,
+    // an empty automatic search is not evidence that the query had no matches.
+    if (!opts.waitForReady && res.tier === "local" && !res.hits.length && this.store.hasPendingForRoot(root)) {
+      return { tier: "local", hits: [], pending: this.paused ? "unavailable" : "warming" };
+    }
     return { tier: res.tier, hits: res.hits.map((h) => ({ path: h.path, score: h.score, lineStart: h.lineStart, lineEnd: h.lineEnd })) };
   }
 

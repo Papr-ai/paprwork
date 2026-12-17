@@ -43,6 +43,10 @@ beforeEach(() => {
     join(cwd, "view.ts"),
     `import {map} from './data';\nexport const card = row => row.fit;\n`,
   );
+  writeFileSync(
+    join(cwd, "sort.ts"),
+    `import {map} from './data';\nexport const order=(a,b)=>a.fit-b.fit;\n`,
+  );
   lookup.mockReset().mockResolvedValue({
     tier: "local",
     backend: "test",
@@ -110,6 +114,13 @@ test.each(commands)(
     expect(lookup).toHaveBeenCalledTimes(assist ? 1 : 0);
     if (assist) {
       expect(r.data?.searchHints).toContain("view.ts");
+      if (command.startsWith("rg -n -i") && command.includes("thesis|score")) {
+        // Both broad queries find the mapper but neither names fit_score.
+        // Only one file matches so parallel rg cannot reorder the reference stdout.
+        expect(r.data?.searchHints).toContain("fit_score → .fit");
+        expect(r.data?.searchHints).toMatch(/Field link: .*sort\.ts:2/);
+        expect(r.data?.searchHints).toMatch(/Field link: .*view\.ts:2/);
+      }
       expect(r.data!.searchHints!.length).toBeLessThanOrEqual(HINT_CHARS);
     } else expect(r.data?.searchHints).toBeUndefined();
     if (command.endsWith("; false")) expect(r.success).toBe(false);

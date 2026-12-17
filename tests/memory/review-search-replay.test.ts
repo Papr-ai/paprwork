@@ -108,6 +108,25 @@ test("explicit mapping plus consumers, no unrelated names, no competing producer
     ),
   ).toEqual([]);
 });
+test("compound names match whole identifier components, never substrings or unanchored files", () => {
+  const other = [
+    {
+      path: "convert.ts",
+      text: "export const convert = r => ({ eta: r.expectedArrivalDate, total: r.cost_cents });",
+    },
+    {
+      path: "render.ts",
+      text: `import {convert} from './convert';\nexport const label = item => item.eta + item.total;`,
+    },
+    { path: "other.ts", text: `const ignored = another.eta;` },
+  ];
+  expect(fieldLinks(other, "ARRIVAL|cents", ["convert.ts"])).toEqual([
+    "Field link: expectedArrivalDate → .eta (convert.ts:1); possible uses: render.ts:2",
+    "Field link: cost_cents → .total (convert.ts:1); possible uses: render.ts:2",
+  ]);
+  expect(fieldLinks(other, "arriv|cent", ["convert.ts"])).toEqual([]);
+  expect(fieldLinks(other, "arrival", ["render.ts"])).toEqual([]);
+});
 describe("live code path in a synthetic project", () => {
   const ws = useIsolatedPaprWorkspace("review-search");
   afterEach(() => vi.unstubAllEnvs());

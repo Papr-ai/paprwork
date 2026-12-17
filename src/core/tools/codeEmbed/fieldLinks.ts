@@ -1,3 +1,4 @@
+import { toks } from "../codeCandidates.js";
 import { importEdges, SKIP_PATH, type SourceFile } from "../codeFusion.js";
 
 /** Possible field links, not type-checked data flow. Only report an explicit rename and
@@ -10,6 +11,11 @@ export function fieldLinks(
   if (files.length > 500 || process.env.PAPR_FIELD_LINKS === "0") return [];
   const symbols = new Set(pattern.match(/[A-Za-z_]\w{2,}/g) ?? []);
   if (!symbols.size) return [];
+  // Agents often know only one component of a stored name. Match a whole
+  // component (not an arbitrary substring) and require the mapper to be anchored.
+  const terms = new Set([...symbols].map((s) => s.toLowerCase()));
+  const relevant = (name: string) =>
+    symbols.has(name) || toks(name).some((t) => t.length >= 4 && terms.has(t));
   const code = files.filter(
     (f) =>
       /\.[jt]sx?$/.test(f.path) &&
@@ -44,7 +50,7 @@ export function fieldLinks(
     }
   }
   for (const [field, link] of links)
-    if (!link || (!symbols.has(field) && !symbols.has(link.source)))
+    if (!link || (!relevant(field) && !relevant(link.source)))
       links.delete(field);
   if (!links.size || links.size > 16) return [];
   const edges = importEdges(code),

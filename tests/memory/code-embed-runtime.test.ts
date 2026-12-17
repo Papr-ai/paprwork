@@ -91,6 +91,19 @@ describe("code embed runtime (agent grep path)", () => {
     await rt.embedder();
   });
 
+  test("a loaded model with unembedded files is not an empty index hit", async () => {
+    const { base, root } = project();
+    const rt = runtime(base, { canRun: () => false });
+    await rt.embedder();
+    rt.touch(root, true);
+    expect(rt.store.hasPendingForRoot(root)).toBe(true);
+    const empty = path.join(base, "empty");
+    mkdirSync(empty);
+    expect(rt.store.hasPendingForRoot(empty)).toBe(false);
+    expect((await rt.search(root, "retry")).pending).toBe("warming");
+    expect((await rt.search(empty, "retry")).pending).toBeUndefined();
+  });
+
   test("first search returns [] immediately, starts load + background index; later searches rank on device", async () => {
     const { base, root } = project();
     const rt = runtime(base);

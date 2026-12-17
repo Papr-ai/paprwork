@@ -296,7 +296,7 @@ export interface RankedPointer {
 }
 
 const line = (h: RankedPointer) =>
-  `${h.path}${h.def ? `:${h.def.l0}-${h.def.l1}  ${h.def.name}` : ""}  (${h.why.join("; ")})`;
+  `${h.path}${h.def ? `:${h.def.l0}-${h.def.l1}  ${h.def.name}` : ""}${h.why.length ? `  (${h.why.join("; ")})` : ""}`;
 
 /** The block shown with grep output, or "" when nothing ranks / anything fails. */
 export async function codePointerBlock(input: PointerInput): Promise<string> {
