@@ -216,3 +216,40 @@ test.each([
   expect(event).toMatchObject({ outcome, call: 0, route: "app" });
   expect(!!result.data?.searchHints).toBe(outcome === "shown");
 });
+
+test("guarded file tools return real matches without semantic assistance", async () => {
+  vi.stubEnv("PAPR_CODE_EMBED", "0");
+  const { searchFilesTool, searchAppFilesTool } =
+    await import("../../src/core/tools/filesystem.js");
+  const opts = {
+    query: "fit_score",
+    filePattern: "*.ts",
+    caseSensitive: true,
+    maxResults: 8,
+  };
+  const ctx = { toolCallId: "file-probe", messages: [] };
+  writeFileSync(join(cwd, "flags.ts"), "// --version\n");
+  const dash = await searchFilesTool.execute!(
+    { ...opts, path: cwd, query: "--version" },
+    ctx,
+  );
+  expect(dash).toMatchObject({
+    success: true,
+    data: { count: 1, matches: [{ line: 1, match: "--version" }] },
+  });
+  const scoped = await searchAppFilesTool.execute!({ ...opts, appId: id }, ctx);
+  const folder = await searchFilesTool.execute!({ ...opts, path: cwd }, ctx);
+  for (const result of [scoped, folder]) {
+    expect(result).toMatchObject({
+      success: true,
+      data: {
+        count: 1,
+        truncated: false,
+        matches: [{ line: 1, match: "fit_score" }],
+      },
+    });
+    if (rg) expect(result).toMatchObject({ data: { engine: "rg" } });
+    expect(result).not.toHaveProperty("data.semanticHits");
+  }
+  expect(lookup).not.toHaveBeenCalled();
+});

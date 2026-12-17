@@ -23,6 +23,7 @@ on:
       - "src/core/tools/codeEmbed/**"
       - "src/core/tools/bash.ts"
       - "src/core/tools/filesystem.ts"
+      - "src/core/tools/fileSearch.ts"
       - "src/core/tools/context.ts"
       - "src/gateway/services/providers/PiCodexStreamWithToolLoop.ts"
       - "tests/providers/pi-tool-loop-tool-call-id.test.ts"

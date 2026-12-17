@@ -242,16 +242,18 @@ async function searchWithRipgrep(
   for (const glob of buildRipgrepGlobs(options.filePattern)) {
     args.push("--glob", glob);
   }
-  args.push(options.query, options.searchPath);
+  // Keep patterns beginning with a dash as data, not ripgrep options.
+  args.push("--", options.query, options.searchPath);
 
   return new Promise((resolve) => {
     const proc = spawn("rg", args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
+    // deadlineMs is an absolute timestamp; setTimeout needs the remaining delay.
     const timer = setTimeout(() => {
       proc.kill("SIGTERM");
       truncated = true;
       truncatedReason = "timeout";
-    }, Math.max(1, deadlineMs - (Date.now() - start)));
+    }, Math.max(1, Math.min(SEARCH_WALL_MS, deadlineMs - Date.now())));
 
     proc.stdout?.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf8");
