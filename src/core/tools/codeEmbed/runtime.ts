@@ -636,7 +636,7 @@ export class CodeEmbedRuntime {
     if (this.tier === "local" && !this.emb) {
       const loading = this.embedder();
       // Ordinary grep never waits. Explicit search reuses the in-flight load within its own budget.
-      if (!opts.waitForReady) return { tier: "local", hits: [] };
+      if (!opts.waitForReady) return { tier: "local", hits: [], pending: "warming" };
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const ready = await Promise.race([
@@ -657,8 +657,12 @@ export class CodeEmbedRuntime {
     const timeout = new Promise<null>((r) => setTimeout(() => r(null), Math.max(0, deadline - t0)).unref?.());
     const res = await Promise.race([work.catch(() => undefined), timeout]);
     if (!res) {
-      if (!opts.waitForReady) return { tier: this.tier, hits: [] };
       return { tier: this.tier, hits: [], pending: res === null ? "timeout" : "unavailable" };
+    }
+    // When the model has loaded but the local manifest is still being embedded,
+    // an empty automatic search is not evidence that the query had no matches.
+    if (!opts.waitForReady && res.tier === "local" && !res.hits.length && this.store.hasPendingForRoot(root)) {
+      return { tier: "local", hits: [], pending: this.paused ? "unavailable" : "warming" };
     }
     return { tier: res.tier, hits: res.hits.map((h) => ({ path: h.path, score: h.score, lineStart: h.lineStart, lineEnd: h.lineEnd })) };
   }
@@ -708,7 +712,7 @@ export function projectIdFromPath(p: string): string | undefined {
  * On-device hits for a grep inside one Papr app/job, as root-relative paths. Never throws; [] when the path names no
  * project, the runtime is off, or the model is not ready yet (it starts downloading/loading in the background).
  */
-export async function deviceHitsForGrep(grepPath: string, query: string, budgetMs = 2_000): Promise<{ tier: EmbedTier | "disabled"; backend: string; hits: DeviceHit[] }> {
+export async function deviceHitsForGrep(grepPath: string, query: string, budgetMs = 2_000): Promise<{ tier: EmbedTier | "disabled"; backend: string; hits: DeviceHit[]; pending?: "warming" | "timeout" | "unavailable" }> {
   const none = { tier: "disabled" as const, backend: "none", hits: [] };
   try {
     const roots = await import("../../utils/paprRoot.js");
@@ -716,13 +720,19 @@ export async function deviceHitsForGrep(grepPath: string, query: string, budgetM
     const ctx = contextEnabled() ? contextRootFor(grepPath, roots.getPaprRoot()) : undefined;
     const projectId = ctx ? undefined : projectIdFromPath(grepPath);
     if (!ctx && !projectId) return (await import("./repoGrep.js")).repoHitsForGrep(grepPath, query, budgetMs);
-    const root = ctx && fs.existsSync(ctx) ? ctx : projectId ? [roots.getPaprAppsRoot(), roots.getPaprJobsRoot()].map((r) => path.join(r, projectId)).find((r) => fs.existsSync(r)) : undefined;
+    const normalized = grepPath.replace(/\\/g, "/");
+    const projectRoots = /\/jobs\//i.test(normalized) ? [roots.getPaprJobsRoot()]
+      : /\/apps\//i.test(normalized) ? [roots.getPaprAppsRoot()]
+      : [roots.getPaprAppsRoot(), roots.getPaprJobsRoot()];
+    const root = ctx && fs.existsSync(ctx) ? ctx : projectId
+      ? projectRoots.map((r) => path.join(r, projectId)).find((r) => fs.existsSync(r))
+      : undefined;
     if (!root) return none;
     const rt = await getCodeEmbedRuntime();
     if (!rt) return none;
     // 20: the formula ranks the first 10, Jev reranks up to 20 (codeJevRerank.ts).
     const r = await rt.search(root, query, { limit: 20, budgetMs });
-    return { tier: r.tier, backend: rt.backend, hits: r.hits };
+    return { tier: r.tier, backend: rt.backend, hits: r.hits, ...(r.pending ? {pending:r.pending} : {}) };
   } catch {
     return none;
   }

@@ -1,3 +1,4 @@
+import { compactDuplicateReads } from "./repeatedReadDedup.js";
 import {
   ABSOLUTE_TOOL_RESULT_MAX_CHARS,
   HISTORY_TOOL_RESULT_MAX_CHARS,
@@ -758,6 +759,8 @@ export function compactStaleToolResults(
     }
   }
 
+  // Compare the final, capped representations only. No changes to the cached prefix or the actual reads.
+  compactDuplicateReads(messages, freshCutoffIdx);
   stats.staleBatches = batchStarts.findIndex((idx) => idx >= freshCutoffIdx);
   if (stats.staleBatches < 0) stats.staleBatches = batchStarts.length;
   stats.freshBatches = batchStarts.length - stats.staleBatches;
