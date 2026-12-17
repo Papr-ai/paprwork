@@ -23,6 +23,9 @@ on:
       - "src/core/tools/codeEmbed/**"
       - "src/core/tools/bash.ts"
       - "src/core/tools/filesystem.ts"
+      - "src/core/tools/context.ts"
+      - "src/gateway/services/providers/PiCodexStreamWithToolLoop.ts"
+      - "tests/providers/pi-tool-loop-tool-call-id.test.ts"
       - "src/gateway/services/agent/compactToolResults.ts"
       - "src/gateway/services/agent/repeatedReadDedup.ts"
       - "src/gateway/services/storage/turnMetricsStore.ts"
@@ -78,7 +81,7 @@ jobs:
         run: |
           command -v rg || (sudo apt-get update -qq && sudo apt-get install -y ripgrep)
           npm rebuild better-sqlite3
-          npx --no-install vitest run --project unit-backend --silent tests/memory/curation-bench.test.ts tests/memory/review-search-replay.test.ts tests/memory/search-shell-parity.test.ts tests/agent/repeated-read-dedup.test.ts
+          npx --no-install vitest run --project unit-backend --silent tests/memory/curation-bench.test.ts tests/memory/review-search-replay.test.ts tests/memory/search-shell-parity.test.ts tests/agent/repeated-read-dedup.test.ts tests/providers/pi-tool-loop-tool-call-id.test.ts
           python -B scripts/curation-bench/test_search_outcomes.py
           echo 'Review session: routing + command parity, field links, duplicate reads and outcome scoring passed.' >> "$GITHUB_STEP_SUMMARY"
       - uses: google-github-actions/auth@v2

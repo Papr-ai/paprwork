@@ -1623,6 +1623,7 @@ export class AgentService {
       const jevTrimRegistry = createJevTrimRegistry(toolTrimArm, userMessage);
       const piToolContext = {
         chatId,
+        assistantMessageId,
         turnMetrics,
         shouldYield: () => isYieldRequested(chatId),
         jevTrim: jevTrimRegistry,

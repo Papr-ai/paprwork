@@ -1,3 +1,4 @@
+import { sanitizeError } from "../../../core/tools/security.js";
 import { DiagnosticOperation } from "../../../core/utils/performanceDiagnostics.js";
 /**
  * Pi Codex Stream with Tool Loop - Multi-turn tool execution for pi-ai openai-codex
@@ -247,6 +248,7 @@ export async function executeToolCall(
     jobEnv?: Record<string, string>;
     delegationJobId?: string;
     turnMetrics?: TurnMetrics;
+    assistantMessageId?: string;
     jevTrim?: JevTrimRegistry;
     userMessage?: string;
   },
@@ -272,6 +274,10 @@ export async function executeToolCall(
         jobEnv: toolContext.jobEnv,
         delegationJobId: toolContext.delegationJobId,
         turnMetrics: toolContext.turnMetrics,
+        // The tool scope replaces, rather than extends, the outer async context.
+        // Retain the same retrieval intent as the SDK path, never a sibling chat's.
+        assistantMessageId: toolContext.assistantMessageId,
+        userMessage: toolContext.userMessage && sanitizeError(toolContext.userMessage, apiKeys),
       },
     );
 
@@ -501,6 +507,7 @@ export async function* createPiCodexStreamWithToolLoop(
     jobEnv?: Record<string, string>;
     delegationJobId?: string;
     turnMetrics?: TurnMetrics;
+    assistantMessageId?: string;
     /** JEV_TOOL_TRIM experiment registry for this turn (see jevToolResultTrim.ts). */
     jevTrim?: JevTrimRegistry;
     /** The user's message, for the Jev trim goal. */
