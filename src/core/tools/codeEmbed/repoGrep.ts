@@ -58,7 +58,9 @@ export async function repoHitsForGrep(
     const repo = rt.repoFor(target);
     if (!repo) return none;
     if (repo.decision === undefined) return { ...none, askRepo: repo.root };
-    if (repo.decision === "deny" || rt.tier !== "local") return none;
+    if (repo.decision === "deny") return none;
+    // Warm-up can disable local search. An allowed repo may still be indexed; never fall back to cloud.
+    if (rt.tier !== "local") return waitForReady ? { ...none, pending: "unavailable" } : none;
     rt.noteTouch([{ kind: "path", value: repo.root }]);
     const r = await rt.search(repo.root, query, { limit: 20, budgetMs, waitForReady });
     if (r.pending) return { ...none, pending: r.pending };
