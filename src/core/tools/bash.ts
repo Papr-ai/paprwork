@@ -1104,11 +1104,13 @@ async function executeBashCommandInner(
     return {
       success: true,
       data: {
+        // Put bounded evidence before potentially huge stdout. The initial prompt cap
+        // keeps the head; a later tight cap reads this prefix (shortSearchPreview).
+        ...(hints ? { searchHints: sanitizeError(hints, apiKeys) } : {}),
+        exitCode: grepNoMatch ? 1 : 0,
         stdout: sanitizedStdout,
         stderr: sanitizedStderr,
-        ...(hints ? { searchHints: sanitizeError(hints, apiKeys) } : {}),
         ...(loopHint ? { _loopHint: loopHint } : {}),
-        exitCode: grepNoMatch ? 1 : 0,
         command: sanitizeError(command, apiKeys), // Sanitize command too
         duration,
         ...(sqliteWarnings.length > 0

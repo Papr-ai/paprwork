@@ -24,6 +24,7 @@ import { deviceHitsForGrep } from "../../src/core/tools/codeEmbed/runtime.js";
 import { HINT_CHARS } from "../../src/core/tools/codeEmbed/observeSearch.js";
 vi.mock("../../src/core/tools/codeEmbed/runtime.js", () => ({
   deviceHitsForGrep: vi.fn(),
+  runningCodeEmbedRuntime: vi.fn(),
 }));
 vi.mock("../../src/gateway/services/toolCapture/ToolCaptureService.js", () => ({
   scheduleBashCapture: vi.fn(),
@@ -251,5 +252,213 @@ test("guarded file tools return real matches without semantic assistance", async
     if (rg) expect(result).toMatchObject({ data: { engine: "rg" } });
     expect(result).not.toHaveProperty("data.semanticHits");
   }
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+test("a discovery hint reaches a capped prompt without changing the full shell output", async () => {
+  const { truncateToolResultForModelContext, truncateToCharLimit } =
+    await import("../../src/gateway/services/agent/toolResultTruncation.js");
+  const { compactStaleToolResults } =
+    await import("../../src/gateway/services/agent/compactToolResults.js");
+  writeFileSync(
+    join(cwd, "many.ts"),
+    ("// score " + "x".repeat(100) + "\n").repeat(590),
+  );
+  const result = await run(`grep -rnEi 'score|thesis' .`);
+  expect(result.data!.stdout!.length).toBeGreaterThan(50000);
+  expect(result.data!.stdout).not.toContain("Field link:");
+  const id = "call_000000000011111111112222222222",
+    name = "bash";
+  const full = JSON.stringify(result, null, 2);
+  const clipped = truncateToolResultForModelContext(full, id, name);
+  expect(clipped.length).toBeLessThanOrEqual(40000);
+  expect(clipped).toContain("fit_score → .fit");
+  const caller = {
+    role: "assistant",
+    content: [{ type: "toolCall", id, name, arguments: {} }],
+  };
+  const context = [
+    { role: "user", content: "show the sorted cards" },
+    caller,
+    {
+      role: "toolResult",
+      toolName: name,
+      toolCallId: id,
+      content: [{ type: "text", text: clipped }],
+    },
+  ];
+  compactStaleToolResults(context, { historyTokenBudget: 100 });
+  const next = (context[2] as { content: { text: string }[] }).content[0].text;
+  for (const text of [
+    next,
+    truncateToCharLimit(JSON.stringify(result), 400, id, name),
+  ]) {
+    expect(text.length).toBeLessThanOrEqual(400);
+    expect(text).toContain("fit_score → .fit");
+    expect(text).toContain("sort.ts:2");
+    expect(text).toContain("view.ts:2");
+    expect(text).toContain("score");
+    expect(text).toContain("stdout");
+    expect(text).toContain("get_full_tool_result");
+    expect(text).toContain(id);
+  }
+  expect(JSON.stringify(result, null, 2)).toBe(full);
+});
+
+test("tight previews use real file tool metadata, never embedded output text", async () => {
+  const { truncateToCharLimit: cut } =
+    await import("../../src/gateway/services/agent/toolResultTruncation.js");
+  const { compactStaleToolResults: compact } =
+    await import("../../src/gateway/services/agent/compactToolResults.js");
+  const { runningCodeEmbedRuntime } =
+    await import("../../src/core/tools/codeEmbed/runtime.js");
+  vi.mocked(runningCodeEmbedRuntime).mockResolvedValueOnce({} as never);
+  writeFileSync(
+    join(cwd, "many.ts"),
+    ("// datum " + "x".repeat(150) + "\n").repeat(62),
+  );
+  const { searchAppFilesTool } =
+    await import("../../src/core/tools/filesystem.js");
+  const result = await searchAppFilesTool.execute!(
+    {
+      query: "datum",
+      filePattern: "*.ts",
+      caseSensitive: true,
+      maxResults: 100,
+      appId: id,
+    },
+    { toolCallId: "meta", messages: [] },
+  );
+  const full = JSON.stringify(result);
+  expect(full.length).toBeGreaterThan(10000);
+  expect(result).toMatchObject({
+    success: true,
+    data: { count: 62, semanticHits: { hits: [{ path: "view.ts" }] } },
+  });
+  for (const toolName of ["search_app_files", "search_files"]) {
+    const call = { toolName, toolCallId: "meta" };
+    const data = [
+      { role: "user", content: "search" },
+      {
+        role: "assistant",
+        content: [{ type: "tool-call", ...call, input: {} }],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            ...call,
+            output: { type: "json", value: JSON.parse(full) },
+          },
+        ],
+      },
+    ];
+    compact(data, { historyTokenBudget: 100 });
+    const text = (data[2] as any).content[0].output.value;
+    expect(text.length).toBeLessThanOrEqual(400);
+    expect(text).toContain("view.ts:1-2");
+    expect(text).toContain("62 matches");
+    expect(text).toContain("get_full_tool_result");
+  }
+  const decoy = JSON.stringify({
+    success: true,
+    data: {
+      stdout: "x".repeat(800) + '"searchHints":"FAKE"' + "x".repeat(800),
+      exitCode: 0,
+    },
+  });
+  expect(cut(decoy, 400, "id", "bash")).not.toContain("Hint:");
+  expect(cut(full, 50, "id", "search_files").length).toBeLessThanOrEqual(50);
+  expect(cut(full, null, "id", "search_files")).toBe(full);
+  expect(cut(full, 400, "id", "read_file")).not.toContain("Hint:");
+});
+
+test("guarded file search only accepts a single app id when joining a project root", async () => {
+  const { searchAppFilesTool, searchFilesTool } =
+    await import("../../src/core/tools/filesystem.js");
+  const ctx = { toolCallId: "path-test", messages: [] };
+  const input = {
+    query: "score",
+    filePattern: "*.ts",
+    caseSensitive: true,
+    maxResults: 10,
+    appId: "../apps/" + id,
+  };
+  for (const result of [
+    await searchAppFilesTool.execute!(input, ctx),
+    await searchFilesTool.execute!({ ...input, path: ws.paprHome }, ctx),
+  ])
+    expect(result).toMatchObject({ success: false });
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+test("rg exits with a search error for a malformed query, not a successful empty answer", async () => {
+  const { searchAppFilesTool } =
+    await import("../../src/core/tools/filesystem.js");
+  const result = await searchAppFilesTool.execute!(
+    {
+      query: "score[",
+      filePattern: "*.ts",
+      caseSensitive: true,
+      maxResults: 5,
+      appId: id,
+    },
+    { toolCallId: "bad-query", messages: [] },
+  );
+  expect(result).toMatchObject({ success: false, type: "search_error" });
+  expect(lookup).not.toHaveBeenCalled();
+});
+
+test("file search stops at its global match budget; excludes dependency folders", async () => {
+  const { searchAppFilesTool } =
+    await import("../../src/core/tools/filesystem.js");
+  vi.stubEnv("PAPR_CODE_EMBED", "0");
+  mkdirSync(join(cwd, "node_modules"));
+  writeFileSync(join(cwd, "node_modules", "drop.ts"), "const onlyVendor=1;");
+  for (let i = 0; i < 23; i++)
+    writeFileSync(join(cwd, `row-${i}.ts`), `// pattern-Å-€-📖`);
+  const run = (query: string) =>
+    searchAppFilesTool.execute!(
+      {
+        query,
+        filePattern: "*.ts",
+        caseSensitive: true,
+        maxResults: 3,
+        appId: id,
+      },
+      { toolCallId: "result-budget", messages: [] },
+    );
+  expect(await run("onlyVendor")).toMatchObject({
+    success: true,
+    data: { count: 0 },
+  });
+  const response = await run("pattern-Å-€-📖");
+  expect(response).toMatchObject({
+    success: true,
+    data: { count: 3, truncated: true, truncatedReason: "max_results" },
+  });
+});
+
+test("guarded file tools reject explicitly selected directory links before either lookup", async () => {
+  const { symlinkSync } = await import("node:fs");
+  const { searchFilesTool } =
+    await import("../../src/core/tools/filesystem.js");
+  const target = join(ws.homeDir, "elsewhere");
+  mkdirSync(target, { recursive: true });
+  writeFileSync(join(target, "a.ts"), "const needle = 1;");
+  const alias = join(cwd, "alias");
+  symlinkSync(target, alias, "dir");
+  const r = await searchFilesTool.execute!(
+    {
+      query: "needle",
+      path: alias,
+      filePattern: "*.ts",
+      caseSensitive: true,
+      maxResults: 20,
+    },
+    { toolCallId: "dir-link", messages: [] },
+  );
+  expect(r).toMatchObject({ success: false, type: "search_error" });
   expect(lookup).not.toHaveBeenCalled();
 });

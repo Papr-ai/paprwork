@@ -30,7 +30,7 @@ const st = rt.store.stats();
 const indexMs = Date.now() - t0;
 console.log(`INDEXED in ${((Date.now() - t0) / 1000).toFixed(1)} s: tier=${rt.tier} backend=${rt.backend} files=${st.files} chunks=${st.chunks} pending=${st.pending}`);
 
-// 3. Warm greps: device block leads, pointer block uses it, grep results unchanged underneath.
+// 3. Warm greps: ranked hints are separate from the unmodified grep results.
 for (const p of patterns) {
   const w = await grep(p);
   const block = w.out;
@@ -43,7 +43,7 @@ fs.writeFileSync(probe, "// Reconciles Stripe invoices against the ledger and fl
 rt.touch(root, true);
 for (let i = 0; i < 60 && rt.store.pendingBlobs(root).length; i++) await new Promise((r) => setTimeout(r, 500));
 const e = await grep("refunds that never settled");
-console.log(`\nAFTER EDIT grep ${e.ms} ms: device block lists probe: ${/Semantic code search[\s\S]*zz-e2e-probe\.ts/.test(e.out)}`);
+console.log(`\nAFTER EDIT grep ${e.ms} ms: grep or hints list probe: ${[e.stdout, e.out].some(s => s?.includes("zz-e2e-probe.ts"))}`);
 fs.unlinkSync(probe);
 console.log(`backend at end: ${rt.backend}; status: ${rt.status}`);
 await rt.close();

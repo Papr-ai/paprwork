@@ -29,6 +29,8 @@ on:
       - "tests/providers/pi-tool-loop-tool-call-id.test.ts"
       - "src/gateway/services/agent/compactToolResults.ts"
       - "src/gateway/services/agent/repeatedReadDedup.ts"
+      - "src/gateway/services/agent/shortSearchPreview.ts"
+      - "src/gateway/services/agent/toolResultTruncation.ts"
       - "src/gateway/services/storage/turnMetricsStore.ts"
       - "tests/agent/repeated-read-dedup.test.ts"
       - "tests/memory/curation-bench.test.ts"

@@ -534,7 +534,7 @@ async function executeGuardedSearch(
 ): Promise<ToolResult<SearchFilesOutput>> {
   const trace = startDecision("files", "file-search", toolCallIdFromExecuteContext(ctx));
   try {
-    const appId = input.appId?.trim() || getActiveAppIdForTools();
+    const appId = input.appId?.trim() ?? getActiveAppIdForTools();
     const outcome = await runGuardedFileSearch({
       searchPath,
       query: input.query,
@@ -558,7 +558,11 @@ async function executeGuardedSearch(
     const sem = await import("./codeEmbed/searchHits.js")
       .then((m) => m.semanticHitsForSearch(outcome.path, input.query, 1500, trace))
       .catch(() => { trace.finish("error"); return null; });
-    if (sem) data.semanticHits = sem;
+    if (sem) {
+      // Keep the same keys, with small evidence before the unbounded match list.
+      const { matches, ...meta } = data;
+      return { success: true, data: { semanticHits: sem, ...meta, matches } };
+    }
     return { success: true, data };
   } catch (error) {
     trace.finish("error");
