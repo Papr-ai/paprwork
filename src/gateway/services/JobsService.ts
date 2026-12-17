@@ -3745,7 +3745,11 @@ export class JobsService {
     jobId: string,
     deleteFiles = false,
     deleteTursoDb = false,
-    options?: { deferCloudCleanup?: boolean },
+    options?: {
+      deferCloudCleanup?: boolean;
+      /** Deleted with its app, not on its own: a reinstall or update may bring it back. */
+      withApp?: boolean;
+    },
   ): Promise<{
     id: string;
     name: string;
@@ -3803,8 +3807,12 @@ export class JobsService {
     // Tombstone FIRST, locally, for every delete (including collaborator
     // local-only deletes). If we crash or a cloud call throws after this point,
     // the startup folder scan still knows the job is deleted and won't revive it.
+    // A job deleted on its own is deleted on purpose: Get updates never brings
+    // it back. One deleted with its app is not (see liftStaleShippedJobTombstones).
     const { addJobTombstones } = await import("./jobs/jobTombstones.js");
-    await addJobTombstones(this.boundPaprDir ?? getPaprRoot(), [jobId]);
+    await addJobTombstones(this.boundPaprDir ?? getPaprRoot(), [jobId], {
+      deliberate: options?.withApp !== true,
+    });
 
     // Remove from index; upload catalog unless collaborator local-only delete
     this.deleteJobFromMemory(jobId);

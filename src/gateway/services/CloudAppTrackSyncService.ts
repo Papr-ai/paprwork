@@ -78,6 +78,8 @@ export interface TrackSyncResult {
   incoming?: Array<{ path: string; change: "added" | "edited"; merged?: boolean; conflict?: boolean }>;
   lastSyncedAt: string;
   upstreamRevision?: string | null;
+  /** Jobs the app ships that still aren't registered here (they won't run). */
+  unregisteredJobIds?: string[];
 }
 
 export interface TrackPullOnPublishResult {
@@ -803,6 +805,21 @@ export class CloudAppTrackSyncService {
         const { quarantineMisfiledForApp } = await import("./jobs/misfiledMigrations.js");
         await quarantineMisfiledForApp(paprRoot, appId).catch(() => []);
       }
+      if (!dryRun) {
+        // Jobs the app still ships whose deleted mark nobody set on purpose
+        // here: lift it, or they drop out of the job list and never update.
+        const { liftStaleShippedJobTombstones, shippedJobIdsInFiles } = await import(
+          "./jobs/jobTombstones.js"
+        );
+        const lifted = await liftStaleShippedJobTombstones(
+          paprRoot,
+          shippedJobIdsInFiles(upstreamFiles, appId),
+        ).catch(() => [] as string[]);
+        if (lifted.length > 0) {
+          console.log(`[CloudTrackSync] ${appId}: restored ${lifted.length} shipped job(s) left marked deleted`);
+        }
+      }
+      let unregisteredJobIds: string[] = [];
       const jobIdsBefore = resolveAppDependentJobIds(paprRoot, appId);
       const localJobFiles = new Map<string, Map<string, string>>();
       if (!options.discardLocal) {
@@ -838,6 +855,18 @@ export class CloudAppTrackSyncService {
           console.log(
             `[CloudTrackSync] Updated ${linked.copiedJobIds.length} linked job(s) for ${appId}`,
           );
+        }
+        {
+          // A shipped job that is still not registered never runs: say so
+          // instead of skipping it. Jobs deleted here on purpose don't count.
+          const { readJobTombstones } = await import("./jobs/jobTombstones.js");
+          const deletedHere = await readJobTombstones(paprRoot).catch(() => new Set<string>());
+          unregisteredJobIds = (linked.health?.missingJobIds ?? []).filter((id) => !deletedHere.has(id));
+          if (unregisteredJobIds.length > 0) {
+            console.warn(
+              `[CloudTrackSync] ${appId}: ${unregisteredJobIds.length} shipped job(s) not registered: ${unregisteredJobIds.join(", ")}`,
+            );
+          }
         }
         await finalizePortableCloudAppResources();
         await this.restoreJobEdits({
@@ -916,6 +945,7 @@ export class CloudAppTrackSyncService {
         skippedFiles,
         ...(takenTheirsFiles.length > 0 ? { takenTheirsFiles } : {}),
         ...(failedFiles.length > 0 ? { failedFiles } : {}),
+        ...(unregisteredJobIds.length > 0 ? { unregisteredJobIds } : {}),
         lastSyncedAt,
         upstreamRevision,
       };

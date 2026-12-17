@@ -434,6 +434,14 @@ export async function pullAppCodeFromRepo(
       : new Map<string, string>();
     // A linked job runs from Jobs/{id}/ and that's what publish sends; the
     // app folder only holds a copy. Compare and write the real one.
+    if (!options.dryRun) {
+      const { liftStaleShippedJobTombstones, shippedJobIdsInFiles } = await import(
+        "../jobs/jobTombstones.js"
+      );
+      await liftStaleShippedJobTombstones(getPaprRoot(), shippedJobIdsInFiles(upstreamFiles, trimmed)).catch(
+        () => [],
+      );
+    }
     const linkedJobPaths = await resolveLinkedJobRealPaths(getPaprRoot(), trimmed, upstreamFiles);
     for (const [repoPath, realPath] of linkedJobPaths) {
       const content = await readLinkedJobFile(repoPath, realPath);
