@@ -195,7 +195,7 @@ async function pollProposalEventsForCurrentUser(paprDir: string): Promise<void> 
   await pollProposalEvents(paprDir, userId);
   // A proposal decided where the server didn't clear its notice must not keep the app blue.
   await import("../notifications/settleProposalNotices.js").then((m) => m.maybeSettleProposalNotices()).catch(() => undefined);
-  await import("../collab/mentions.js").then((m) => m.remindPromises()).catch(() => undefined);
+  await import("../collab/mentions.js").then(async (m) => { await m.sweepOtherOrgMentionNotices(); await m.remindPromises(); }).catch(() => undefined);
 }
 
 export function startDesktopHeartbeat(host: CloudSyncPeriodicHost): void {
