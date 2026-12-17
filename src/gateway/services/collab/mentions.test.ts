@@ -136,3 +136,20 @@ describe("mentionSummary keeps full text", () => {
     expect(s.thread[0].text).toHaveLength(2000);
   });
 });
+
+describe("inThisOrgMention (the event feed spans every org you're in)", () => {
+  const notFound = async () => { throw new Error("Mention not found"); };
+  it("keeps a reply to an ask in this org", async () => {
+    const { inThisOrgMention } = await import("./mentions");
+    expect(await inThisOrgMention("a1", async () => ({}) as never)).toBe(true);
+  });
+  it("drops a reply to an ask in another org (the org-scoped read says not found)", async () => {
+    const { inThisOrgMention } = await import("./mentions");
+    expect(await inThisOrgMention("a1", notFound)).toBe(false);
+  });
+  it("keeps it when the read fails for another reason (offline, 5xx)", async () => {
+    const { inThisOrgMention } = await import("./mentions");
+    expect(await inThisOrgMention("a1", async () => { throw new Error("fetch failed"); })).toBe(true);
+    expect(await inThisOrgMention(null, notFound)).toBe(true);
+  });
+});
