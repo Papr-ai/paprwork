@@ -1357,3 +1357,25 @@ select.papr-team__seat {
   opacity: 1;
   visibility: visible;
 }
+
+/* Where you're logged in (ProfileSessions) */
+.profile-sessions { margin-top: 16px; }
+.profile-sessions__title { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: normal; text-transform: none; color: var(--text-secondary); }
+/* Profile section headers match Connections / API Keys (.svc-sec__h h3). */
+.papr-memory-default .papr-selector__label { font-size: 13px; font-weight: 600; letter-spacing: normal; text-transform: none; color: var(--text-secondary); margin-bottom: 0; }
+.profile-sessions__list { list-style: none; margin: 0; padding: 0; }
+.profile-sessions__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border-color); }
+.profile-sessions__row:last-child { border-bottom: none; }
+.profile-sessions__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.profile-sessions__label { font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-sessions__label em { font-style: normal; color: var(--accent-color); }
+.profile-sessions__detail { font-size: 12px; color: var(--text-tertiary); }
+.profile-sessions__logout, .profile-sessions__all { flex-shrink: 0; background: none; border: 1px solid var(--border-color); border-radius: 6px; padding: 4px 10px; font-size: 12px; color: var(--text-secondary); cursor: pointer; transition: background var(--dur-2, 120ms) var(--ease, ease), color var(--dur-2, 120ms) var(--ease, ease); }
+.profile-sessions__logout:hover:not(:disabled), .profile-sessions__all:hover:not(:disabled) { background: var(--hover-bg); color: var(--text-primary); }
+/* Everywhere else acts on every other device: filled so it reads as the main action. */
+.profile-sessions__all { background: var(--hover-bg); border-color: transparent; color: var(--text-primary); font-weight: 500; }
+.profile-sessions__all:hover:not(:disabled) { background: var(--border-color); }
+.profile-sessions__logout:disabled, .profile-sessions__all:disabled { opacity: 0.5; cursor: default; }
+.profile-sessions__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.profile-sessions__header .profile-sessions__title { margin: 0; }
+.profile-sessions__error { font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }

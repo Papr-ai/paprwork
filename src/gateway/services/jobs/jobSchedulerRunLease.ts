@@ -3,6 +3,7 @@
  */
 
 import { cloudApiFetch } from "../../utils/cloudApiClient.js";
+import { isPaprSignInRequired } from "../../utils/paprApiKeyRefresh.js";
 
 const HOLDER = "desktop";
 
@@ -55,6 +56,12 @@ export async function tryAcquireSchedulerRunLease(
   jobId: string,
   dueAt: string,
 ): Promise<SchedulerRunLeaseResult> {
+  // Revoked key: every call would be a 401. Answer "unavailable" without asking, so the
+  // scheduler backs off locally instead of sending hundreds of rejected calls a minute
+  // (memory 2026-12-14: one desktop sent ~500/min with a revoked sk-org key).
+  if (isPaprSignInRequired()) {
+    return { acquired: false, unavailable: true };
+  }
   try {
     const res = await cloudApiFetch("/v1/cloud/runtime/scheduler-run-lease/acquire", {
       method: "POST",

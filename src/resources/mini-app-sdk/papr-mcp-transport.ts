@@ -28,6 +28,8 @@ export interface McpTransportOptions {
   win?: typeof globalThis;
   /** Job status poll interval for the EventSource shim. */
   pollMs?: number;
+  /** Expand view: also load the app's own relative files (content/x.html, assets/y.svg) through papr_api. */
+  appFiles?: boolean;
 }
 
 export const PAPR_API_TOOL = "papr_api";
@@ -56,6 +58,13 @@ export function apiPathOf(input: string, base = "http://card.invalid/"): string 
   return url.pathname + url.search;
 }
 
+/** "content/x.html" for app-relative file URLs ("./content/x.html", "content/x.html"), else null. */
+export function appFilePathOf(input: string): string | null {
+  if (!input || input.startsWith("/") || input.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(input)) return null;
+  const clean = input.replace(/^(\.\/)+/, "");
+  return clean && !clean.startsWith("../") ? clean : null;
+}
+
 function parseBody(body: unknown): unknown {
   if (body === undefined || body === null) return undefined;
   if (typeof body !== "string") throw new TypeError("Papr cards send JSON bodies only");
@@ -72,13 +81,13 @@ export async function tunnelRequest(
   method: string,
   path: string,
   body?: unknown,
-): Promise<{ status: number; body: unknown }> {
+): Promise<{ status: number; body: unknown; contentType?: string }> {
   const m = method.toUpperCase();
   if (m !== "GET" && m !== "POST") throw new TypeError(`${m} is not available in Papr cards`);
   const ref = await refOrPromise;
   const r = await callTool(PAPR_API_TOOL, { namespaceId: ref.namespaceId, slug: ref.slug, method: m, path, ...(body === undefined ? {} : { body }) });
-  const sc = r.structuredContent as { status?: number; body?: unknown } | undefined;
-  if (sc && typeof sc.status === "number") return { status: sc.status, body: sc.body };
+  const sc = r.structuredContent as { status?: number; body?: unknown; contentType?: string } | undefined;
+  if (sc && typeof sc.status === "number") return { status: sc.status, body: sc.body, contentType: sc.contentType };
   // Tool-level failure with no HTTP shape (e.g. validation): surface as 502.
   return { status: 502, body: { error: r.content?.[0]?.text ?? "Papr request failed" } };
 }
@@ -87,7 +96,16 @@ export function createTunnelFetch(opts: McpTransportOptions, realFetch: typeof f
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const path = apiPathOf(href, opts.win?.location?.href);
-    if (!path) return realFetch(input, init);
+    if (!path) {
+      const file = opts.appFiles ? appFilePathOf(href) : null;
+      if (!file) return realFetch(input, init);
+      const out = await tunnelRequest(opts.callTool, opts.ref, "GET", file);
+      const ok = out.status < 400 && typeof out.body === "string";
+      return new Response(ok ? (out.body as string) : JSON.stringify(out.body ?? null), {
+        status: out.status,
+        headers: { "content-type": ok ? out.contentType ?? "text/plain" : "application/json" },
+      });
+    }
     const method = init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET");
     const out = await tunnelRequest(opts.callTool, opts.ref, method, path, parseBody(init?.body));
     const text = typeof out.body === "string" ? out.body : JSON.stringify(out.body ?? null);
@@ -160,6 +178,53 @@ export class PollingJobEvents {
 }
 
 /**
+ * Expand view: <img src="./assets/logo.svg"> has nowhere to load from in Claude's sandbox.
+ * Load each app-relative SVG through papr_api and show it from a data: URL (images can't run script).
+ */
+export function swapAppImages(win: typeof globalThis, opts: McpTransportOptions): () => void {
+  const doc = (win as unknown as Window).document;
+  if (!doc) return () => {};
+  const cache = new Map<string, Promise<string | null>>();
+  const load = (file: string): Promise<string | null> => {
+    if (!cache.has(file)) {
+      cache.set(file, tunnelRequest(opts.callTool, opts.ref, "GET", file).then(
+        (r) => (r.status < 400 && typeof r.body === "string" ? "data:image/svg+xml;charset=utf-8," + encodeURIComponent(r.body) : null),
+        () => null,
+      ));
+    }
+    return cache.get(file)!;
+  };
+  const fix = (img: Element): void => {
+    const src = img.getAttribute("src") ?? "";
+    const file = appFilePathOf(src);
+    if (!file || !/\.svg$/i.test(file.split(/[?#]/)[0])) return;
+    void load(file.split(/[?#]/)[0]).then((url) => {
+      if (url && img.getAttribute("src") === src) img.setAttribute("src", url);
+    });
+  };
+  const scan = (root: ParentNode): void => root.querySelectorAll?.("img[src]").forEach(fix);
+  const MO = (win as unknown as { MutationObserver?: typeof MutationObserver }).MutationObserver;
+  const mo = MO
+    ? new MO((records) => {
+        for (const r of records) {
+          if (r.type === "attributes" && r.target instanceof (win as unknown as Window).Element) fix(r.target as Element);
+          r.addedNodes.forEach((n) => {
+            if ((n as Element).tagName === "IMG") fix(n as Element);
+            else scan(n as ParentNode);
+          });
+        }
+      })
+    : null;
+  const start = (): void => {
+    scan(doc);
+    mo?.observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["src"] });
+  };
+  if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start, { once: true });
+  else start();
+  return () => mo?.disconnect();
+}
+
+/**
  * Patch fetch + EventSource on `win`. Idempotent per window. Returns an uninstaller.
  * Must run before app code so module-level fetches are covered.
  */
@@ -178,7 +243,9 @@ export function installMcpTransport(opts: McpTransportOptions): () => void {
   } as unknown as typeof EventSource;
   win.EventSource = Shim;
   win.__paprMcpTransport = true;
+  const stopImages = opts.appFiles ? swapAppImages(win, opts) : () => {};
   return () => {
+    stopImages();
     win.fetch = realFetch;
     win.EventSource = RealEventSource;
     win.__paprMcpTransport = false;

@@ -3,6 +3,7 @@
  * Open browser tabs refresh manually (F5) — same model as Vercel/static hosting.
  */
 import { getServiceSecret } from "../../../core/utils/serviceSecrets.js";
+import { fetchGoogleIdentityToken } from "../../utils/googleIdToken.js";
 
 export interface NotifyCloudAppRevisionInput {
   namespaceId: string;
@@ -45,12 +46,16 @@ export async function notifyCloudAppAccessUpdated(
   const host =
     process.env.PAPR_CLOUD_APPS_HOST?.replace(/\/$/, "") ?? "https://apps.papr.ai";
 
+  const url = `${host}/internal/app-access-updated`;
+  // The app host checks this token next to the key (googleIdToken.ts).
+  const idToken = await fetchGoogleIdentityToken(url);
   try {
-    const response = await fetch(`${host}/internal/app-access-updated`, {
+    const response = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Cloud-App-Host-Key": hostKey,
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       },
       body: JSON.stringify(input),
     });
@@ -83,12 +88,16 @@ export async function notifyCloudAppRevisionUpdated(
   const host =
     process.env.PAPR_CLOUD_APPS_HOST?.replace(/\/$/, "") ?? "https://apps.papr.ai";
 
+  const url = `${host}/internal/app-revision-updated`;
+  // The app host checks this token next to the key (googleIdToken.ts).
+  const idToken = await fetchGoogleIdentityToken(url);
   try {
-    const response = await fetch(`${host}/internal/app-revision-updated`, {
+    const response = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-Cloud-App-Host-Key": hostKey,
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       },
       body: JSON.stringify(input),
     });

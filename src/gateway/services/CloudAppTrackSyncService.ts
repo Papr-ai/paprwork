@@ -48,7 +48,7 @@ import { isLocallyRebuiltAppPath } from "./syncV3/platformGeneratedAppPaths.js";
 import { sameExceptGeneratedAt } from "./cloudSync/contributeChangeSet.js";
 import { decideTrackPullAction } from "./cloudSync/trackPullOnPublishLogic.js";
 import type { InstallDeniedReason } from "./CloudAppInstallService.js";
-import { fetchPublisherRevisionSignedIn } from "./syncV3/checkPublisherUpstreamRevision.js";
+import { fetchPublisherHeadSignedIn, fetchPublisherRevisionSignedIn } from "./syncV3/checkPublisherUpstreamRevision.js";
 import {
   PAPR_APP_CLOUD_REVISION_PATH,
   parseAppCloudRevisionContent,
@@ -737,6 +737,13 @@ export class CloudAppTrackSyncService {
           lineage.source.namespaceId,
           lineage.source.slug,
         ));
+      // The copy is now based on the publisher's latest unless the old base
+      // couldn't be worked out AND files were kept: then those files have no
+      // known base, so the base stays put and the copy keeps showing behind
+      // until a pull can settle them (never a silent overwrite on Publish).
+      const advancesBase = Boolean(
+        upstreamHead && (base || (conflictFiles.length === 0 && failedFiles.length === 0)),
+      );
       await writeLineageFile(appId, this.appsDir, {
         ...lineage,
         schemaVersion: lineage.schemaVersion ?? "1.2.0",
@@ -747,7 +754,7 @@ export class CloudAppTrackSyncService {
         // heldFiles records which, so one held file no longer pins the whole
         // copy to the old base (GrowthZone, Dec 11: 386 of 394 files updated,
         // base left at Dec 4, Publish refused for overlaps already pulled).
-        ...(upstreamHead && (base || (conflictFiles.length === 0 && failedFiles.length === 0))
+        ...(advancesBase && upstreamHead
           ? { baseCommit: upstreamHead }
           : base
             ? { baseCommit: base.sha }
@@ -761,7 +768,10 @@ export class CloudAppTrackSyncService {
             baseSha: base?.sha ?? null,
           }),
         ),
-        ...(upstreamRevision ? { upstreamRevision } : {}),
+        // The fingerprint moves only with the base. Recording it on a pull that
+        // left the base behind is how copies split ("latest seen" = current,
+        // "based on" = old) and stopped offering updates.
+        ...(upstreamRevision && advancesBase ? { upstreamRevision } : {}),
         // The team's databases move with the base: an accepted proposal that
         // added one makes it team data here too (and the draft token goes).
         ...(onTeamData(lineage) && conflictFiles.length === 0 && failedFiles.length === 0 && upstreamHead
@@ -986,6 +996,9 @@ export class CloudAppTrackSyncService {
   /**
    * Poll published revisions and auto-pull track installs when the owner ships.
    */
+  /** appId -> "liveCommit:baseCommit" of the last background pull (no retry loops). */
+  private readonly autoPullAttempted = new Map<string, string>();
+
   async pullTrackAppsOnPublish(): Promise<TrackPullOnPublishResult[]> {
     const index = await getCloudAppLineageService(this.appsDir).buildIndex();
     const results: TrackPullOnPublishResult[] = [];
@@ -1010,16 +1023,27 @@ export class CloudAppTrackSyncService {
       }
 
       // Team/private publishers 403 anonymous revision reads — sign in.
-      const liveRevision = await fetchPublisherRevisionSignedIn(
+      const live = await fetchPublisherHeadSignedIn(
         lineage.source.namespaceId,
         lineage.source.slug,
       );
+      const liveRevision = live?.revision ?? null;
 
       const decision = decideTrackPullAction({
         mode: entry.mode,
         lineage,
         liveRevision,
+        liveCommit: live?.commit ?? null,
       });
+
+      // A pull that couldn't move the base (old base unknown + files kept)
+      // leaves the copy "behind" the same live commit. Pull it once, not on
+      // every heartbeat; a new team commit or Get updates tries again.
+      const attemptKey = live?.commit ? `${live.commit}:${lineage.baseCommit ?? ""}` : null;
+      if (decision.action === "pull" && attemptKey && this.autoPullAttempted.get(appId) === attemptKey) {
+        results.push({ appId, action: "skipped", upstreamRevision: lineage.upstreamRevision ?? null, liveRevision, reason: "already_attempted" });
+        continue;
+      }
 
       if (decision.action === "skip") {
         results.push({
@@ -1031,6 +1055,7 @@ export class CloudAppTrackSyncService {
         continue;
       }
 
+      if (attemptKey) this.autoPullAttempted.set(appId, attemptKey);
       try {
         const syncResult = await this.syncTrackApp(appId);
         results.push({

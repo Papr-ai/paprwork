@@ -366,6 +366,17 @@ export async function writeCloudAppDependenciesFile(
     }
     return;
   }
+  // Same dependencies as the file on disk: leave it alone. Rewriting it only to
+  // move updatedAt made every publish leave an "Edited" file behind (and moved
+  // the app's content revision), so the app never looked published.
+  try {
+    const existing = JSON.parse(await fs.readFile(outputPath, "utf8")) as CloudAppDependenciesFile;
+    const { updatedAt: _a, ...prev } = existing;
+    const { updatedAt: _b, ...next } = deps;
+    if (JSON.stringify(prev) === JSON.stringify(next)) return;
+  } catch {
+    /* no file yet, or unreadable: write it */
+  }
   await fs.writeFile(outputPath, `${JSON.stringify(deps, null, 2)}\n`, "utf8");
 }
 

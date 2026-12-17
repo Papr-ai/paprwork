@@ -225,6 +225,9 @@ async function flushAppNowLocked(
   // frontend never goes live against a table the host would refuse.
   const { assertPrivateTablesPublishable } = await import("../privateTablePublishGate.js");
   await assertPrivateTablesPublishable(path.join(appsRoot, appId));
+  // Someone else's publish is on the web and not here yet: pull first.
+  const { assertWebNotAheadOfLocal } = await import("./publishWebAheadGuard.js");
+  await assertWebNotAheadOfLocal(appId);
 
   let localMigrationsApplied: string[] = [];
   let tursoPushed = false;

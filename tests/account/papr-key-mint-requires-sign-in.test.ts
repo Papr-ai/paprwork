@@ -24,26 +24,41 @@ describe("Papr API key minting needs a sign-in", () => {
     const guard = b.indexOf("options.allowCreate === false");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(b.indexOf("createApiKey("));
-    expect(b).toContain("PaprSignInRequiredError");
+    expect(b).toContain("signInRequired(");
   });
 
   it("an ended session on a background path asks for sign-in, not a silent null", () => {
     const b = body("refreshActiveNamespaceApiKey");
     expect(b).toMatch(/if \(!auth\) \{\s*if \(!input\.allowCreate\)/);
-    expect(b).toContain("PaprSignInRequiredError");
+    expect(b).toContain("throw signInRequired(");
   });
 
   it("a failed session refresh surfaces PAPR_SIGN_IN_REQUIRED", () => {
     const b = body("parseGraphQLWithRefresh");
     expect(b).toContain("refreshSessionToken(");
-    expect(b).toContain("throw new PaprSignInRequiredError(");
+    expect(b).toContain("throw signInRequired(");
+  });
+
+  it("every sign-in-required error also tells main, so a running app shows the notice", () => {
+    expect(src).not.toContain("throw new PaprSignInRequiredError(");
+    const helper = src.slice(src.indexOf("function signInRequired("), src.indexOf("function signInRequired(") + 400);
+    expect(helper).toContain("signInRequiredListener?.()");
+    expect(helper).toContain("return new PaprSignInRequiredError(message)");
+    expect(src).toContain("signInRequiredListener = options?.onSignInRequired");
+  });
+
+  it("main wires the notice and throttles repeats, and a sign-in re-arms it", () => {
+    const main = readFileSync("src/electron/index.cjs", "utf8");
+    expect(main).toContain("onSignInRequired: () => notifyPaprSignInRequired()");
+    expect(main).toMatch(/now - lastPaprSignInNoticeAt < PAPR_SIGN_IN_NOTICE_THROTTLE_MS\) return/);
+    expect(main).toMatch(/lastPaprSignInNoticeAt = 0;\s*if \(gatewayProcess\?\.connected\) gatewayProcess\.send\(\{ type: "PAPR_SIGNED_IN" \}\)/);
   });
 
   it("only an Auth0 rejection (not a 5xx) asks for sign-in", () => {
     const b = body("parseGraphQLWithRefresh");
     expect(b).toContain("instanceof SessionRefreshRejectedError)) throw refreshError");
     const once = body("refreshSessionTokenOnce");
-    expect(once).toMatch(/response\.status === 403[\s\S]*invalid_grant/);
+    expect(once).toContain("isAuth0RefreshRejection(response.status, errorData)");
     expect(once).toContain("rejected ? SessionRefreshRejectedError : Error");
   });
 

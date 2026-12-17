@@ -445,6 +445,7 @@ export function MiniAppPublishBar({
     checkStatus: webSyncCheckStatus,
     lastCheckedAt: webSyncLastCheckedAt,
     publisherUpdatesAvailable: webSyncPublisherUpdatesAvailableRaw,
+    publisherHeldFiles: webSyncPublisherHeldFiles,
     updatesPaused: webSyncUpdatesPausedRaw,
     refresh: webSyncRefresh,
   } = useAppCloudSyncStatus(appId, {
@@ -1018,6 +1019,7 @@ export function MiniAppPublishBar({
           hasUnproposedEdits: collabUnproposed,
           hasUnpublishedEdits: webSyncStatus?.hasLocalChanges === true,
           publisherAhead: webSyncPublisherUpdatesAvailable,
+          heldFiles: isTrackCollaborator ? webSyncPublisherHeldFiles.length : 0,
           updatesPaused: isTrackCollaborator ? webSyncUpdatesPausedRaw : null,
           pullState: upstreamPulling
             ? "pulling"
@@ -1944,6 +1946,8 @@ export function MiniAppPublishBar({
       return runPillVerb("preview", pill.preview);
     }
     if (st.action === "owner_chip") return handlePublishStatusChipClick();
+    // Owner's own app: pull the web's newer version (same as the panel's Get updates).
+    if (st.action === "get_updates" && !copyBar) return void getOwnUpdates();
     if (st.action === "see_publish") return setContributionsOpen(true);
     if (st.action === "propose") return void handleCollaboratorPropose();
     if (st.action === "publish" && !copyBar) return handlePublishStatusChipClick();

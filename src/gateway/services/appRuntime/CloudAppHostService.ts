@@ -3,6 +3,7 @@
  * Deploy standalone via cloud-app-host.ts (apps.papr.ai).
  */
 
+import { isPrivateAppPath } from "./privateAppPaths.js";
 import { randomUUID } from "node:crypto";
 import { proxyOAuthCallback } from "./oauthCallbackProxy.js";
 import type { Express, Request, Response } from "express";
@@ -96,6 +97,7 @@ import {
   invalidateRepoCacheForPublishedApp,
   pinPublishedAppCommit,
   lookupCachedSlugForApp,
+  resolveAppServedCommit,
   invalidateRepoCacheForNamespace,
   validateCachedAccess,
 } from "./cloudAppHostCache.js";
@@ -114,6 +116,7 @@ import {
   readShareTokenFromCookie,
   resolveCloudAuthReturnToFromRequest,
 } from "./cloudAppHostCookies.js";
+import { respondIfCookieSessionDead, respondIfSessionEnded } from "./cloudAppHostSessionEnded.js";
 import {
   ensurePublishedAppRootTrailingSlash,
   injectPublishedAppBaseHref,
@@ -1193,6 +1196,7 @@ export class CloudAppHostService {
       });
       res.json({ location: { kind: "cloud" }, url });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -1243,6 +1247,7 @@ export class CloudAppHostService {
       );
       res.json({ files: visible });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -1644,6 +1649,8 @@ export class CloudAppHostService {
 
       const trimmedAppId = requestedAppId?.trim() || undefined;
       const access = await this.resolveAccess(req, trimmedAppId);
+      // A dead session reads as "no access"; tell the app to sign in again instead.
+      if (!access?.canRead && (await respondIfCookieSessionDead(req, res))) return;
       const caller = this.callerFor(req, runtimeAuth, access);
       const loggedIn = caller.loggedIn;
       const appId = trimmedAppId ?? access?.appId;
@@ -1657,6 +1664,7 @@ export class CloudAppHostService {
         }),
       );
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -1782,6 +1790,7 @@ export class CloudAppHostService {
       });
       res.json({ sources });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -2779,6 +2788,7 @@ export class CloudAppHostService {
       const { jobs, count } = await listRuntimeJobs(runtimeAuth);
       res.json({ jobs, count });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -2877,6 +2887,7 @@ export class CloudAppHostService {
       }
       res.json(job);
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -3212,6 +3223,7 @@ export class CloudAppHostService {
       invalidateRepoCacheForNamespace(event.namespaceId);
       res.json({ ok: true, appId: event.appId, cacheInvalidated: true });
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -3487,8 +3499,10 @@ export class CloudAppHostService {
         };
       }
 
-      res.json(schemaPayload);
+      const commit = await resolveAppServedCommit(runtimeAuth);
+      res.json(commit ? { ...schemaPayload, commit } : schemaPayload);
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err)) return;
       res.status(500).json({ error: (err as Error).message });
     }
   }
@@ -3512,7 +3526,7 @@ export class CloudAppHostService {
         return;
       }
 
-      if (requestedPath === "backend" || requestedPath.startsWith("backend/")) {
+      if (isPrivateAppPath(requestedPath)) {
         res.status(404).send("Not found");
         return;
       }
@@ -3596,6 +3610,7 @@ export class CloudAppHostService {
 
       await this.sendAppFile(req, res, runtimeAuth, requestedPath, access);
     } catch (err) {
+      if (await respondIfSessionEnded(req, res, err, { html: isPublishedPageRequest(requestedPath) })) return;
       res.status(500).send((err as Error).message);
     }
   }

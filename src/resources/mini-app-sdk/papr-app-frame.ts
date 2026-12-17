@@ -5,6 +5,8 @@
  * code, so by the time the app runs:
  *   - fetch('/api/…') and EventSource('/api/jobs/events') go through papr_api as the user
  *     (papr-mcp-transport), exactly like on apps.papr.ai
+ *   - the app's own files (fetch('./content/x.html'), <img src="./assets/logo.svg">) load through
+ *     papr_api too, with the same access check as apps.papr.ai
  *   - localStorage/sessionStorage work even in an opaque sandboxed frame (in-memory fallback)
  *   - the frame reports its height and follows the host's light/dark theme
  *   - a small Refresh button reloads the app with fresh data (hosts have no reload control)
@@ -93,7 +95,7 @@ export function startAppFrame(win: typeof globalThis = globalThis): McpHostBridg
   // After a Refresh the host won't resend the tool result: reuse the app we were showing.
   const cached = savedRef(win);
   if (cached) resolveRef(cached);
-  installMcpTransport({ callTool: (name, args) => bridge.callTool(name, args), ref, win });
+  installMcpTransport({ callTool: (name, args) => bridge.callTool(name, args), ref, win, appFiles: true });
   const theme = (t?: string): void => {
     const root = (win as unknown as Window).document?.documentElement;
     if (root) root.dataset.theme = t === "dark" ? "dark" : "light";

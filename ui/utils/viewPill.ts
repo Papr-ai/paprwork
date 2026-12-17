@@ -71,6 +71,15 @@ const NOT_ON_WEB: PillStatus = {
   hint: "Some of Live on this computer hasn't reached the web yet, so others don't see it. Open to send it.",
 };
 
+/** Someone published a newer version than this computer has. */
+const UPDATE_READY: PillStatus = {
+  label: "Newer version",
+  tone: "warn",
+  verb: "Get updates",
+  action: "get_updates",
+  hint: "Someone published a newer version. Get updates brings it to this computer; your edits are kept.",
+};
+
 /** Blue only when there's something to press; in-progress and FYI stay grey. */
 function tone(t: PublishBarChipTone, hasVerb: boolean): PillTone {
   if (hasVerb && t !== "ok") return "warn";
@@ -83,7 +92,7 @@ const LIVE_WORDS: Array<[RegExp, string | null]> = [
   [/^Last publish failed|^Publish failed/, "Publish failed"],
   [/^Update conflicts/, "Conflicts"],
   [/^Updates paused/, "Updates paused"],
-  [/^Publisher has updates|^Newer version on web/, "Update ready"],
+  [/^Publisher has updates|^Newer version on web/, "Newer version"],
   [/^Getting updates/, "Updating…"],
   [/^Publishing/, "Publishing…"],
   [/^Checking/, "Checking…"],
@@ -184,10 +193,22 @@ export function resolveViewPill(input: ViewPillInput): ViewPillModel {
   } else {
     // Owner: edits are Preview's ("Not published yet"); Live keeps whatever
     // else the publish chip knew (failed publish, update, conflict, sync off).
+    // A newer version on the web blocks Publish until you take it, so the
+    // button you see is the one that works: Get updates, on both views.
+    const updateReady = input.ownerLive && /^Newer version on web/.test(ownerChip.label);
     if (input.ownerHasUnpublished) {
-      preview = { label: "Not published yet", tone: "warn", verb: "Publish", action: "publish" };
+      preview = updateReady
+        ? {
+            label: "Not published yet",
+            tone: "warn",
+            verb: "Get updates",
+            action: "get_updates",
+            hint: "Someone published a newer version. Get it first (your edits are kept), then publish on top of it.",
+          }
+        : { label: "Not published yet", tone: "warn", verb: "Publish", action: "publish" };
     }
     if (!input.ownerLive) live = { label: "Local only", tone: "idle", hint: "Not on the web yet. Publish to share it." };
+    else if (updateReady) live = UPDATE_READY;
     else if (/^Unpublished changes/.test(ownerChip.label)) live = NOT_ON_WEB;
     else live = liveStatus(ownerChip.label, ownerChip.tone, undefined, "owner_chip") ?? UP_TO_DATE;
   }

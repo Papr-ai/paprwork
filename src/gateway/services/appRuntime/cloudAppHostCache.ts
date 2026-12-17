@@ -12,6 +12,7 @@ import type {
 } from "./types.js";
 import { fetchRuntimeRepoFile, fetchRuntimeRepoCredentials } from "./memoryRuntimeClient.js";
 import { isDirectGithubRepoFetchEnabled } from "./cloudAppHostDirectGithub.js";
+import { isAppRepoRootPath } from "../cloudSync/cloudGitClone.js";
 import {
   fetchGithubBranchHead,
   fetchGithubCommitTree,
@@ -453,6 +454,24 @@ function normalizeAppPath(relativePath: string): string {
 export async function resolveAppContentRevision(auth: AppRuntimeRouteAuth): Promise<string | null> {
   try {
     return (await getAppCommitTree(auth))?.tree.revision ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The commit being served, when the app has its own repo (Sync V3). This is the
+ * team's current version: a collaborator copy compares it with the commit it
+ * is based on. Null for legacy namespace repos (every app shares one history,
+ * so another app's publish would move it) or when the head is unknown.
+ */
+export async function resolveAppServedCommit(auth: AppRuntimeRouteAuth): Promise<string | null> {
+  try {
+    if (!isDirectGithubRepoFetchEnabled()) return null;
+    const credentials = await getRepoCredentials(auth);
+    if (!credentials || !isAppRepoRootPath(credentials.repoPath)) return null;
+    const ref = await resolveRepoRef(auth, credentials);
+    return ref && FULL_SHA.test(ref) ? ref.toLowerCase() : null;
   } catch {
     return null;
   }

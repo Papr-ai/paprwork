@@ -15,6 +15,7 @@
  */
 
 import { app, ipcMain, BrowserWindow, shell, dialog } from "electron";
+import { isAuth0RefreshRejection } from "../../core/utils/auth0RefreshRejection.js";
 import {
   decideHandoffAccount,
   handoffLanding,
@@ -30,6 +31,7 @@ import {
 } from "./paprHandoff.js";
 import { CustomKeysStorage, SettingsStorage } from "../../core/storage/index.js";
 import { invalidateKeyCache } from "./customKeys.js";
+import { invalidatePaprIdentityKeys } from "./paprIdentityKeys.js";
 import { pickUsableApiKey } from "../../core/papr/apiKeyProbe.js";
 import {
   activatePaprWorkspaceLocally,
@@ -64,6 +66,7 @@ import {
   updateWorkspaceMemberRole,
 } from "./paprWorkspaceTeam.js";
 import { registerPaprBillingHandlers } from "./paprBilling.js";
+import { endParseSession } from "../../gateway/services/appRuntime/endParseSession.js";
 import { coalesce, parseFetch } from "./parseTransport.js";
 import * as crypto from "crypto";
 import path from "node:path";
@@ -730,6 +733,7 @@ async function refreshSessionTokenOnce(
     throw new SessionRefreshRejectedError("No refresh token available — user must re-login");
   }
 
+  const currentSessionToken = await customKeysStorage.getKeyByName("PAPR_SESSION_TOKEN");
   console.log("[PaprLogin] Refreshing session token via Auth0...");
 
   const response = await fetch(`https://${AUTH0_DOMAIN}/oauth/token`, {
@@ -739,16 +743,18 @@ async function refreshSessionTokenOnce(
       grant_type: "refresh_token",
       client_id: AUTH0_CLIENT_ID,
       refresh_token: refreshToken,
+      // Keep this device's own Parse session. Without it Auth0 hands back the
+      // account's newest session, so signing out elsewhere would end this one.
+      ...(currentSessionToken ? { papr_session_token: currentSessionToken } : {}),
     }),
   });
 
   if (!response.ok) {
     const errorData = (await response.json().catch(() => ({}))) as Record<string, string>;
     // If refresh token is revoked/expired, clear it so we don't retry endlessly
-    const rejected =
-      response.status === 403 ||
-      response.status === 401 ||
-      errorData.error === "invalid_grant";
+    // 401/403/invalid_grant, or our Auth0 action's access_denied/session_ended
+    // (which Auth0 sends as HTTP 500). A plain 5xx stays temporary.
+    const rejected = isAuth0RefreshRejection(response.status, errorData);
     if (rejected) {
       const meta = await customKeysStorage.getKeyMetadataByName("PAPR_REFRESH_TOKEN");
       if (meta) await customKeysStorage.deleteKey(meta.id);
@@ -790,6 +796,8 @@ async function refreshSessionTokenOnce(
     name: "PAPR_SESSION_TOKEN",
     value: newSessionToken,
   });
+  // The gateway caches the old token for the life of the process.
+  invalidatePaprIdentityKeys(invalidateKeyCache);
 
   const profile = settingsStorage.getPaprProfile();
   if (profile) {
@@ -833,7 +841,7 @@ async function parseGraphQLWithRefresh(
         // token: only a fresh sign-in can recover. A 5xx or network error is
         // temporary and must not tell the person to sign in again.
         if (!(refreshError instanceof SessionRefreshRejectedError)) throw refreshError;
-        throw new PaprSignInRequiredError(
+        throw signInRequired(
           `Your Papr session ended. Sign in again to continue. (${refreshError.message})`,
         );
       }
@@ -2375,6 +2383,21 @@ export class PaprSignInRequiredError extends Error {
   }
 }
 
+/** Set by main: raises the "Sign in to Papr again" notice. */
+let signInRequiredListener: (() => void) | undefined;
+
+/**
+ * Build the error for a confirmed "only a fresh sign-in fixes it" state and tell
+ * main right away, so a running app shows the notice even when the caller
+ * swallows the error (profile refresh, workspace list, background prefetch).
+ * Only call this for confirmed states: a refused Auth0 refresh, a revoked key,
+ * no stored session. Never for a 5xx or network error.
+ */
+function signInRequired(message: string): PaprSignInRequiredError {
+  try { signInRequiredListener?.(); } catch { /* notice is best effort */ }
+  return new PaprSignInRequiredError(message);
+}
+
 async function resolveOrgApiKey(
   sessionToken: string,
   userId: string,
@@ -2425,7 +2448,7 @@ async function resolveOrgApiKey(
   // paths (startup sync, 401 recovery) must not, or a key an admin revoked
   // comes straight back with nobody approving it.
   if (options.allowCreate === false) {
-    throw new PaprSignInRequiredError(
+    throw signInRequired(
       existingKeys.length > 0
         ? "Your Papr API key was revoked. Sign in again to continue."
         : "No Papr API key for this workspace. Sign in again to continue.",
@@ -2974,7 +2997,7 @@ async function refreshActiveNamespaceApiKey(input: {
   );
   if (!auth) {
     if (!input.allowCreate) {
-      throw new PaprSignInRequiredError(
+      throw signInRequired(
         "Your Papr session ended. Sign in again to continue.",
       );
     }
@@ -3724,7 +3747,7 @@ async function finalizeLoginWithProvisioning(
     );
     trackLoginStep("gateway_switch_failed", { error: workspaceResult.error });
   }
-  invalidateKeyCache("PAPR_API_KEY");
+  invalidatePaprIdentityKeys(invalidateKeyCache);
 
   await syncProfileToGatewaySettings(
     email || "",
@@ -4047,9 +4070,12 @@ export function initializePaprLoginIPC(
     trackLoginEvent?: LoginTelemetryTracker;
     /** Main window, created or shown if needed. Hand-offs land here, never in a preview window. */
     getMainWindow?: () => Promise<BrowserWindow | null> | BrowserWindow | null;
+    /** Raise the "Sign in to Papr again" notice (main throttles repeats). */
+    onSignInRequired?: () => void;
   },
 ) {
   trackLoginEvent = options?.trackLoginEvent;
+  signInRequiredListener = options?.onSignInRequired;
   mainWindowProvider = options?.getMainWindow;
   void restorePkceFromDisk().then(() =>
     rearmPendingLoopbackLogin(customKeysStorage, settingsStorage),
@@ -4459,6 +4485,9 @@ export function initializePaprLoginIPC(
   ipcMain.handle("papr:logout", async () => {
     try {
       stopPaprAuthCallbackServer();
+      // End the Parse session on the server first, so a copied token stops
+      // working too. Best effort: sign-out still completes if this fails.
+      await endParseSession(await customKeysStorage.getKeyByName("PAPR_SESSION_TOKEN"));
       const keys = await customKeysStorage.listKeys();
 
       for (const key of keys) {
@@ -4467,8 +4496,8 @@ export function initializePaprLoginIPC(
         }
       }
 
-      // Invalidate Gateway's cached PAPR_API_KEY so it stops using the old key
-      invalidateKeyCache("PAPR_API_KEY");
+      // Drop the gateway's cached sign-in keys (API key AND session token)
+      invalidatePaprIdentityKeys(invalidateKeyCache);
 
       // Clear PKCE state
       clearInMemoryPkceState();

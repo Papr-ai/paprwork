@@ -27,6 +27,8 @@ import {
 } from "../utils/appCloudSyncFocusRefresh";
 import { isWorkspaceSwitchReloading } from "../lib/workspaceSwitchReload";
 
+const EMPTY_HELD: string[] = [];
+
 const GATEWAY =
   typeof import.meta !== "undefined" && import.meta.env?.VITE_GATEWAY_PORT
     ? `http://${import.meta.env.VITE_GATEWAY_HOST || "localhost"}:${import.meta.env.VITE_GATEWAY_PORT || "18789"}`
@@ -228,6 +230,8 @@ export function useAppCloudSyncStatus(
   applyRemoteUpdates: () => Promise<void>;
   /** Track-mode installs: publisher has newer code than last upstream sync. */
   publisherUpdatesAvailable: boolean;
+  /** Track-mode installs: files kept local by an earlier update, awaiting a decision. */
+  publisherHeldFiles: string[];
   /** Track-mode installs: publisher stopped sharing (updates paused, with why). */
   updatesPaused: { reason: string; at?: string } | null;
 } {
@@ -340,9 +344,20 @@ export function useAppCloudSyncStatus(
         publisherUpdatesAvailable: body.publisherUpdatesAvailable,
         publisherLiveRevision: body.publisherLiveRevision ?? null,
         storedUpstreamRevision: body.storedUpstreamRevision ?? null,
+        heldFiles: Array.isArray(body.heldFiles) ? body.heldFiles : [],
         pendingUpdate: body.pendingUpdate ?? null,
         updatesPaused: body.updatesPaused ?? null,
       });
+      // This IS the live check. Tab open sets liveSyncPending and calls this
+      // directly (no full refresh), so without clearing it here a "newer
+      // version on web" answer stayed suppressed until a manual refresh.
+      setLiveSyncPending(false);
+      // No cached sync status yet (first open on this desktop, or cache
+      // cleared): the bar has nothing to merge this answer into, so it would
+      // keep saying "Up to date". Load the status once, only when there's news.
+      if (body.upToDate === false && !hasLoadedOnceRef.current) {
+        void refreshRef.current?.(false);
+      }
     } catch {
       // Non-blocking metadata check
     }
@@ -703,6 +718,7 @@ export function useAppCloudSyncStatus(
     pullUpdates,
     applyRemoteUpdates,
     publisherUpdatesAvailable: remoteCodeCheck?.publisherUpdatesAvailable ?? false,
+    publisherHeldFiles: remoteCodeCheck?.heldFiles ?? EMPTY_HELD,
     updatesPaused: remoteCodeCheck?.updatesPaused ?? null,
   };
 }

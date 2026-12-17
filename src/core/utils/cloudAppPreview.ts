@@ -312,6 +312,13 @@ export function buildPreviewLandingHtml(
     </section>
   </main>
   <footer class="foot">Built on <a class="foot-papr" href="https://papr.ai" target="_blank" rel="noopener noreferrer">${PAPR_LOGO_MARK}<span>Papr</span></a></footer>
+  <script>
+    // Sign-in opens a new tab only when this gate is framed (desktop preview, cards):
+    // Auth0 refuses to load in an iframe. In a normal browser tab, stay in this tab.
+    if (window.top === window.self) {
+      document.querySelectorAll(".gate [target=_blank]").forEach(function (el) { el.removeAttribute("target"); });
+    }
+  </script>
 </body>
 </html>`;
 }
