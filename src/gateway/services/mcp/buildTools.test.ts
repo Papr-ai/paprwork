@@ -55,16 +55,20 @@ describe("build tools", () => {
 });
 
 describe("build card", () => {
-  it("papr_build_app opens the build card; the card may poll papr_build_status", async () => {
+  it("one card per run: papr_build_app opens it, Claude's status check draws none, the card polls an app-only tool", async () => {
     const server = new McpServer({ name: "t", version: "0" });
     registerBuildTools(server, { start: async () => ({ runId: RID, chatId: "claude-1", status: "running" }), get: async () => ({ runId: RID, chatId: "claude-1", status: "running" }) }, { cardUri: "ui://papr/card/build.x.html" });
     const [a, b] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: "c", version: "0" });
     await Promise.all([server.connect(a), client.connect(b)]);
     const tools = (await client.listTools()).tools;
-    const meta = (n: string) => (tools.find((t) => t.name === n)!._meta as { ui: { resourceUri: string; visibility?: string[] } }).ui;
-    expect(meta("papr_build_app").resourceUri).toBe("ui://papr/card/build.x.html");
-    expect(meta("papr_build_status").visibility).toEqual(["model", "app"]);
+    const meta = (n: string) => (tools.find((t) => t.name === n)?._meta as { ui?: { resourceUri: string; visibility?: string[] } } | undefined)?.ui;
+    expect(meta("papr_build_app")!.resourceUri).toBe("ui://papr/card/build.x.html");
+    expect(meta("papr_build_status")).toBeUndefined();
+    // Hosts hide app-only tools from the model; listTools here is the raw server view.
+    expect(meta("papr_build_card_status")!.visibility).toEqual(["app"]);
+    const started = await client.callTool({ name: "papr_build_app", arguments: { request: "a to-do app" } });
+    expect((started.content as { text: string }[])[0].text).toMatch(/Don't call papr_build_status to poll/);
   });
 });
 

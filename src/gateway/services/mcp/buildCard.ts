@@ -5,7 +5,7 @@
  * "Expand", which opens the whole app right here, fullscreen when the host allows it (same as the
  * live papr_open_app card). It never posts a chat message: a click is not something the user said. "How Pen built it" flips to the receipt and back.
  *
- * Live updates: the card polls papr_build_status through the host (tools/call), every 3 s while
+ * Live updates: the card polls papr_build_card_status (app-only) through the host (tools/call), every 3 s while
  * running. Cards make no network calls of their own (connect-src stays empty).
  * Plain JSON-RPC over postMessage (MCP Apps), no SDK, same as the apps card.
  */
@@ -51,7 +51,9 @@ function render() {
   const acts = [];
   if (done) {
     $("pc-body").innerHTML = flipped ? renderBuild(run, { receipt: true })
-      : '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready.</p>" + (run.message ? '<p class="pc-mu">' + bvEsc(run.message.split("\n")[0].slice(0, 240)) + "</p>" : "");
+      // "Ready" only when Pen actually made an app; otherwise show Pen's answer (research runs, or a run that stopped early).
+      : (app.appId || app.published ? '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready.</p>" : "") +
+        (run.message ? '<p class="pc-mu">' + bvEsc(run.message.split("\n\n")[0].slice(0, 400)) + "</p>" : "");
     if ((run.progress?.items || []).length) acts.push('<button class="pc-link" data-act="flip">' + (flipped ? "Back to the app" : "How Pen built it") + "</button>");
     // Same buttons as the live papr_open_app card: Expand (the app, in this chat) + Open in {app}.
     if (app.title) acts.push('<button class="pc-open pc-solid" data-act="here">Expand</button>');
@@ -69,7 +71,7 @@ async function poll() {
   clearTimeout(timer);
   if (!run || run.status !== "running") return;
   try {
-    const r = await request("tools/call", { name: "papr_build_status", arguments: { runId: run.runId } });
+    const r = await request("tools/call", { name: "papr_build_card_status", arguments: { runId: run.runId } });
     if (r?.structuredContent?.runId) { run = { ...run, ...r.structuredContent }; render(); }
   } catch {}
   if (run.status === "running") timer = setTimeout(poll, document.hidden ? ${POLL_MS} * 4 : ${POLL_MS});
@@ -172,7 +174,7 @@ request("ui/initialize", { appInfo: { name: "papr-build", version: "1.0.0" }, ap
 const EXTRA_CSS = `.pc-link{border:0;background:none;color:var(--pc-ac);font:inherit;font-size:12px;cursor:pointer;padding:0;margin-right:auto}`;
 
 export function renderBuildCardHtml(): string {
-  const frame = frameHtml().replace('<p class="pc-mu">Loading…</p>', '<p class="pc-mu">Starting Pen…</p>');
+  const frame = frameHtml().replace('<p class="pc-mu">Loading…</p>', '<p class="pc-mu">Getting ready…</p>');
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>${CARD_CSS}${BUILD_CSS}${EXTRA_CSS}</style></head><body>
 ${frame}
