@@ -252,7 +252,6 @@ export const MODEL_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
   "minimax/minimax-m3": 1_048_576,
   "mistralai/mistral-large-4-0": 1_048_576,
   "nvidia/nemotron-3.5-lightning": 1_048_576,
-  "deepseek/deepseek-v4.1-flash-1214": 1_048_576,
   "qwen/qwen4-35b-a3b": 1_048_576,
   "minimax/minimax-m3.1-flash": 1_048_576,
   "mistralai/mistral-5-flash": 1_048_576,

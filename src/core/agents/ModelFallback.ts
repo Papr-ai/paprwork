@@ -379,14 +379,6 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
       supportsVision: false,
     },
     {
-      id: "deepseek/deepseek-v4.1-flash-1214",
-      name: "DeepSeek V4.1 Flash (Dec)",
-      provider: "openrouter",
-      contextWindow: 1048576,
-      supportsThinking: true,
-      supportsVision: true,
-    },
-    {
       id: "qwen/qwen4-35b-a3b",
       name: "Qwen4 35B",
       provider: "openrouter",

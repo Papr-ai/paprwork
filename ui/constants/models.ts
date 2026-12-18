@@ -308,17 +308,6 @@ export const CHAT_MODELS: AIModel[] = [
     requiresApiKey: "PAPR_API_KEY",
   },
   {
-    id: "deepseek/deepseek-v4.1-flash-1214",
-    name: "DeepSeek V4.1 Flash (Dec)",
-    provider: "openrouter",
-    description: "Newest cheap DeepSeek — 1M context, vision",
-    group: "OpenRouter (via Papr)",
-    supportsThinking: true,
-    reasoning: { effort: "medium" },
-    maxTokens: 131072,
-    requiresApiKey: "PAPR_API_KEY",
-  },
-  {
     id: "qwen/qwen4-35b-a3b",
     name: "Qwen4 35B",
     provider: "openrouter",
