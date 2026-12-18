@@ -965,7 +965,8 @@ export async function* orchestrateModelStream(
           sanitizedResult &&
           typeof sanitizedResult === "object" &&
           "error" in (sanitizedResult as Record<string, unknown>);
-        Promise.all([
+        // Failures only: successes are counted on paprwork_agent_turn_completed.
+        if (isToolError) Promise.all([
           import("../gatewayTelemetry.js"),
           import("../../../core/telemetry/toolCallTelemetry.js"),
         ]).then(([{ getGatewayTelemetry }, { toolFailureTelemetry }]) => {
