@@ -1,6 +1,7 @@
 /**
- * window.electronAPI for apps.papr.ai Settings: the parts the Profile and Brand screens call,
- * answered from the account on the server. Sign-in and sign-out are the site's own (/auth/*).
+ * window.electronAPI for apps.papr.ai Settings: the methods the Profile, Brand, Team and Billing
+ * screens call, answered by /settings-api with the visitor's session. Sign-in and sign-out are the
+ * site's own (/auth/*). Stripe pages open in this tab (the desktop opens them in the browser).
  * Anything not wired yet answers { success: false } with a plain reason instead of throwing.
  */
 import { gateway } from "./webGateway";
@@ -12,6 +13,16 @@ const noop = () => {};
 async function rpc<T>(type: string, payload?: unknown): Promise<T> {
   return (await gateway.send(type, payload)).data as T;
 }
+/** Team/Billing calls already answer { success, ... }; transport errors become the same shape. */
+type Answer = { success: boolean; error?: string; url?: string; [k: string]: unknown };
+const call = (type: string) => (payload?: unknown): Promise<Answer> =>
+  rpc<Answer>(type, payload ?? {}).catch((e: Error) => ({ success: false, error: e.message }));
+/** Ask for a Stripe URL, then go there. */
+const go = (type: string) => async (payload?: unknown) => {
+  const r = await call(type)(payload);
+  if (r.success && typeof r.url === "string") window.location.assign(r.url);
+  return r;
+};
 
 type Profile = { userId: string; email: string; displayName?: string; profileImage?: string; authenticatedAt: string };
 let me: Promise<{ success: boolean; profile?: Profile; error?: string }> | null = null;
@@ -33,6 +44,28 @@ const papr = new Proxy({
       .catch((e: Error) => ({ success: false, error: e.message })),
   startLogin: async () => { window.location.href = `/auth/login?returnTo=${encodeURIComponent("/settings")}`; return { success: true }; },
   logout: async () => { window.location.href = "/auth/logout?returnTo=%2F"; return { success: true }; },
+
+  // Team: the selected workspace (switching stays on the desktop for now).
+  listOrganizations: call("team:list-organizations"),
+  listAllNamespaces: call("team:list-namespaces"),
+  listWorkspaceMembers: call("team:list-members"),
+  inviteWorkspaceMember: (email: string) => call("team:invite")({ email }),
+  updateWorkspaceMemberRole: call("team:update-role"),
+
+  // Billing
+  getPlanSummary: call("billing:plan-summary"),
+  openBillingPortal: (input?: string | { section?: string; stripeCustomerId?: string }) =>
+    go("billing:portal-url")(typeof input === "string" ? { section: input } : input ?? {}),
+  startCreditsCheckout: go("billing:credits-checkout-url"),
+  startExpertBuildCheckout: go("billing:expert-build-checkout-url"),
+  getBuilderSeats: call("billing:builder-seats"),
+  setBuilder: call("billing:set-builder"),
+  requestMember: call("billing:request-member"),
+  decideMemberRequest: call("billing:decide-member-request"),
+  setMemberPolicy: call("billing:set-member-policy"),
+  setMemberCap: call("billing:set-member-cap"),
+  subscribeDeveloperPlan: call("billing:subscribe-developer"),
+  setMeteredBilling: (enabled: boolean) => call("billing:set-metered")({ enabled }),
 } as Record<string, unknown>, {
   // onLoginSuccess / removeXListener and friends: nothing to listen to on the web.
   get: (t, k: string) => (k in t ? t[k] : /^(on|remove)[A-Z]/.test(k) ? noop : notYet),
@@ -43,5 +76,12 @@ export function installWebElectronApi(): void {
     papr,
     // Keys move to the vault in the Connectors PR; until then the Profile chips read "Connect".
     customKeys: { list: async () => [], getVaultContext: async () => ({ organizationId: null, isLocalVault: false }) },
+    // Contact links (Expert Build, Enterprise) open in a new tab.
+    system: {
+      invoke: async (channel: string, url: unknown) => {
+        if (channel === "shell.openExternal" && typeof url === "string") window.open(url, "_blank", "noopener");
+        return { success: channel === "shell.openExternal" };
+      },
+    },
   };
 }

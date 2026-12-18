@@ -7,11 +7,13 @@ import type { SettingsTab } from "../../types/settings";
 import { SETTINGS_NAV } from "../../components/Settings/settingsNav";
 import { ProfileTab } from "../../components/Settings/ProfileTab";
 import { BrandTab } from "../../components/Settings/BrandTab";
+import { BillingTab } from "../../components/Settings/BillingTab";
+import { PaprLoginSection } from "../../components/Settings/PaprLoginSection";
 import { openInDesktop } from "../desktop";
 
 /** Built for the web so far, in nav order. The rest arrive one PR at a time. */
 export const WEB_TABS: SettingsTab[] = ["profile", "models", "connections", "team", "brand", "billing"];
-const LIVE = new Set<SettingsTab>(["profile", "brand"]);
+const LIVE = new Set<SettingsTab>(["profile", "team", "brand", "billing"]);
 
 const fromHash = (): SettingsTab => {
   const t = window.location.hash.replace(/^#/, "") as SettingsTab;
@@ -62,7 +64,11 @@ export function WebSettings() {
       </aside>
       <div className="settings-view__main"><div className="settings-view__content">
         {tab === "profile" && <ProfileTab />}
+        {tab === "team" && (
+          <div className="settings-content"><PaprLoginSection view="team" /></div>
+        )}
         {tab === "brand" && <BrandTab />}
+        {tab === "billing" && <BillingTab />}
         {!LIVE.has(tab) && <Soon label={label} />}
       </div></div>
     </div>

@@ -59,7 +59,7 @@ describe("web Settings page", () => {
   });
 
   it("a tab not on the web yet points to the desktop app", () => {
-    window.location.hash = "team";
+    window.location.hash = "models";
     render(<WebSettings />);
     expect(screen.getByText(/coming to the web soon/)).toBeTruthy();
   });
