@@ -312,18 +312,11 @@ export async function executeToolCall(
     const result = sanitizeToolOutput(rawResult, apiKeys);
 
 
-    import("../gatewayTelemetry.js").then(({ getGatewayTelemetry }) => {
-      void import("../../../core/telemetry/toolCallTelemetry.js").then(({ toolFailureTelemetry }) => {
-        const r = result as Record<string, unknown> | null;
-        const failed = !!r && typeof r === "object" && ("error" in r || r.success === false);
-        // Failures only: successes are counted on paprwork_agent_turn_completed.
-        if (!failed) return;
-        getGatewayTelemetry().trackFireAndForget("paprwork_tool_called", {
-          tool_name: toolCall.toolName,
-          success: false,
-          ...toolFailureTelemetry(toolCall.toolName, result),
-        });
-      });
+    import("../../../core/telemetry/toolCallTelemetry.js").then(async ({ toolCalledEvent }) => {
+      const ev = toolCalledEvent(toolCall.toolName, result);
+      if (!ev) return;
+      const { getGatewayTelemetry } = await import("../gatewayTelemetry.js");
+      getGatewayTelemetry().trackFireAndForget("paprwork_tool_called", ev);
     }).catch(() => {});
 
     return {
