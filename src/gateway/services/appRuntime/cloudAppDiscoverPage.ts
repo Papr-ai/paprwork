@@ -14,6 +14,7 @@ import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { getCloudAppHostKey, runtimeFetch } from "./memoryRuntimeClient.js";
 import { getCloudAppPublicBaseUrl } from "./CloudAppPreviewService.js";
 import { registerFocusRoutes } from "./cloudAppFocusRoutes.js";
+import { registerSettingsRoutes } from "./cloudAppSettingsRoutes.js";
 import { registerBuildRoutes } from "./cloudAppBuildPage.js";
 import { FAVICON_SVG, buildDiscoverHtml, buildRobotsTxt, buildSitemapXml, type DiscoverView } from "./cloudAppDiscoverHtml.js";
 
@@ -156,13 +157,13 @@ function loadAsset(file: string): Buffer | null {
   return buf;
 }
 
-/** The Focus bundle from scripts/build-focus-web.mjs. Read once; a missing bundle is a 404, not a crash. */
-function loadFocusAsset(file: string): Buffer | null {
-  const key = `focus-web/${file}`;
+/** The Focus / Settings bundles (scripts/build-*-web.mjs). Read once; a missing bundle is a 404, not a crash. */
+function loadWebAsset(dir: "focus-web" | "settings-web", file: string): Buffer | null {
+  const key = `${dir}/${file}`;
   if (assetCache.has(key)) return assetCache.get(key)!;
   const here = path.dirname(fileURLToPath(import.meta.url));
   let buf: Buffer | null = null;
-  for (const p of [path.join(here, "../../../resources/focus-web", file), path.join(process.cwd(), "dist/resources/focus-web", file)]) {
+  for (const p of [path.join(here, "../../../resources", dir, file), path.join(process.cwd(), "dist/resources", dir, file)]) {
     try { buf = fs.readFileSync(p); break; } catch { /* next */ }
   }
   assetCache.set(key, buf);
@@ -173,13 +174,13 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
   const render = async (req: Request, res: Response, view: DiscoverView, focus?: { ns: string; slug: string }) => {
     try {
       const sessionToken = session.getSessionToken(req);
-      if ((view === "mine" || view === "focus") && !focus && !sessionToken) {
-        res.redirect(302, `/auth/login?returnTo=${encodeURIComponent(view === "mine" ? "/my-apps" : "/")}`);
+      if ((view === "mine" || view === "focus" || view === "settings") && !focus && !sessionToken) {
+        res.redirect(302, `/auth/login?returnTo=${encodeURIComponent(view === "mine" ? "/my-apps" : view === "settings" ? "/settings" : "/")}`);
         return;
       }
       const [apps, mine, profile] = await Promise.all([
-        view === "focus" ? Promise.resolve([] as DiscoverEntry[]) : fetchDiscoverEntries(),
-        sessionToken && view !== "focus" ? fetchMyApps(sessionToken) : Promise.resolve(null),
+        view === "focus" || view === "settings" ? Promise.resolve([] as DiscoverEntry[]) : fetchDiscoverEntries(),
+        sessionToken && view !== "focus" && view !== "settings" ? fetchMyApps(sessionToken) : Promise.resolve(null),
         sessionToken ? fetchDiscoverProfile(sessionToken) : Promise.resolve({} as DiscoverProfile),
       ]);
       let focused: DiscoverEntry | undefined;
@@ -223,13 +224,23 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
   app.get("/focus", (_req, res) => res.redirect(302, "/"));
   app.get("/focus/_/:file", (req, res) => {
     const file = String(req.params.file ?? "");
-    const buf = /^focus\.(js|css)$/.test(file) ? loadFocusAsset(file) : null;
+    const buf = /^focus\.(js|css)$/.test(file) ? loadWebAsset("focus-web", file) : null;
     if (!buf) { res.status(404).end(); return; }
     res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.send(buf);
   });
   registerFocusRoutes(app, session);
+  app.get("/settings", (req, res) => void render(req, res, "settings"));
+  app.get("/settings/_/:file", (req, res) => {
+    const file = String(req.params.file ?? "");
+    const buf = /^settings\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
+    if (!buf) { res.status(404).end(); return; }
+    res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(buf);
+  });
+  registerSettingsRoutes(app, session);
   registerBuildRoutes(app, session); // /build/:runId, before /:ns/:slug
   app.get("/discover", (req, res) => void render(req, res, "discover"));
   app.get("/my-apps", (req, res) => void render(req, res, "mine"));
