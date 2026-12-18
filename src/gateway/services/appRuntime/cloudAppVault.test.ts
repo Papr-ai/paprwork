@@ -30,6 +30,11 @@ describe("list", () => {
     expect(init.headers["X-Session-Token"]).toBe("r:web");
   });
 
+  it("a desktop sign-in reads as oauth, a pasted key as manual", () => {
+    expect(toCustomKey({ name: "OPENAI_API_KEY", ownerUserId: "u1", source: "oauth" }, "u1")).toMatchObject({ source: "oauth", managedBy: "oauth" });
+    expect(toCustomKey({ name: "OPENAI_API_KEY", ownerUserId: "u1", source: "apikey" }, "u1")).toMatchObject({ source: "manual" });
+  });
+
   it("an older vault without owner labels reads as yours", () => {
     expect(toCustomKey({ name: "A_KEY" }, "u1")).toMatchObject({ vaultOrigin: "local", vaultAudience: "user" });
   });
