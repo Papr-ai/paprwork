@@ -8,6 +8,10 @@
  *        team:* | billing:*                 Team and Billing tabs (cloudAppTeamBilling.ts)
  *   POST /settings-api/workspace           { workspaceId?, organizationId?, namespaceId? } → switch this
  *        browser's workspace/team; swaps the session cookie (cloudAppWorkspace.ts)
+ *        vault:*                           API keys, straight in the cloud vault (cloudAppVault.ts)
+ *   GET  /settings-api/api/cloud/vault/name-check   is a key name free (desktop path, same answer)
+ *   POST /settings-api/api/vault/sync-key | pull-shared | ask-share   desktop mirror calls; the
+ *        web has no mirror, so delete runs here and the rest answer "done"
  *   GET|PUT /settings-api/api/brand/workspace   memory /v1/cloud/metadata/brand (admins edit)
  *   POST    /settings-api/api/brand/import      fill the brand from a website
  *   GET     /settings-api/api/brand/suggestions none on the web (the steward runs on the desktop)
@@ -18,7 +22,8 @@ import express, { type Express, type Request, type Response } from "express";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { runtimeFetch } from "./memoryRuntimeClient.js";
 import type { DiscoverSessionReader } from "./cloudAppDiscoverPage.js";
-import { runTeamBilling } from "./cloudAppTeamBilling.js";
+import { runTeamBilling, selectedWorkspace } from "./cloudAppTeamBilling.js";
+import { runVault, VaultError } from "./cloudAppVault.js";
 import { switchWebWorkspace, WorkspaceSwitchError } from "./cloudAppWorkspace.js";
 import { buildSessionCookie, readCloudAppSessionFromCookie } from "./cloudAppHostCookies.js";
 
@@ -108,6 +113,20 @@ export async function runSettingsRpc(c: Caller, type: string, p: Row): Promise<u
   // Team and Billing answer like the desktop IPC: { success, ... } and never throw.
   const teamBilling = await runTeamBilling(c, type, p);
   if (teamBilling) return teamBilling;
+  if (type === "vault:context") {
+    // Org labels for the key sheet's "<workspace> only" choice; the vault itself is per org.
+    const ws = await selectedWorkspace(c).catch(() => null);
+    return { organizationId: ws?.organizationId ?? null, isLocalVault: false, workspaceName: ws?.workspaceName ?? null };
+  }
+  if (type.startsWith("vault:")) {
+    try {
+      const out = await runVault(c, type, p);
+      if (out !== null) return out;
+    } catch (e) {
+      if (e instanceof VaultError) throw new SettingsRpcError(e.message, { code: e.code });
+      throw e;
+    }
+  }
   const route = ACCOUNT[type];
   if (!route) throw new SettingsRpcError("Open Papr Work on your computer for this.", { code: "desktop_only" });
   if (type === "account:phone-start" && !str(p.phone)) throw new SettingsRpcError("Enter a phone number.", { code: "invalid_phone" });
@@ -161,6 +180,23 @@ export function registerSettingsRoutes(app: Express, session: DiscoverSessionRea
           code: e instanceof WorkspaceSwitchError ? e.code : "error" });
       });
   });
+
+  // The desktop Keys screen's mirror calls. The web has no local copy: name-check and delete go
+  // to the vault, the rest are already done by the save itself.
+  r.get("/api/cloud/vault/name-check", (req, res) => {
+    void runVault(caller(req), "vault:name-check", { name: str(req.query.name), targetOrgId: str(req.query.target_org_id) })
+      .then((out) => res.json(out)).catch(() => res.status(502).json({ error: "name check failed" }));
+  });
+  r.post("/api/vault/sync-key", (req, res) => {
+    const b = (req.body ?? {}) as Row;
+    if (b.mode !== "delete") { res.json({ result: { push: { conflicts: [] } } }); return; }
+    void runVault(caller(req), "vault:delete", { name: str(b.name), vaultAudience: str(b.previousAudience), organizationId: str(b.targetOrgId) })
+      .then(() => res.json({ result: { deleted: [str(b.name).toUpperCase()] } }))
+      .catch((e: Error) => res.status(502).send(e.message));
+  });
+  r.post("/api/vault/pull-shared", (_req, res) => res.json({ upserted: 0 }));
+  r.post("/api/vault/push", (_req, res) => res.json({ result: { conflicts: [] } }));
+  r.post("/api/vault/ask-share", (_req, res) => res.status(404).json({ error: "Ask them in Papr Work on your computer." }));
 
   const brandFail = (res: Response, e: unknown) => {
     const err = e as Error & { data?: Row };
