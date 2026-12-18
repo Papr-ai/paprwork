@@ -112,7 +112,7 @@ describe("Settings routes", () => {
     });
     s.close();
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe("Only workspace admins can change the brand.");
+    expect(((await res.json()) as { error?: string }).error).toBe("Only workspace admins can change the brand.");
   });
 
   it("rpc answers in the desktop gateway's shape", async () => {
