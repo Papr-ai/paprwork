@@ -17,7 +17,9 @@ import { KeySheet, type KeySheetContext } from "./KeySheet";
 import "./McpConnectionsTab.css";
 import "./IntegrationKeyMemberPicker.css";
 
-const AI_KEY_NAMES = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "PAPR_API_KEY"];
+const AI_KEY_NAMES = [
+  "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "PAPR_API_KEY",
+];
 /** Sign-ins Connections manages itself: shown under Connectors, not here. */
 const MANAGED = /^MCP_.+_OAUTH$/;
 
