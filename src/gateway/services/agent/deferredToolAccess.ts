@@ -183,7 +183,14 @@ export function createRunDeferredTool(
     // (Inkling) only produce the second shape reliably. See
     // `deferredToolArgsFromInput`.
     inputSchema: z.looseObject({
-      tool_name: z.string().min(1).describe("Exact tool name from find_tools."),
+      // Optional in the schema only so a call that forgets it reaches the
+      // check in execute (which names the deferred tools) instead of failing
+      // the SDK's validation with an error the model can't act on. Seen with
+      // Inkling, which sent `arguments` without `tool_name`.
+      tool_name: z
+        .string()
+        .optional()
+        .describe("Required. Exact tool name from find_tools."),
       arguments: z
         .record(z.string(), z.unknown())
         .optional()
@@ -196,8 +203,18 @@ export function createRunDeferredTool(
       const args = (inputData?.context ?? inputData ?? {}) as {
         tool_name?: string;
       };
-      const name = String(args.tool_name ?? "");
+      const name = String(args.tool_name ?? "").trim();
       const toolArgs = deferredToolArgsFromInput(args);
+      if (!name) {
+        const deferred = deps.listDeferredToolIds();
+        return {
+          success: false,
+          error:
+            `tool_name is missing. Call run_deferred_tool again with ` +
+            `tool_name set to the exact tool you want and the same arguments. ` +
+            `Deferred tools in this request: ${deferred.join(", ") || "(none)"}.`,
+        };
+      }
       const startedMs = performance.now();
       console.log(`[DeferredTool] ${name} starting`);
       try {

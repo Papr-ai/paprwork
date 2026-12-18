@@ -142,6 +142,11 @@ import {
   type WrapUpOutcome,
   type WrapUpRetryResult,
 } from "./agent/finalReplyGuarantee.js";
+import { isUsageLimitError } from "./agent/providerErrorMessage.js";
+import {
+  MAX_IDENTICAL_FAILED_CALLS,
+  trailingFailedRepeat,
+} from "./agent/toolRepetitionKey.js";
 import { addTurnUsage } from "./agent/turnUsageAccounting.js";
 import { yieldOrReleaseLease } from "./agent/agentStreamConcurrency.js";
 import {
@@ -2077,6 +2082,23 @@ export class AgentService {
             return true;
           }
 
+          // Same call failing back to back with nothing changed: the model is
+          // not reading the error. End the turn; the wrap-up writes the reply.
+          const repeat = trailingFailedRepeat(stopOptions.steps);
+          if (repeat.count >= MAX_IDENTICAL_FAILED_CALLS) {
+            console.warn(
+              `[TurnEnd:ai-sdk] ${JSON.stringify({
+                ts: new Date().toISOString(),
+                chatId,
+                trigger: "repeated_failed_tool_call",
+                toolName: repeat.toolName,
+                repeats: repeat.count,
+                stepCount,
+              })}`,
+            );
+            return true;
+          }
+
           if (stepCount >= FORCE_STOP) {
             console.warn(
               `[AgentService] 🛑 Force stopping at step ${stepCount} (threshold: ${FORCE_STOP}/${maxSteps})`,
@@ -3678,8 +3700,12 @@ export class AgentService {
         !abortController.signal.aborted;
       turnMetrics.emptyCompletion = isEmpty;
 
+      // A usage limit is not an empty reply: retrying hits the same limit and
+      // hides the reason. Say so instead (finalReplyGuarantee: usage_limit).
+      const hitUsageLimit = isUsageLimitError({ message: turnError });
       if (
         isEmpty &&
+        !hitUsageLimit &&
         !options?._isSilentRetry &&
         !options?._isContextCompressRetry
       ) {
@@ -3745,13 +3771,18 @@ export class AgentService {
           wrapUp: wrapUpOutcome,
           toolCallCount: toolCalls.length,
           thinkingText,
+          providerError: turnError,
         });
         const { pendingSteps } = await this.loadPendingPlanState(chatId);
         const note = buildNoReplyFallback({
           reason,
           toolNames: toolCalls.map((call) => call.toolName),
           errorMessage:
-            wrapUpOutcome.kind === "error" ? wrapUpOutcome.message : undefined,
+            reason === "usage_limit"
+              ? turnError
+              : wrapUpOutcome.kind === "error"
+                ? wrapUpOutcome.message
+                : undefined,
           pendingPlanSteps: pendingSteps,
         });
         console.warn(
