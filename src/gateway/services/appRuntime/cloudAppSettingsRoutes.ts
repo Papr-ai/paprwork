@@ -5,6 +5,7 @@
  *   POST /settings-api/rpc                 { type, payload } → { success, data?, error? }
  *        profile:get | profile:sync        Parse user (name, photo)
  *        account:phone-* | account:email-* | account:sessions-*   memory /v1/cloud/account/*
+ *        team:* | billing:*                 Team and Billing tabs (cloudAppTeamBilling.ts)
  *   GET|PUT /settings-api/api/brand/workspace   memory /v1/cloud/metadata/brand (admins edit)
  *   POST    /settings-api/api/brand/import      fill the brand from a website
  *   GET     /settings-api/api/brand/suggestions none on the web (the steward runs on the desktop)
@@ -15,6 +16,7 @@ import express, { type Express, type Request, type Response } from "express";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { runtimeFetch } from "./memoryRuntimeClient.js";
 import type { DiscoverSessionReader } from "./cloudAppDiscoverPage.js";
+import { runTeamBilling } from "./cloudAppTeamBilling.js";
 
 type Row = Record<string, unknown>;
 type Caller = { token: string; userId?: string };
@@ -99,6 +101,9 @@ export async function runSettingsRpc(c: Caller, type: string, p: Row): Promise<u
     const out = await syncProfileToParse({ sessionToken: c.token, userId: c.userId, name: str(p.name), imageUrl: str(p.imageUrl) });
     return { success: true, ...out };
   }
+  // Team and Billing answer like the desktop IPC: { success, ... } and never throw.
+  const teamBilling = await runTeamBilling(c, type, p);
+  if (teamBilling) return teamBilling;
   const route = ACCOUNT[type];
   if (!route) throw new SettingsRpcError("Open Papr Work on your computer for this.", { code: "desktop_only" });
   if (type === "account:phone-start" && !str(p.phone)) throw new SettingsRpcError("Enter a phone number.", { code: "invalid_phone" });
