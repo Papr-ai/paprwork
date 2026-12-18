@@ -3,7 +3,6 @@
  * Deploy standalone via cloud-app-host.ts (apps.papr.ai).
  */
 
-import { missingApp, resolveGate } from "./hostResponsePolicy.js";
 import { isPrivateAppPath } from "./privateAppPaths.js";
 import { randomUUID } from "node:crypto";
 import { proxyOAuthCallback } from "./oauthCallbackProxy.js";
@@ -1033,16 +1032,11 @@ export class CloudAppHostService {
       return;
     }
 
-    const resolved = await resolveGate(
+    const resolved = await resolvePublishedApp(
       runtimeAuth.namespaceId,
       runtimeAuth.slug,
       sessionToken,
     );
-
-    if (options.html && !resolved) {
-      missingApp(res);
-      return;
-    }
 
     const returnTo = resolveCloudAuthReturnToFromRequest(req, {
       namespaceId: runtimeAuth.namespaceId,
@@ -3544,14 +3538,6 @@ export class CloudAppHostService {
       }
 
       const access = await this.resolveAccess(req);
-      const previewAsset = requestedPath === "opengraph-icon" ||
-        requestedPath === "opengraph-image" || requestedPath === CLOUD_APP_MANIFEST_PATH;
-      if (previewAsset && !access?.canRead &&
-          !(await resolveGate(runtimeAuth.namespaceId, runtimeAuth.slug, runtimeAuth.sessionToken))) {
-        missingApp(res);
-        return;
-      }
-      if (previewAsset) res.locals.responseKind = "app_preview";
       if (
         requestedPath === "opengraph-icon" ||
         requestedPath === "opengraph-image"
@@ -3625,7 +3611,7 @@ export class CloudAppHostService {
       await this.sendAppFile(req, res, runtimeAuth, requestedPath, access);
     } catch (err) {
       if (await respondIfSessionEnded(req, res, err, { html: isPublishedPageRequest(requestedPath) })) return;
-      res.status(500).send("Could not load app");
+      res.status(500).send((err as Error).message);
     }
   }
 
@@ -3638,15 +3624,11 @@ export class CloudAppHostService {
     const hasSession = Boolean(runtimeAuth.sessionToken);
     // Prefer publish-catalog branding for unsigned visitors; repo metadata when signed in.
     const canReadRepo = hasSession;
-    const published = await resolveGate(
+    const published = await resolvePublishedApp(
       runtimeAuth.namespaceId,
       runtimeAuth.slug,
       runtimeAuth.sessionToken,
     );
-    if (!published) {
-      missingApp(res);
-      return;
-    }
     const meta = await resolveCloudAppPreviewMeta({
       runtimeAuth,
       publicBaseUrl,
@@ -3673,7 +3655,6 @@ export class CloudAppHostService {
     const brandTag = await getPublishedBrandStyleTag(
       runtimeAuth.namespaceId,
     ).catch(() => "");
-    res.locals.responseKind = "access_gate";
     res
       .status(200)
       .setHeader("Content-Type", "text/html; charset=utf-8")
@@ -3885,7 +3866,6 @@ export class CloudAppHostService {
     }
 
     res.setHeader("Content-Type", contentType);
-    res.locals.responseKind = "app_file";
     res.send(content);
   }
 
@@ -4001,7 +3981,6 @@ export class CloudAppHostService {
 
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.locals.responseKind = "app_file";
     res.send(content);
   }
 
