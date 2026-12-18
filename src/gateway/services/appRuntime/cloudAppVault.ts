@@ -48,7 +48,9 @@ export function toCustomKey(k: Row, userId?: string): Row {
     permission: k.permission === "ask" ? "ask" : "always",
     clientAccess: k.clientAccess === "client" ? "client" : "server",
     ...(k.penAccess ? { penAccess: k.penAccess } : {}),
-    createdAt: at, updatedAt: at, source: "manual",
+    createdAt: at, updatedAt: at,
+    // oauth = a ChatGPT/Claude sign-in pushed by the desktop (memory#920); never offered for overwrite.
+    ...(k.source === "oauth" ? { source: "oauth", managedBy: "oauth" } : { source: "manual" }),
     ...(mine
       ? { vaultAudience: scope, vaultOrigin: "local" }
       : { vaultOrigin: "shared", sharedShareScope: scope, sharedOwnerUserId: s(k.ownerUserId), sharedSyncedAt: at }),

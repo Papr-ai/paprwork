@@ -58,9 +58,10 @@ describe("web Settings page", () => {
     expect(screen.getByText("profile-tab")).toBeTruthy();
   });
 
-  it("a tab not on the web yet points to the desktop app", () => {
+  it("every web tab is live: AI Models shows the provider keys page, not the desktop pointer", () => {
     window.location.hash = "models";
     render(<WebSettings />);
-    expect(screen.getByText(/coming to the web soon/)).toBeTruthy();
+    expect(screen.getByText(/Your own AI provider keys/)).toBeTruthy();
+    expect(screen.queryByText(/coming to the web soon/)).toBeNull();
   });
 });
