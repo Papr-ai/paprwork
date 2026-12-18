@@ -156,3 +156,70 @@ describe("Get updates on a linked job", () => {
     expect(await readJob("code/run.py")).toBe("print('theirs')\nprint('v1')\nprint('mine')\n");
   });
 });
+
+describe("Get updates on a team copy's shipped job missing from the job list (Scout)", () => {
+  const SHIPPED = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff";
+  const shippedJson = `${JSON.stringify({ id: SHIPPED, name: "scout_signals", type: "python", appIds: [APP_ID], command: "python3 code/run.py" }, null, 2)}\n`;
+  const shippedFile = (rel: string) => path.join(getPaprRoot(), "Jobs", SHIPPED, rel);
+
+  beforeEach(async () => {
+    // Team copy, job folder on disk with old code, not linked by data-sources,
+    // and a deleted mark nobody set on purpose (older build / earlier copy).
+    await fs.writeFile(appFile("papr-cloud-lineage.json"), JSON.stringify({ mode: "track", source: { appId: APP_ID } }));
+    await fs.mkdir(shippedFile("code"), { recursive: true });
+    await fs.writeFile(shippedFile("job.json"), shippedJson);
+    await fs.writeFile(shippedFile("code/run.py"), "print('october')\n");
+    await fs.mkdir(path.dirname(appFile(`jobs/${SHIPPED}/job.json`)), { recursive: true });
+    await fs.writeFile(appFile(`jobs/${SHIPPED}/job.json`), shippedJson);
+    await fs.mkdir(path.join(getPaprRoot(), "data"), { recursive: true });
+    await fs.writeFile(
+      path.join(getPaprRoot(), "data", ".job-tombstones.json"),
+      JSON.stringify({ removedJobIds: [SHIPPED], updatedAt: "2026-12-12T00:00:00.000Z" }),
+    );
+    // October: the web had the same code this computer still runs.
+    publish({
+      ...state.remoteFiles,
+      [`jobs/${SHIPPED}/job.json`]: shippedJson,
+      [`jobs/${SHIPPED}/code/run.py`]: "print('october')\n",
+    }, "sha-oct");
+    await pullAppCodeFromRepo(APP_ID, { token: "t", allowRecentSkip: false });
+    await fs.writeFile(
+      path.join(getPaprRoot(), "data", ".job-tombstones.json"),
+      JSON.stringify({ removedJobIds: [SHIPPED], updatedAt: "2026-12-12T00:00:00.000Z" }),
+    );
+  });
+
+  it("lifts the stale mark and writes the new code where the job runs", async () => {
+    publish({
+      ...state.remoteFiles,
+      [`jobs/${SHIPPED}/job.json`]: shippedJson,
+      [`jobs/${SHIPPED}/code/run.py`]: "print('december')\n",
+    }, "sha-5");
+
+    const res = await pullAppCodeFromRepo(APP_ID, { token: "t", allowRecentSkip: false });
+
+    expect(res.conflictFiles).toEqual([]);
+    expect(await fs.readFile(shippedFile("code/run.py"), "utf8")).toBe("print('december')\n");
+    const marks = JSON.parse(await fs.readFile(path.join(getPaprRoot(), "data", ".job-tombstones.json"), "utf8"));
+    expect(marks.removedJobIds).not.toContain(SHIPPED);
+    expect(reloadJobs).toHaveBeenCalled();
+  });
+
+  it("a job deleted on purpose stays deleted and its code is not written", async () => {
+    await fs.writeFile(
+      path.join(getPaprRoot(), "data", ".job-tombstones.json"),
+      JSON.stringify({ removedJobIds: [SHIPPED], deliberateJobIds: [SHIPPED], updatedAt: "2026-12-12T00:00:00.000Z" }),
+    );
+    publish({
+      ...state.remoteFiles,
+      [`jobs/${SHIPPED}/job.json`]: shippedJson,
+      [`jobs/${SHIPPED}/code/run.py`]: "print('december')\n",
+    }, "sha-6");
+
+    await pullAppCodeFromRepo(APP_ID, { token: "t", allowRecentSkip: false });
+
+    expect(await fs.readFile(shippedFile("code/run.py"), "utf8")).toBe("print('october')\n");
+    const marks = JSON.parse(await fs.readFile(path.join(getPaprRoot(), "data", ".job-tombstones.json"), "utf8"));
+    expect(marks.removedJobIds).toContain(SHIPPED);
+  });
+});

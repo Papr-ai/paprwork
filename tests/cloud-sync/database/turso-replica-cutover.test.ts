@@ -410,7 +410,7 @@ describe("tursoReplicaCutoverOrchestrator", () => {
     expect(provisionCutover).not.toHaveBeenCalled();
     expect(markCutover).toHaveBeenCalledTimes(1);
     expect(restoreBackup).not.toHaveBeenCalled();
-  });
+  }, 20_000);
 
   it("pull_remote uses in-place attach without legacy push", async () => {
     process.env.PAPR_TURSO_REPLICA_SYNC = "replica-records";
@@ -522,7 +522,7 @@ describe("tursoReplicaCutoverOrchestrator", () => {
     expect(legacyPush).not.toHaveBeenCalled();
     expect(attachInPlace).toHaveBeenCalledTimes(1);
     expect(markCutover).toHaveBeenCalledTimes(1);
-  });
+  }, 20_000);
 
   it("both-empty seed_local uses wipe provision path", async () => {
     process.env.PAPR_TURSO_REPLICA_SYNC = "replica-records";

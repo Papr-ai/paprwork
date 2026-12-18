@@ -1808,7 +1808,7 @@ export class AppService {
           }
           
           // Delete the job
-          await jobsService.deleteJob(job.id, true);
+          await jobsService.deleteJob(job.id, true, false, { withApp: true });
           deletedJobCount++;
         }
         console.log(`[AppService] Deleted ${deletedJobCount} jobs and ${deletedTursoDbCount} Turso DBs for app: ${id}`);

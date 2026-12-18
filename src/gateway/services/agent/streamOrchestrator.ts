@@ -961,21 +961,13 @@ export async function* orchestrateModelStream(
           `[AgentService] Tool ${parsedToolResult.toolName} raw result: ${rawSize} chars`,
         );
 
-        const isToolError =
-          sanitizedResult &&
-          typeof sanitizedResult === "object" &&
-          "error" in (sanitizedResult as Record<string, unknown>);
-        Promise.all([
-          import("../gatewayTelemetry.js"),
-          import("../../../core/telemetry/toolCallTelemetry.js"),
-        ]).then(([{ getGatewayTelemetry }, { toolFailureTelemetry }]) => {
-          getGatewayTelemetry().trackFireAndForget("paprwork_tool_called", {
-            tool_name: parsedToolResult.toolName,
-            success: !isToolError,
-            result_size: rawSize,
-            chat_id: chatId,
-            ...toolFailureTelemetry(parsedToolResult.toolName, sanitizedResult),
-          });
+        // Failures only (toolCalledEvent returns null on success): successes are
+        // counted on paprwork_agent_turn_completed.
+        import("../../../core/telemetry/toolCallTelemetry.js").then(async ({ toolCalledEvent }) => {
+          const ev = toolCalledEvent(parsedToolResult.toolName, sanitizedResult, { result_size: rawSize, chat_id: chatId });
+          if (!ev) return;
+          const { getGatewayTelemetry } = await import("../gatewayTelemetry.js");
+          getGatewayTelemetry().trackFireAndForget("paprwork_tool_called", ev);
         }).catch(() => {});
 
         // Buffer for flush - last one stays full

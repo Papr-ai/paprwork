@@ -103,3 +103,23 @@ export function toolFailureTelemetry(
   }
   return props;
 }
+
+
+/** True when a tool result is a failure (error field or success: false). */
+export function isToolFailure(result: unknown): boolean {
+  const r = result as Record<string, unknown> | null;
+  return !!r && typeof r === "object" && ("error" in r || r.success === false);
+}
+
+/**
+ * The `paprwork_tool_called` event for a tool result, or null when nothing should be sent.
+ * Failures only: successes are already counted on paprwork_agent_turn_completed.
+ */
+export function toolCalledEvent(
+  toolName: string,
+  result: unknown,
+  extra: Record<string, unknown> = {},
+): Record<string, unknown> | null {
+  if (!isToolFailure(result)) return null;
+  return { tool_name: toolName, success: false, ...extra, ...toolFailureTelemetry(toolName, result) };
+}

@@ -52,12 +52,12 @@ describe("build view", () => {
     expect(card).toContain("Pen asks");
   });
 
-  it("live: shows Pen's thinking, else what it's doing, never a bare Thinking… once it has started", () => {
+  it("live: shows Pen's thinking, else what it's doing, Getting started… before Pen says anything", () => {
     const r = (p: object) => view().renderBuild({ status: "running", progress: p });
     expect(r({ say: "I should check their apps first." })).toContain("I should check their apps first.");
     expect(r({ doing: "Building the screens" })).toContain("Building the screens");
     expect(r({ say: "Adding the board.", doing: "Building the screens" })).toMatch(/Adding the board\.[\s\S]*bv-looks">Building the screens/);
-    expect(r({})).toContain("Thinking…");
+    expect(r({})).toContain("Getting started…");
   });
 
   it("live line: Pen's mark animates beside it, time on the right; no Live chip", () => {
@@ -93,9 +93,43 @@ describe("build view", () => {
     expect(view().renderBuild({ ...run, status: "done" }, { receipt: true })).toContain("1 data change");
   });
 
-  it("card polls papr_build_status through the host, no network of its own", () => {
+  it("card polls the app-only papr_build_card_status through the host, no network of its own", () => {
     const html = renderBuildCardHtml();
-    expect(html).toContain('name: "papr_build_status"');
+    expect(html).toContain('name: "papr_build_card_status"');
     expect(html).not.toMatch(/fetch\(/);
+  });
+});
+
+describe("build card Expand", () => {
+  const html = renderBuildCardHtml();
+  it("opens the app in the card (fullscreen), never posts a chat message", () => {
+    expect(html).not.toContain('ask("Open "');
+    expect(html).toContain('expand(app, b)');
+    expect(html).toContain('"ui/request-display-mode", { mode: "fullscreen" }');
+    expect(html).toContain('name: "papr_card_html"');
+    expect(html).toContain('availableDisplayModes: ["inline", "fullscreen"]');
+  });
+  it("Expand never opens a link: Open in {app} is the only way out", () => {
+    const expand = /async function expand[\s\S]*?\n}\n/.exec(html)![0];
+    expect(expand).not.toContain("link(");
+    expect(expand).toContain("The full app isn't available here");
+  });
+  it("finds the app from its URL when the run has no namespaceId/slug", () => {
+    const js = /function refOf[\s\S]*?\n}\n/.exec(html)![0];
+    const refOf = new Function(js + "return refOf;")();
+    expect(refOf({ url: "https://apps-dev.papr.ai/68eiMqdFfd/todos/" })).toMatchObject({ namespaceId: "68eiMqdFfd", slug: "todos" });
+    expect(refOf({ namespaceId: "n", slug: "s", url: "https://x/a/b/" })).toMatchObject({ namespaceId: "n", slug: "s" });
+  });
+  it("finished card shows the app live, and Pen's words without markdown or the bare link", () => {
+    expect(html).toContain('id="pc-prev"');
+    expect(html).toContain("showPreview(app)");
+    const js = /function plain[\s\S]*?\n}\n/.exec(html)![0];
+    const plain = new Function(js + "return plain;")();
+    expect(plain("Your **Todos** app is live at **https://apps-dev.papr.ai/68eiMqdFfd/todos/**", true)).toBe("");
+    expect(plain("Built **Todos**. Add tasks. Live at https://x.y/a/b/", true)).toBe("Built Todos. Add tasks.");
+  });
+  it("the card script still parses", () => {
+    const js = /<script type="module">([\s\S]*)<\/script>/.exec(html)![1];
+    expect(() => new vm.Script(js)).not.toThrow();
   });
 });
