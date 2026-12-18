@@ -1,8 +1,9 @@
 /**
  * The papr_build_app card: one card for the whole build. While Pen works it shows Pen's own words,
  * what it has made so far, the helper it handed part of the job to, and its questions. When the
- * build is published the same card becomes the app's card: the app's name, "Open", and "Open here"
- * (asks the host to open the app card below). "How Pen built it" flips to the receipt and back.
+ * build is published the same card becomes the app's card: the app's name, "Open in {app}", and
+ * "Expand", which opens the whole app right here, fullscreen when the host allows it (same as the
+ * live papr_open_app card). It never posts a chat message: a click is not something the user said. "How Pen built it" flips to the receipt and back.
  *
  * Live updates: the card polls papr_build_status through the host (tools/call), every 3 s while
  * running. Cards make no network calls of their own (connect-src stays empty).
@@ -18,7 +19,7 @@ const CARD_JS = String.raw`
 ${BUILD_VIEW_JS}
 const $ = (id) => document.getElementById(id);
 const host = window.parent;
-let seq = 1, ctx = {}, run = null, flipped = false, timer = 0;
+let seq = 1, ctx = {}, run = null, flipped = false, timer = 0, full = null;
 const choice = { other: false, answered: "" };
 const pending = new Map();
 const send = (m) => host.postMessage({ jsonrpc: "2.0", ...m }, "*");
@@ -30,6 +31,7 @@ function theme(c) {
   document.documentElement.dataset.theme = ctx.theme === "dark" ? "dark" : "light";
 }
 function size() {
+  if (full) return; // fullscreen: the app frame fills the view
   const el = document.documentElement;
   send({ method: "ui/notifications/size-changed", params: { width: Math.ceil(el.scrollWidth), height: Math.ceil(el.scrollHeight) } });
 }
@@ -79,11 +81,60 @@ document.addEventListener("click", (e) => {
   const act = b.dataset.act, app = run.progress?.app || {};
   if (act === "flip") { flipped = !flipped; render(); }
   else if (act === "open") link(app.url);
-  else if (act === "here") ask("Open " + app.title + " from Papr.");
+  else if (act === "here") expand(app, b);
   else if (act === "retry") ask("Try that Papr build again.");
   else if (act === "pick") answer(run.progress?.ask?.options?.[+b.dataset.i]);
   else if (act === "other") { choice.other = true; render(); $("bv-other-in")?.focus(); }
 });
+/** The whole app (dist/cards/app.html) inside this card, fullscreen when the host allows it. */
+async function expand(app, btn) {
+  if (full) return;
+  if (!app.namespaceId || !app.slug) return link(app.url); // older runs: no app ref, open the link
+  btn.disabled = true; btn.textContent = "Opening…";
+  let mode = "inline";
+  try { mode = (await request("ui/request-display-mode", { mode: "fullscreen" }))?.mode || "inline"; } catch {}
+  let html = "";
+  try { html = (await request("tools/call", { name: "papr_card_html", arguments: { namespaceId: app.namespaceId, slug: app.slug, view: "app" } }))?.structuredContent?.html || ""; } catch {}
+  btn.disabled = false; btn.textContent = "Expand";
+  if (!html) { request("ui/request-display-mode", { mode: "inline" }).catch(() => {}); return link(app.url); }
+  const f = document.createElement("iframe");
+  f.className = "pc-app"; f.title = app.title || app.slug;
+  f.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
+  const toApp = (m) => f.contentWindow && f.contentWindow.postMessage({ jsonrpc: "2.0", ...m }, "*");
+  const result = { content: [{ type: "text", text: app.title || "" }], structuredContent: { namespaceId: app.namespaceId, slug: app.slug, title: app.title } };
+  const onMsg = async (e) => {
+    if (e.source !== f.contentWindow) return;
+    const m = e.data; if (!m || m.jsonrpc !== "2.0" || !m.method) return;
+    const reply = (r, err) => m.id !== undefined && toApp(err ? { id: m.id, error: { code: -32000, message: String(err) } } : { id: m.id, result: r ?? {} });
+    switch (m.method) {
+      case "ui/initialize": reply({ protocolVersion: m.params?.protocolVersion || "${PROTOCOL}", hostInfo: { name: "papr", version: "1" }, hostCapabilities: { openLinks: {}, serverTools: {} }, hostContext: { ...ctx, displayMode: "fullscreen" } }); return;
+      case "ui/notifications/initialized": toApp({ method: "ui/notifications/tool-input", params: { arguments: {} } }); toApp({ method: "ui/notifications/tool-result", params: result }); return;
+      case "ui/request-display-mode": reply({ mode: "fullscreen" }); return;
+      case "ui/notifications/size-changed": return;
+      default:
+        if (m.id === undefined) { send({ method: m.method, params: m.params }); return; }
+        try { reply(await request(m.method, m.params)); } catch (err) { reply(null, err?.message || err); }
+    }
+  };
+  window.addEventListener("message", onMsg);
+  const back = document.createElement("button");
+  back.className = "pc-back"; back.textContent = "Back to card"; back.onclick = collapse;
+  const bar = document.createElement("div");
+  bar.className = "pc-bar"; bar.append(document.createElement("span"), back);
+  full = { frame: f, bar, onMsg, toApp };
+  document.body.classList.add("pc-full");
+  document.body.classList.toggle("pc-inline", mode !== "fullscreen");
+  f.srcdoc = html;
+  document.body.append(bar, f);
+}
+function collapse() {
+  if (!full) return;
+  window.removeEventListener("message", full.onMsg);
+  full.frame.remove(); full.bar.remove(); full = null;
+  document.body.classList.remove("pc-full", "pc-inline");
+  request("ui/request-display-mode", { mode: "inline" }).catch(() => {});
+  size();
+}
 function answer(text) {
   text = String(text || "").trim(); if (!text || choice.answered) return;
   choice.answered = text; render(); ask(text);
@@ -105,10 +156,15 @@ window.addEventListener("message", (e) => {
   if (m.method === "ui/notifications/tool-result") {
     const sc = params.structuredContent ?? {};
     if (sc.runId) { run = { status: "running", ...run, ...sc }; render(); poll(); }
-  } else if (m.method === "ui/notifications/host-context-changed") theme(params);
+  } else if (m.method === "ui/notifications/host-context-changed") {
+    theme(params);
+    // The host left fullscreen (Esc / its own close): back to the card.
+    if (full && params.displayMode === "inline" && !document.body.classList.contains("pc-inline")) collapse();
+    full?.toApp({ method: m.method, params });
+  }
   if (m.id !== undefined && m.method) send({ id: m.id, result: {} });
 });
-request("ui/initialize", { appInfo: { name: "papr-build", version: "1.0.0" }, appCapabilities: { availableDisplayModes: ["inline"] }, protocolVersion: "${PROTOCOL}" })
+request("ui/initialize", { appInfo: { name: "papr-build", version: "1.0.0" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] }, protocolVersion: "${PROTOCOL}" })
   .then((r) => { theme(r.hostContext); send({ method: "ui/notifications/initialized", params: {} }); })
   .catch(() => {});
 `;
