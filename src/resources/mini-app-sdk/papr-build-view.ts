@@ -154,7 +154,9 @@ function renderBuild(run, opts) {
   const live = run.status === "running";
   const out = ['<div class="bv">'];
   if (opts.receipt) {
-    out.push(bvTally(items), '<p class="bv-h">What Pen made and checked</p>', bvItems(items, 0));
+    out.push(bvTally(items));
+    if (p.plan && p.plan.length) out.push('<p class="bv-h">Pen\'s plan</p>', bvPlan(p.plan));
+    out.push('<p class="bv-h">What Pen made and checked</p>', bvItems(items, 0));
     return out.join("") + "</div>";
   }
   if (run.status === "failed") out.push('<p class="bv-bad">' + bvEsc(run.error || "Pen stopped before finishing.") + "</p>");
