@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Tab } from "../../../types/tabs";
 import { useTabStore } from "../../../stores/tabStore";
 import { initTabGroups, useTabGroupStore } from "../../../stores/tabGroupStore";
-import { ALL, displayedTabs, groupOf, hiddenTabs } from "../../../lib/tabGroups";
+import { ALL, displayedTabs, groupOf, hiddenTabs, type TabGroup } from "../../../lib/tabGroups";
 import { useTabActivity } from "../../Chat/chatActivity";
 import { getGatewayHttpBase } from "../../../utils/gatewayHttpBase";
 import { GroupMenu } from "./GroupMenu";
@@ -20,14 +20,17 @@ import "./SortOverview.css";
 /** Pen offers to sort once you have this many tabs and no groups. */
 export const NUDGE_AT = 12;
 
-async function fetchSuggestion(tabs: Tab[]): Promise<Draft> {
+async function fetchSuggestion(tabs: Tab[], mine: TabGroup[]): Promise<Draft> {
   const res = await fetch(`${getGatewayHttpBase()}/api/tab-groups/suggest`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ tabs: tabs.map((t) => ({ id: t.id, title: t.title, type: t.type })) }),
+    body: JSON.stringify({
+      tabs: tabs.map((t) => ({ id: t.id, title: t.title, type: t.type })),
+      groups: mine.map((g) => ({ id: g.id, name: g.name, tabIds: g.tabIds })),
+    }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return toDraft(await res.json());
+  return toDraft(await res.json(), mine);
 }
 
 export function useTabGroupsUi(visible: Tab[]) {
@@ -58,7 +61,7 @@ export function useTabGroupsUi(visible: Tab[]) {
     setDraft(null);
     setFailed(false);
     setLoading(true);
-    fetchSuggestion(useTabStore.getState().getVisibleTabs())
+    fetchSuggestion(useTabStore.getState().getVisibleTabs(), useTabGroupStore.getState().groups)
       .then(setDraft)
       // Say so instead of quietly showing every tab as "Not sure".
       .catch(() => { setFailed(true); setDraft({ groups: [], unsure: useTabStore.getState().getVisibleTabs().map((t) => t.id) }); })
@@ -95,7 +98,7 @@ export function useTabGroupsUi(visible: Tab[]) {
       ) : null}
       {sheet === "sort" ? (
         <SortOverview tabs={visible} initial={draft} loading={loading} failed={failed} onRetry={openSort} onClose={() => setSheet("")}
-          onUse={(d) => { setSheet(""); s.replaceGroups(fromDraft(d)); }} />
+          onUse={(d) => { setSheet(""); s.replaceGroups(fromDraft(d, s.groups)); }} />
       ) : null}
     </>
   );

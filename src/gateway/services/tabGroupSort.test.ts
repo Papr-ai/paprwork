@@ -56,4 +56,18 @@ describe("suggestTabGroups", () => {
     expect(pick({ choice: "NONE", probabilities: { NONE: 0.98, product: 0.02 } }, keys)).toBeNull();
     expect(pick({ choice: "g1", confidence: 0.5 }, keys)).toBeNull();
   });
+
+  it("re-sort keeps your groups: their tabs stay, new tabs can join them, a matching goal is not duplicated", async () => {
+    const mine = [{ id: "mine1", name: "Pre-seed raise", tabIds: ["a"] }, { id: "mine2", name: "Hiring", tabIds: [] }];
+    const jev = vi.fn<JevFn>(async (_s, q) => {
+      expect(Object.keys(Object.values(q)[0]!.criteria!)).toEqual(expect.arrayContaining(["mine1", "mine2", "g2", "product", "ops", "NONE"]));
+      expect(Object.keys(Object.values(q)[0]!.criteria!)).not.toContain("g1");
+      return { tab_1: { choice: "mine2", probabilities: { mine2: 0.8, NONE: 0.2 } }, tab_2: { choice: "NONE", probabilities: { NONE: 0.9 } } };
+    });
+    const out = await suggestTabGroups(tabs, goals, jev, mine);
+    expect(jev.mock.calls[0]![0]).not.toContain("pitch deck");
+    expect(out.groups.slice(0, 2).map((g) => [g.key, g.name, g.tabIds])).toEqual([["mine1", "Pre-seed raise", ["a"]], ["mine2", "Hiring", ["b"]]]);
+    expect(out.groups.map((g) => g.key)).not.toContain("g1");
+    expect(out.unsure).toEqual(["c"]);
+  });
 });
