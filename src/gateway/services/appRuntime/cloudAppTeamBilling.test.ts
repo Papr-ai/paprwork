@@ -11,7 +11,11 @@ const planSummary = vi.hoisted(() => vi.fn());
 const portal = vi.hoisted(() => vi.fn());
 const creditsCheckout = vi.hoisted(() => vi.fn());
 
+const webList = vi.hoisted(() => vi.fn());
+
 vi.mock("../../../core/parse/parseTransport.js", () => ({ parseFetch }));
+// Memory's per-browser workspace route: absent unless a test sets it (account selection is used).
+vi.mock("./cloudAppWorkspace.js", () => ({ listWebWorkspaces: webList }));
 vi.mock("../../../core/utils/paprWorkspaceTeam.js", () => ({
   fetchWorkspaceMembers: members,
   countSeatHolders: (m: Array<{ user: { isBuilder?: boolean } }>) => Math.max(m.filter((x) => x.user.isBuilder).length, 1),
@@ -35,7 +39,8 @@ const ws = { objectId: "ws1", workspace_name: "Papr", organization: { objectId: 
 const parseAnswers = (workspace: unknown) =>
   parseFetch.mockResolvedValue({ ok: true, json: async () => ({ data: { user: { isSelectedWorkspaceFollower: { workspace } } } }) });
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => { vi.clearAllMocks(); webList.mockResolvedValue(null); });
+webList.mockResolvedValue(null);
 
 describe("selected workspace", () => {
   it("comes from Parse with the visitor's session", async () => {
@@ -53,6 +58,27 @@ describe("selected workspace", () => {
 });
 
 describe("team", () => {
+  it("after a switch on the web, lists every workspace and uses this browser's choice", async () => {
+    webList.mockResolvedValue({
+      workspaces: [
+        { workspaceId: "ws1", organizationId: "org1", namespaceId: "ns1", name: "Papr", accountDefault: true, active: false },
+        { workspaceId: "ws2", organizationId: "org2", namespaceId: "ns3", name: "Acme", accountDefault: false, active: true },
+      ],
+      active: { workspaceId: "ws2", organizationId: "org2", namespaceId: "ns3", name: "Acme", accountDefault: false, active: true },
+      namespaces: [{ id: "ns2", name: "Main" }, { id: "ns3", name: "Sales" }],
+    });
+    const orgs = await runTeamBilling(caller, "team:list-organizations", {});
+    expect(orgs).toMatchObject({ success: true, activeOrganizationId: "ws2" });
+    expect((orgs?.organizations as Array<{ id: string }>).map((o) => o.id)).toEqual(["ws1", "ws2"]);
+    expect(await runTeamBilling(caller, "team:list-namespaces", {})).toMatchObject({ activeNamespaceId: "ns3",
+      groups: [{ workspaceId: "ws2", organizationId: "org2", namespaces: [{ id: "ns2" }, { id: "ns3" }] }] });
+    members.mockResolvedValue([]);
+    await runTeamBilling(caller, "team:list-members", {});
+    expect(members).toHaveBeenCalledWith("r:tok", "ws2");
+    expect(parseFetch).not.toHaveBeenCalled();
+  });
+
+
   it("lists members of the selected workspace with your role", async () => {
     parseAnswers(ws);
     members.mockResolvedValue([{ objectId: "f1", user: { objectId: "u1", role: "admin" } }]);

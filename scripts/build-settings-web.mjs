@@ -17,11 +17,12 @@ const SWAPS = [
   [/(^|\/)src\/lib\/gateway(\.ts)?$/, web("webGateway.ts")],
   [/(^|\/)utils\/gatewayHttpBase(\.ts)?$/, web("webGatewayHttpBase.ts")],
   [/(^|\/)lib\/telemetry(\.ts)?$/, web("webTelemetry.ts")],
+  [/(^|\/)lib\/workspaceSwitch(Reload|Streaming)(\.ts)?$/, web("webWorkspaceSwitch.ts")],
 ];
 const webSwaps = {
   name: "web-swaps",
   setup(b) {
-    b.onResolve({ filter: /gateway|telemetry/ }, (args) => {
+    b.onResolve({ filter: /gateway|telemetry|workspaceSwitch/ }, (args) => {
       if (args.importer.includes(`${path.sep}ui${path.sep}web${path.sep}`)) return undefined;
       const hit = SWAPS.find(([re]) => re.test(args.path));
       return hit ? { path: hit[1] } : undefined;
