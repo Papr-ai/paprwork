@@ -99,3 +99,18 @@ describe("build view", () => {
     expect(html).not.toMatch(/fetch\(/);
   });
 });
+
+describe("build card Expand", () => {
+  const html = renderBuildCardHtml();
+  it("opens the app in the card (fullscreen), never posts a chat message", () => {
+    expect(html).not.toContain('ask("Open "');
+    expect(html).toContain('expand(app, b)');
+    expect(html).toContain('"ui/request-display-mode", { mode: "fullscreen" }');
+    expect(html).toContain('name: "papr_card_html"');
+    expect(html).toContain('availableDisplayModes: ["inline", "fullscreen"]');
+  });
+  it("the card script still parses", () => {
+    const js = /<script type="module">([\s\S]*)<\/script>/.exec(html)![1];
+    expect(() => new vm.Script(js)).not.toThrow();
+  });
+});
