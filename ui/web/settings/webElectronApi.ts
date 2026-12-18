@@ -5,6 +5,7 @@
  * Anything not wired yet answers { success: false } with a plain reason instead of throwing.
  */
 import { gateway } from "./webGateway";
+import { switchWebWorkspace } from "./webWorkspaceSwitch";
 
 const DESKTOP = "Open Papr Work on your computer for this.";
 const notYet = async () => ({ success: false, error: DESKTOP });
@@ -45,8 +46,12 @@ const papr = new Proxy({
   startLogin: async () => { window.location.href = `/auth/login?returnTo=${encodeURIComponent("/settings")}`; return { success: true }; },
   logout: async () => { window.location.href = "/auth/logout?returnTo=%2F"; return { success: true }; },
 
-  // Team: the selected workspace (switching stays on the desktop for now).
+  // Team: this browser's workspace. Switching moves only this browser (not the desktop) and reloads.
   listOrganizations: call("team:list-organizations"),
+  switchOrganization: (workspaceId: string, _name?: string, opts?: { preferredNamespaceId?: string }) =>
+    switchWebWorkspace({ workspaceId, ...(opts?.preferredNamespaceId ? { namespaceId: opts.preferredNamespaceId } : {}) }),
+  switchNamespace: (namespaceId: string, _name?: string, organizationId?: string) =>
+    switchWebWorkspace({ namespaceId, ...(organizationId ? { organizationId } : {}) }),
   listAllNamespaces: call("team:list-namespaces"),
   listWorkspaceMembers: call("team:list-members"),
   inviteWorkspaceMember: (email: string) => call("team:invite")({ email }),

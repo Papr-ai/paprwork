@@ -4,7 +4,8 @@
  * session and their selected workspace in Parse instead of the desktop's saved profile.
  *
  * Stripe pages come back as { url } for the browser to open (desktop opens them itself).
- * Switching workspace stays on the desktop for now: the web lists only the selected one.
+ * The workspace is the one this browser works in (cloudAppWorkspace.ts): its own choice when it
+ * switched, else the account's selected one.
  */
 import { parseFetch } from "../../../core/parse/parseTransport.js";
 import { memoryBaseUrl, type BillingContext } from "../../../core/billing/billingContext.js";
@@ -28,6 +29,7 @@ import {
   setMemberCap,
   setMemberPolicy,
 } from "../../../core/utils/paprCreditSeats.js";
+import { listWebWorkspaces, type WebWorkspaces } from "./cloudAppWorkspace.js";
 
 type Row = Record<string, unknown>;
 export interface TeamBillingCaller { token: string; userId?: string }
@@ -70,8 +72,8 @@ export interface SelectedWorkspace {
   workspaceId: string; workspaceName: string; organizationId: string; organizationName: string; defaultNamespaceId?: string;
 }
 
-/** The workspace the visitor has selected in Papr (what the dashboard shows too). */
-export async function selectedWorkspace(c: TeamBillingCaller, gql = parseGraphQLFor(c.token)): Promise<SelectedWorkspace> {
+/** The account's selected workspace in Parse (what the desktop and the dashboard use). */
+async function accountWorkspace(c: TeamBillingCaller, gql: ReturnType<typeof parseGraphQLFor>): Promise<SelectedWorkspace> {
   if (!c.userId) throw new Error("Sign in to Papr first.");
   const data = (await gql(SELECTED_WORKSPACE, { userId: c.userId })) as {
     user?: { isSelectedWorkspaceFollower?: { workspace?: { objectId?: string; workspace_name?: string;
@@ -88,6 +90,22 @@ export async function selectedWorkspace(c: TeamBillingCaller, gql = parseGraphQL
   };
 }
 
+/** Memory's list for this browser, or null when memory doesn't have it yet (never throws). */
+async function webList(c: TeamBillingCaller): Promise<WebWorkspaces | null> {
+  try { return await listWebWorkspaces(c.token); } catch { return null; }
+}
+
+/** The workspace this browser works in: its own switch if it made one, else the account's selection. */
+export async function selectedWorkspace(c: TeamBillingCaller, gql = parseGraphQLFor(c.token), list?: WebWorkspaces | null): Promise<SelectedWorkspace> {
+  const web = list === undefined ? await webList(c) : list;
+  const a = web?.active;
+  if (a) {
+    return { workspaceId: a.workspaceId, workspaceName: a.name, organizationId: a.organizationId,
+      organizationName: a.name, defaultNamespaceId: a.namespaceId };
+  }
+  return accountWorkspace(c, gql);
+}
+
 async function billingContext(c: TeamBillingCaller): Promise<BillingContext> {
   const gql = parseGraphQLFor(c.token);
   const ws = await selectedWorkspace(c, gql);
@@ -99,7 +117,16 @@ const fail = (e: unknown, fallback: string) => ({ success: false, error: e insta
 /** One handler per desktop electronAPI.papr method the Team and Billing tabs call. */
 export const TEAM_BILLING: Record<string, (c: TeamBillingCaller, p: Row) => Promise<Row>> = {
   "team:list-organizations": async (c) => {
-    const ws = await selectedWorkspace(c);
+    const web = await webList(c);
+    if (web?.active && web.workspaces.length) {
+      return {
+        success: true,
+        activeOrganizationId: web.active.workspaceId,
+        organizations: web.workspaces.map((w) => ({ id: w.workspaceId, name: w.name, organizationId: w.organizationId,
+          organizationName: w.name, workspaceName: w.name, defaultNamespaceId: w.namespaceId })),
+      };
+    }
+    const ws = await selectedWorkspace(c, undefined, null);
     return {
       success: true,
       activeOrganizationId: ws.workspaceId,
@@ -108,8 +135,18 @@ export const TEAM_BILLING: Record<string, (c: TeamBillingCaller, p: Row) => Prom
     };
   },
   "team:list-namespaces": async (c) => {
+    const web = await webList(c);
+    if (web?.active) {
+      const a = web.active;
+      return {
+        success: true,
+        activeOrganizationId: a.workspaceId,
+        activeNamespaceId: a.namespaceId,
+        groups: [{ workspaceId: a.workspaceId, organizationId: a.organizationId, organizationName: a.name, namespaces: web.namespaces }],
+      };
+    }
     const gql = parseGraphQLFor(c.token);
-    const ws = await selectedWorkspace(c, gql);
+    const ws = await selectedWorkspace(c, gql, null);
     const data = (await gql(ORG_NAMESPACES, { orgId: ws.organizationId })) as {
       namespaces?: { edges?: Array<{ node: { objectId: string; name: string; environment_type?: string } }> };
     };
