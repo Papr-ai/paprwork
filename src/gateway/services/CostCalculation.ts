@@ -160,6 +160,7 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   "gemma3:27b": { input: 0, output: 0 },
 
   // Z.ai GLM (via Papr proxy — upstream API rates)
+  "glm-5.4": { input: 1.4, output: 4.4 },
   "glm-5.2": { input: 1.4, output: 4.4 },
   "glm-5.2-max": { input: 1.4, output: 4.4 },
 
@@ -177,10 +178,14 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   "thinkingmachines/inkling": { input: 1.0, output: 4.05 },
   "deepseek/deepseek-v4-pro": { input: 0.9, output: 1.5 },
   "deepseek/deepseek-v4.1-flash-1017": { input: 0.03, output: 0.2 },
-  "qwen/qwen3.8-flash": { input: 0.15, output: 0.47 },
   "minimax/minimax-m3": { input: 0.3, output: 1.2 },
   "mistralai/mistral-large-4-0": { input: 0.7, output: 2.1 },
   "nvidia/nemotron-3.5-lightning": { input: 0.07, output: 0.2 },
+  "deepseek/deepseek-v4.1-flash-1214": { input: 0.15, output: 0.6 },
+  "qwen/qwen4-35b-a3b": { input: 0.06, output: 0.36 },
+  "minimax/minimax-m3.1-flash": { input: 0.15, output: 0.6 },
+  "mistralai/mistral-5-flash": { input: 0.08, output: 0.24 },
+  "mistralai/mistral-5-nano": { input: 0.04, output: 0.12 },
 };
 
 /**
