@@ -24,7 +24,6 @@ import {
 import { shutdownBackendPythonWorker } from "./services/appRuntime/appBackendPythonWorker.js";
 import { isMcpEndpointEnabled } from "./services/mcp/config.js";
 import { registerMcpRoutes } from "./services/mcp/server.js";
-import { logResponseKind, separateMcpRoutes } from "./services/appRuntime/hostResponsePolicy.js";
 import { registerOpenPage } from "./services/mcp/openPage.js";
 import { captureServiceSecrets, getServiceSecret } from "../core/utils/serviceSecrets.js";
 
@@ -54,9 +53,7 @@ async function main(): Promise<void> {
     tursoCredentials: new MemoryServerTursoCredentials(),
     publishResolver: new MemoryServerPublishResolver(),
   });
-  app.use(logResponseKind);
   // Webhooks read the raw body (signatures cover exact bytes): before any parser.
-  app.use("/hooks", separateMcpRoutes);
   host.registerWebhookRoutes(app);
   app.use(express.json({ limit: "5mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
@@ -66,7 +63,6 @@ async function main(): Promise<void> {
     console.log(`[CloudAppHost] MCP endpoint enabled: ${mcp.resourceUrl}`);
   }
   registerOpenPage(app);
-  app.use(separateMcpRoutes);
   host.registerRoutes(app);
   // Pushed job status / db-changed events from memory (Pub/Sub). Not awaited:
   // startup must never wait on Pub/Sub. Until (or unless) the subscription is
