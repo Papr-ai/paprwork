@@ -33,11 +33,25 @@ COPY scripts/build-focus-web.mjs scripts/build-focus-web.mjs
 COPY ui/web ./ui/web
 COPY ui/components/Focus ./ui/components/Focus
 COPY ui/utils/gatewayHttpBase.ts ./ui/utils/gatewayHttpBase.ts
+# Settings page (apps.papr.ai/settings): the desktop Settings components and what they import.
+COPY scripts/build-settings-web.mjs scripts/build-settings-web.mjs
+COPY ui/assets ./ui/assets
+COPY ui/components/Settings ./ui/components/Settings
+COPY ui/components/Auth ./ui/components/Auth
+COPY ui/components/common ./ui/components/common
+COPY ui/constants ./ui/constants
+COPY ui/hooks ./ui/hooks
+COPY ui/lib ./ui/lib
+COPY ui/src ./ui/src
+COPY ui/stores ./ui/stores
+COPY ui/styles ./ui/styles
+COPY ui/types ./ui/types
+COPY ui/utils ./ui/utils
 # Skip generate-papr-api-catalog (tsx loads full tool graph + libsql); catalog is committed under src/resources.
 RUN npx shx rm -rf dist/resources && npx shx mkdir -p dist && npx shx cp -r src/resources dist/ && \
   npx tsc -p tsconfig.gateway.json && npx tsc -p tsconfig.mini-app-sdk-node.json && \
   node scripts/build-mini-app-sdk-browser-bundles.mjs && node scripts/verify-mini-app-sdk-bundles.mjs && \
-  node scripts/build-focus-web.mjs && \
+  node scripts/build-focus-web.mjs && node scripts/build-settings-web.mjs && \
   npx shx cp src/gateway/services/appRuntime/backendDbHelper.py dist/gateway/services/appRuntime/backendDbHelper.py
 
 FROM node:24-trixie-slim

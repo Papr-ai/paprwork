@@ -30,6 +30,13 @@ on:
       - "scripts/build-focus-web.mjs"
       - "ui/web/**"
       - "ui/components/Focus/**"
+      - "scripts/build-settings-web.mjs"
+      - "ui/components/Settings/**"
+      - "ui/stores/**"
+      - "ui/hooks/**"
+      - "ui/utils/**"
+      - "ui/lib/**"
+      - "ui/styles/**"
       - ".github/workflows/deploy-cloud-app-host.yml"
   workflow_dispatch:
     inputs:
