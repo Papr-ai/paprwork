@@ -113,6 +113,25 @@ describe("build card Expand", () => {
     expect(html).toContain('name: "papr_card_html"');
     expect(html).toContain('availableDisplayModes: ["inline", "fullscreen"]');
   });
+  it("Expand never opens a link: Open in {app} is the only way out", () => {
+    const expand = /async function expand[\s\S]*?\n}\n/.exec(html)![0];
+    expect(expand).not.toContain("link(");
+    expect(expand).toContain("The full app isn't available here");
+  });
+  it("finds the app from its URL when the run has no namespaceId/slug", () => {
+    const js = /function refOf[\s\S]*?\n}\n/.exec(html)![0];
+    const refOf = new Function(js + "return refOf;")();
+    expect(refOf({ url: "https://apps-dev.papr.ai/68eiMqdFfd/todos/" })).toMatchObject({ namespaceId: "68eiMqdFfd", slug: "todos" });
+    expect(refOf({ namespaceId: "n", slug: "s", url: "https://x/a/b/" })).toMatchObject({ namespaceId: "n", slug: "s" });
+  });
+  it("finished card shows the app live, and Pen's words without markdown or the bare link", () => {
+    expect(html).toContain('id="pc-prev"');
+    expect(html).toContain("showPreview(app)");
+    const js = /function plain[\s\S]*?\n}\n/.exec(html)![0];
+    const plain = new Function(js + "return plain;")();
+    expect(plain("Your **Todos** app is live at **https://apps-dev.papr.ai/68eiMqdFfd/todos/**", true)).toBe("");
+    expect(plain("Built **Todos**. Add tasks. Live at https://x.y/a/b/", true)).toBe("Built Todos. Add tasks.");
+  });
   it("the card script still parses", () => {
     const js = /<script type="module">([\s\S]*)<\/script>/.exec(html)![1];
     expect(() => new vm.Script(js)).not.toThrow();
