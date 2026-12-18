@@ -316,9 +316,11 @@ export async function executeToolCall(
       void import("../../../core/telemetry/toolCallTelemetry.js").then(({ toolFailureTelemetry }) => {
         const r = result as Record<string, unknown> | null;
         const failed = !!r && typeof r === "object" && ("error" in r || r.success === false);
+        // Failures only: successes are counted on paprwork_agent_turn_completed.
+        if (!failed) return;
         getGatewayTelemetry().trackFireAndForget("paprwork_tool_called", {
           tool_name: toolCall.toolName,
-          success: !failed,
+          success: false,
           ...toolFailureTelemetry(toolCall.toolName, result),
         });
       });

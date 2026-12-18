@@ -19,18 +19,27 @@ describe("mcpTelemetry", () => {
     expect(mcpToolKind("papr_list_apps")).toBe("papr");
   });
 
-  it("sends a tool call with account id, client and outcome, never arguments", async () => {
+  it("sends a failed tool call with account id, client and outcome, never arguments", async () => {
     process.env.PAPRWORK_TELEMETRY_URL = "https://memory.test";
     const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
-    mcpTracker("acct123", "claude", "personal").toolCalled("papr_list_apps", true, 41.6);
+    mcpTracker("acct123", "claude", "personal").toolCalled("papr_list_apps", false, 41.6);
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://memory.test/v1/telemetry/events");
     const ev = JSON.parse(String(init.body)).events[0];
     expect(ev.event_name).toBe("paprwork_mcp_tool_called");
     expect(ev.user_id).toBe("acct123");
-    expect(ev.properties).toMatchObject({ mcp_client: "claude", connector: "personal", tool_name: "papr_list_apps", tool_kind: "papr", success: true, duration_ms: 42 });
+    expect(ev.properties).toMatchObject({ mcp_client: "claude", connector: "personal", tool_name: "papr_list_apps", tool_kind: "papr", success: false, duration_ms: 42 });
+  });
+
+  it("does not send successful tool calls (counted on the turn summary)", async () => {
+    process.env.PAPRWORK_TELEMETRY_URL = "https://memory.test";
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    mcpTracker("acct123", "claude", "personal").toolCalled("papr_list_apps", true, 12);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("can be turned off", async () => {

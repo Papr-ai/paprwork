@@ -621,7 +621,12 @@ export function MiniAppView({
     setIframeLoadKey((key) => key + 1);
   }, [triggerReload, isPublishedPreview, iframeSrc]);
 
+  // One app session = the pane is actually on screen. Warm LRU mounts, title
+  // changes and reloads used to re-fire this effect (~2,000 opens/day for one
+  // user); now an open fires when the pane becomes visible and a close when it
+  // leaves (tab switch, unmount). Window backgrounding is not a close.
   useEffect(() => {
+    if (!paneActive) return;
     const surface = isPublishedPreview ? "cloud" : "local";
     trackEvent("paprwork_app_opened", {
       app_id: appId,
@@ -643,10 +648,6 @@ export function MiniAppView({
       }
     }
 
-    // Time spent is the one engagement question the desktop could not answer:
-    // paprwork_app_closed was declared but never fired, so every app session
-    // had an open with no close. Cleanup runs on unmount and on app switch,
-    // which is exactly the close boundary we want.
     const openedAt = Date.now();
     return () => {
       trackEvent("paprwork_app_closed", {
@@ -655,7 +656,7 @@ export function MiniAppView({
         surface,
       } as Record<string, unknown>);
     };
-  }, [appId, appTitle, isPublishedPreview]);
+  }, [appId, isPublishedPreview, paneActive]);
 
   // Inject paprAPI + runtime console forwarding for local preview only
   useEffect(() => {
