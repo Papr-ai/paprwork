@@ -162,7 +162,7 @@ function renderBuild(run, opts) {
   else if (run.status === "answered") out.push('<p class="bv-say">You answered Pen. It\'s carrying on.</p>');
   else if (live) {
     // Pen's latest words (its reply text or its thinking), else what it's doing, like Working in Papr Work.
-    const line = p.say || p.doing || "Thinking…";
+    const line = p.say || p.doing || "Getting started…";
     out.push('<div class="bv-now">' + BV_PEN + '<p class="bv-say"><span class="bv-flip bv-shim" data-k="' + bvEsc(line.length + ":" + line.slice(0, 12)) + '">' + bvEsc(line) + '</span></p><span class="bv-time tab">' + bvElapsed(run) + "</span></div>");
   }
   const l = [p.say && p.doing ? p.doing : "", looks.files ? "read " + looks.files + (looks.files === 1 ? " file" : " files") : "", looks.searches ? looks.searches + (looks.searches === 1 ? " search" : " searches") : ""].filter(Boolean);

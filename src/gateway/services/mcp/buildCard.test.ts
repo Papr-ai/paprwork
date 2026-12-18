@@ -52,12 +52,12 @@ describe("build view", () => {
     expect(card).toContain("Pen asks");
   });
 
-  it("live: shows Pen's thinking, else what it's doing, never a bare Thinking… once it has started", () => {
+  it("live: shows Pen's thinking, else what it's doing, Getting started… before Pen says anything", () => {
     const r = (p: object) => view().renderBuild({ status: "running", progress: p });
     expect(r({ say: "I should check their apps first." })).toContain("I should check their apps first.");
     expect(r({ doing: "Building the screens" })).toContain("Building the screens");
     expect(r({ say: "Adding the board.", doing: "Building the screens" })).toMatch(/Adding the board\.[\s\S]*bv-looks">Building the screens/);
-    expect(r({})).toContain("Thinking…");
+    expect(r({})).toContain("Getting started…");
   });
 
   it("live line: Pen's mark animates beside it, time on the right; no Live chip", () => {
@@ -93,9 +93,9 @@ describe("build view", () => {
     expect(view().renderBuild({ ...run, status: "done" }, { receipt: true })).toContain("1 data change");
   });
 
-  it("card polls papr_build_status through the host, no network of its own", () => {
+  it("card polls the app-only papr_build_card_status through the host, no network of its own", () => {
     const html = renderBuildCardHtml();
-    expect(html).toContain('name: "papr_build_status"');
+    expect(html).toContain('name: "papr_build_card_status"');
     expect(html).not.toMatch(/fetch\(/);
   });
 });

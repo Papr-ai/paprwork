@@ -133,7 +133,7 @@ export const MCP_INSTRUCTIONS =
   "so you can pass its args on; papr_find_companies / papr_enrich_companies look up companies.\n" +
   "2. Apps: Papr apps with a UI that live in Papr and can be shared. papr_list_apps (scope \"community\" for public apps), papr_discover_apps for new ones, " +
   "papr_open_app shows a live card. Cards are drawn for the user, not you: read the data yourself (Database) and never ask the user to read a card to you. " +
-  "papr_build_app has Pen build or change an app (takes minutes); check it with papr_build_status.\n" +
+  "papr_build_app has Pen build or change an app (takes minutes); its card updates live, so don't poll papr_build_status.\n" +
   "3. Database: real, persistent data in Papr. papr_db_schema first, then papr_db_query (papr_db_read for private tables) and papr_run_read_action; " +
   "papr_db_write to change rows; papr_db_migrate to add tables, columns or indexes (additive only).\n" +
   "4. Automations: jobs that do the work. Python/Node scripts or agent jobs (an LLM with tools), on demand or on a schedule. " +
