@@ -142,6 +142,7 @@ export function BrandTab() {
         <h2 className="brand-tab__title">Brand</h2>
         <p className="brand-tab__muted">
           One brand for the whole workspace. New apps and published apps use it automatically.
+          {loaded.brand ? "" : " Nothing is set yet, so everything uses the Papr look shown here. Change any field to make it yours."}
           {canEdit ? "" : " Only workspace admins can change it."}
           {loaded.source === "local" ? " Offline: showing the copy on this device." : ""}
         </p>
@@ -158,7 +159,7 @@ export function BrandTab() {
                 onClick={() => void importFromSite()}>{importing ? "Reading…" : "Import"}</button>
             </div>
           ) : null}
-          {field("name", "Name", <input className="brand-tab__input" disabled={!canEdit} placeholder="Your company"
+          {field("name", "Name", <input className="brand-tab__input" disabled={!canEdit} placeholder="Papr"
             value={form.name} onChange={(e) => set("name")(e.target.value)} />)}
           <div className="brand-tab__group">
             {color("primary", "Primary")}
