@@ -8,6 +8,7 @@
  * with the visitor's session, so the components themselves are the desktop's, unchanged.
  */
 import { build } from "esbuild";
+import { readFileSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -15,7 +16,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const web = (f) => path.join(root, "ui/web/settings", f);
 const SWAPS = [
   [/(^|\/)src\/lib\/gateway(\.ts)?$/, web("webGateway.ts")],
-  [/(^|\/)utils\/gatewayHttpBase(\.ts)?$/, web("webGatewayHttpBase.ts")],
+  // Matches "../utils/gatewayHttpBase" and "./gatewayHttpBase" (imports from inside ui/utils).
+  [/(^|\/)gatewayHttpBase(\.ts)?$/, web("webGatewayHttpBase.ts")],
   [/(^|\/)lib\/telemetry(\.ts)?$/, web("webTelemetry.ts")],
   [/(^|\/)lib\/workspaceSwitch(Reload|Streaming)(\.ts)?$/, web("webWorkspaceSwitch.ts")],
 ];
@@ -38,4 +40,9 @@ await build({
   logLevel: "warning",
   plugins: [webSwaps],
 });
+// A localhost call on a website makes Chrome ask visitors for "access other apps and services on
+// this device" (Local Network Access). Fail the build instead of shipping one.
+const out = readFileSync(path.join(root, "dist/resources/settings-web/settings.js"), "utf8");
+const local = out.match(/.{0,80}(localhost|127\.0\.0\.1):\d+.{0,40}/);
+if (local) throw new Error(`[settings-web] bundle calls the desktop gateway: ${local[0]}`);
 console.log("[settings-web] built dist/resources/settings-web/settings.{js,css}");
