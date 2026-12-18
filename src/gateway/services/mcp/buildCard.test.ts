@@ -89,8 +89,12 @@ describe("build view", () => {
     expect(view().buildTitle({ status: "running", progress: {} })).toBe("Pen is working");
   });
 
-  it("receipt tallies what was made", () => {
+  it("receipt tallies what was made, and shows Pen's plan", () => {
     expect(view().renderBuild({ ...run, status: "done" }, { receipt: true })).toContain("1 data change");
+    const planned = { ...run, status: "done", progress: { ...run.progress, plan: [{ text: "Create app shell", status: "completed" }, { text: "Publish", status: "pending" }] } };
+    const html = view().renderBuild(planned, { receipt: true });
+    expect(html).toContain("Pen's plan");
+    expect(html).toContain("Create app shell");
   });
 
   it("card polls papr_build_status through the host, no network of its own", () => {

@@ -354,6 +354,24 @@ export async function executeToolCall(
   }
 }
 
+/** Remove tool calls that were cut off before they finished (no toolcall_end, so no result). */
+export function dropUnfinishedToolCalls(
+  message: { content: unknown[] },
+  ran: Array<{ toolCallId: string }>,
+): number {
+  const ids = new Set(ran.map((t) => t.toolCallId));
+  const before = message.content.length;
+  message.content = message.content.filter((part) => {
+    const p = part as { type?: string; id?: string } | null;
+    return !(p && p.type === "toolCall" && !ids.has(truncateToolCallId(String(p.id ?? ""))));
+  });
+  const dropped = before - message.content.length;
+  if (dropped > 0) {
+    console.warn(`[PiCodexToolLoop] Dropped ${dropped} tool call(s) cut off mid-write by the output cap`);
+  }
+  return dropped;
+}
+
 /**
  * Add assistant message and tool results to pi-ai context with adaptive truncation
  * Matches the truncation strategy from AI SDK's prepareStep
@@ -1459,6 +1477,11 @@ export async function* createPiCodexStreamWithToolLoop(
         }
       } else {
         // Orphan drain — tools ran after stop/length; continue so the model sees results.
+        // A "length" stop can cut a tool call mid-write: it sits in the message with no
+        // toolcall_end, so it never ran and has no result. Anthropic rejects the next request
+        // ("tool_use ids were found without tool_result blocks") and the turn ended there,
+        // 4 plan steps short. Keep only the calls that ran.
+        dropUnfinishedToolCalls(doneMessage, toolCallsThisTurn);
         appendToolTurnToContext(context, doneMessage, toolResults, cumulativeTokens, {
           registry: toolContext?.jevTrim,
           userMessage: toolContext?.userMessage,
@@ -1507,9 +1530,10 @@ export async function* createPiCodexStreamWithToolLoop(
       // pending steps this is usually a stop mid-work, not a finished turn —
       // resume the loop (tools intact) instead of ending. Bounded by
       // MAX_PLAN_CONTINUATIONS_PER_TURN in the resolver.
+      // A "length" stop counts too: the model ran out of output mid-work, which is
+      // exactly a stop with plan steps left. Same bound as any other continuation.
       if (
         resolveModelStop &&
-        lastFinishReason !== "length" &&
         !textOnlyWrapUpStepUsed &&
         !streamOptions.signal?.aborted &&
         finalMessage != null
