@@ -631,6 +631,14 @@ describe("deferred tool access", () => {
     expect(deferredToolArgsFromInput(null)).toEqual({});
   });
 
+  it("tells the model which tools exist when tool_name is missing", async () => {
+    const dispatch = createRunDeferredTool(deps(["register_schema"]));
+    const res: any = await run(dispatch, { arguments: { name: "books" } });
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/tool_name is missing/);
+    expect(res.error).toContain("register_schema");
+  });
+
   it("names what is available when the tool does not exist", async () => {
     const dispatch = createRunDeferredTool(deps(["register_schema"]));
     const res: any = await run(dispatch, {
@@ -667,7 +675,9 @@ describe("dispatcher reaches both routes intact", () => {
         required?: string[];
       };
       expect(Object.keys(params.properties ?? {}).length).toBeGreaterThan(0);
-      expect(params.required ?? []).not.toEqual([]);
+      // run_deferred_tool keeps tool_name optional in the schema so a call
+      // missing it reaches the dispatcher's own error (see the tool).
+      if (id === "find_tools") expect(params.required ?? []).not.toEqual([]);
     }
 
     const runParams = getPiToolParameters(
