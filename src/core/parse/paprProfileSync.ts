@@ -4,9 +4,10 @@
  */
 
 import { coalesce, parseFetch } from "./parseTransport.js";
+import { getConfiguredParseGraphqlUrl } from "../utils/paprPlatformUrl.js";
 
-const PARSE_GRAPHQL_URL =
-  process.env.PARSE_GRAPHQL_URL || "https://server.papr.ai/graphql";
+// Follows PARSE_SERVER_URL when PARSE_GRAPHQL_URL isn't set (dev hosts sign in on dev Parse).
+const PARSE_GRAPHQL_URL = getConfiguredParseGraphqlUrl();
 const PARSE_SERVER_URL =
   process.env.PARSE_SERVER_URL || "https://server.papr.ai/parse";
 const PARSE_APP_ID =
