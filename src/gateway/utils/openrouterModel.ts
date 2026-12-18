@@ -30,7 +30,6 @@ export const OPENROUTER_MODEL_IDS: ReadonlySet<string> = new Set([
   "minimax/minimax-m3",
   "mistralai/mistral-large-4-0",
   "nvidia/nemotron-3.5-lightning",
-  "deepseek/deepseek-v4.1-flash-1214",
   "qwen/qwen4-35b-a3b",
   "minimax/minimax-m3.1-flash",
   "mistralai/mistral-5-flash",
