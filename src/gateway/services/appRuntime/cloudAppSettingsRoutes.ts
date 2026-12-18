@@ -6,6 +6,8 @@
  *        profile:get | profile:sync        Parse user (name, photo)
  *        account:phone-* | account:email-* | account:sessions-*   memory /v1/cloud/account/*
  *        team:* | billing:*                 Team and Billing tabs (cloudAppTeamBilling.ts)
+ *   POST /settings-api/workspace           { workspaceId?, organizationId?, namespaceId? } → switch this
+ *        browser's workspace/team; swaps the session cookie (cloudAppWorkspace.ts)
  *   GET|PUT /settings-api/api/brand/workspace   memory /v1/cloud/metadata/brand (admins edit)
  *   POST    /settings-api/api/brand/import      fill the brand from a website
  *   GET     /settings-api/api/brand/suggestions none on the web (the steward runs on the desktop)
@@ -17,6 +19,8 @@ import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { runtimeFetch } from "./memoryRuntimeClient.js";
 import type { DiscoverSessionReader } from "./cloudAppDiscoverPage.js";
 import { runTeamBilling } from "./cloudAppTeamBilling.js";
+import { switchWebWorkspace, WorkspaceSwitchError } from "./cloudAppWorkspace.js";
+import { buildSessionCookie, readCloudAppSessionFromCookie } from "./cloudAppHostCookies.js";
 
 type Row = Record<string, unknown>;
 type Caller = { token: string; userId?: string };
@@ -134,6 +138,27 @@ export function registerSettingsRoutes(app: Express, session: DiscoverSessionRea
         if (!(e instanceof SettingsRpcError)) console.warn("[CloudAppHost] settings:", str(b.type), e.message.slice(0, 200));
         res.json({ success: false, error: e instanceof SettingsRpcError ? e.message : "Something went wrong. Try again.",
           data: e instanceof SettingsRpcError ? e.data : { code: "error" } });
+      });
+  });
+
+  // Switch workspace/team: memory mints a session bound to the choice; this browser's cookie moves
+  // to it (signed, same shape as /auth/callback) and the page reloads into the new workspace.
+  r.post("/workspace", (req, res) => {
+    const b = (req.body ?? {}) as Row;
+    const c = caller(req);
+    // End the old session only if this site signed it in: a desktop-bridge cookie holds the
+    // desktop's own session, and ending it would sign Papr Work out.
+    const endCurrent = readCloudAppSessionFromCookie(req.headers.cookie)?.webLogin === true;
+    void switchWebWorkspace(c.token, { workspaceId: str(b.workspaceId), organizationId: str(b.organizationId), namespaceId: str(b.namespaceId) }, endCurrent)
+      .then((out) => {
+        const secure = req.protocol === "https" || req.headers["x-forwarded-proto"] === "https";
+        res.append("Set-Cookie", buildSessionCookie(out.sessionToken, secure, c.userId, session.getSessionEmail(req)));
+        res.json({ success: true, workspaceId: out.workspaceId, organizationId: out.organizationId, activeNamespaceId: out.namespaceId, name: out.name });
+      })
+      .catch((e: Error) => {
+        if (!(e instanceof WorkspaceSwitchError)) console.warn("[CloudAppHost] settings workspace switch:", e.message.slice(0, 200));
+        res.json({ success: false, error: e instanceof WorkspaceSwitchError ? e.message : "Couldn't switch workspace. Try again.",
+          code: e instanceof WorkspaceSwitchError ? e.code : "error" });
       });
   });
 
