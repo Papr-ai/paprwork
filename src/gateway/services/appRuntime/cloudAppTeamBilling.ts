@@ -8,6 +8,7 @@
  * switched, else the account's selected one.
  */
 import { parseFetch } from "../../../core/parse/parseTransport.js";
+import { getConfiguredParseGraphqlUrl } from "../../../core/utils/paprPlatformUrl.js";
 import { memoryBaseUrl, type BillingContext } from "../../../core/billing/billingContext.js";
 import { ensureDeveloperStripeSubscription } from "../../../core/billing/billingSubscription.js";
 import {
@@ -34,13 +35,16 @@ import { listWebWorkspaces, type WebWorkspaces } from "./cloudAppWorkspace.js";
 type Row = Record<string, unknown>;
 export interface TeamBillingCaller { token: string; userId?: string }
 
-const PARSE_GRAPHQL_URL = process.env.PARSE_GRAPHQL_URL || "https://server.papr.ai/graphql";
 const PARSE_APP_ID = process.env.PARSE_APP_ID ?? "671e705a-f735-4ec0-8474-15899a475440";
 
-/** Parse GraphQL with the visitor's session (same transport the desktop uses). */
+/**
+ * Parse GraphQL with the visitor's session (same transport the desktop uses). Follows the host's
+ * PARSE_SERVER_URL: apps-dev signs people in on dev Parse, and production Parse rejects those
+ * sessions (HTTP 400, "Invalid session token").
+ */
 export function parseGraphQLFor(token: string) {
   return async (query: string, variables: Row): Promise<Row> => {
-    const res = await parseFetch(PARSE_GRAPHQL_URL, {
+    const res = await parseFetch(getConfiguredParseGraphqlUrl(), {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Parse-Application-Id": PARSE_APP_ID, "X-Parse-Session-Token": token },
       body: JSON.stringify({ query, variables }),
