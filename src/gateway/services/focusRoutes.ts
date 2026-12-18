@@ -39,12 +39,12 @@ export function registerFocusRoutes(app: Express): void {
   app.post("/api/tab-groups/suggest", (req, res) => {
     if (!guard(req, res)) return;
     void run(res, async () => {
-      const tabs = (req.body as { tabs?: unknown } | undefined)?.tabs;
+      const { tabs, groups } = (req.body ?? {}) as { tabs?: unknown; groups?: unknown };
       if (!Array.isArray(tabs)) throw bad("tabs must be an array");
       const { getFocus } = await import("./focusGoals.js");
       const three = await getFocus().then((f) => f.three).catch(() => []);
       const { suggestTabGroups, defaultTabSortJev } = await import("./tabGroupSort.js");
-      return suggestTabGroups(tabs, three.map((g) => ({ id: g.id, title: g.title, scope: g.scope })), await defaultTabSortJev());
+      return suggestTabGroups(tabs, three.map((g) => ({ id: g.id, title: g.title, scope: g.scope })), await defaultTabSortJev(), Array.isArray(groups) ? groups : []);
     });
   });
 

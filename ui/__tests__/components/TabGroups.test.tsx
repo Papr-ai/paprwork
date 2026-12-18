@@ -143,3 +143,15 @@ describe("tabGroupStore", () => {
     expect(useTabStore.getState().tabs.some((t) => t.id === "a")).toBe(true);
   });
 });
+
+describe("Re-sort keeps your groups", () => {
+  it("keeps your group's id and color, even when it ends up empty; drops Pen's empty ones", async () => {
+    const { toDraft, fromDraft } = await import("../../components/Tabs/groups/sortDraft");
+    const mine = [{ id: "g-mine", name: "Hiring", color: "#E0457B", tabIds: ["a"] }];
+    const d = toDraft({ groups: [{ key: "g-mine", name: "Hiring", tabIds: [] }, { key: "product", name: "Product", tabIds: [] }, { key: "ops", name: "Operations", tabIds: ["b"] }], unsure: [] }, mine);
+    expect(d.groups[0].color).toBe("#E0457B");
+    expect(d.groups[2].color).not.toBe("#E0457B");
+    const saved = fromDraft(d, mine);
+    expect(saved.map((g) => [g.id, g.name])).toEqual([["g-mine", "Hiring"], [saved[1].id, "Operations"]]);
+  });
+});
