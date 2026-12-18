@@ -79,8 +79,17 @@ const papr = new Proxy({
 export function installWebElectronApi(): void {
   (window as unknown as { electronAPI: unknown }).electronAPI = {
     papr,
-    // Keys move to the vault in the Connectors PR; until then the Profile chips read "Connect".
-    customKeys: { list: async () => [], getVaultContext: async () => ({ organizationId: null, isLocalVault: false }) },
+    // API keys live only in the cloud vault here (no Keychain in a browser). Values go in, never
+    // come back out: get() is null, so a key is replaced rather than revealed.
+    customKeys: {
+      list: () => rpc("vault:list"),
+      getVaultContext: () => rpc("vault:context"),
+      add: (input: unknown) => rpc("vault:add", input),
+      update: (id: string, updates: Record<string, unknown>) => rpc("vault:update", { name: id, ...updates }),
+      // Removal runs through the sync-key call the sheet makes first (it knows who the key was shared with).
+      delete: async () => ({ success: true }),
+      get: async () => null,
+    },
     // Contact links (Expert Build, Enterprise) open in a new tab.
     system: {
       invoke: async (channel: string, url: unknown) => {
