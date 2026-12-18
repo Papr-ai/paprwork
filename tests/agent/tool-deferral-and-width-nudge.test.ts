@@ -35,6 +35,7 @@ import {
   MAX_FIND_TOOLS_RESULTS,
   createFindToolsTool,
   createRunDeferredTool,
+  deferredToolArgsFromInput,
 } from "../../src/gateway/services/agent/deferredToolAccess.js";
 import { getPiToolParameters } from "../../src/gateway/services/providers/piToolSchemaCache.js";
 
@@ -592,6 +593,42 @@ describe("deferred tool access", () => {
     // likely and the schema is what lets it self-correct in one step.
     expect(res.expected_schema).toBeDefined();
     expect(res.issues.length).toBeGreaterThan(0);
+  });
+
+  // Top-level fields: Inkling (OpenRouter) only produces this shape reliably;
+  // the wrapped shape above must keep working for every other model.
+  it("accepts the tool's fields directly beside tool_name", async () => {
+    const dispatch = createRunDeferredTool(deps(["register_schema"]));
+    const res: any = await run(dispatch, {
+      tool_name: "register_schema",
+      name: "books",
+    });
+    expect(res.error).toBeUndefined();
+    expect(res.registered).toBe("books");
+  });
+
+  it("prefers `arguments` when both shapes are present", async () => {
+    const dispatch = createRunDeferredTool(deps(["register_schema"]));
+    const res: any = await run(dispatch, {
+      tool_name: "register_schema",
+      arguments: { name: "wrapped" },
+      name: "top-level",
+    });
+    expect(res.registered).toBe("wrapped");
+  });
+
+  it("still returns the schema error for a bad top-level call", async () => {
+    const dispatch = createRunDeferredTool(deps(["register_schema"]));
+    const res: any = await run(dispatch, { tool_name: "register_schema", wrong: 1 });
+    expect(res.success).toBe(false);
+    expect(res.expected_schema).toBeDefined();
+  });
+
+  it("reads args the same way for flat and context-wrapped payloads", () => {
+    expect(deferredToolArgsFromInput({ tool_name: "x", arguments: { a: 1 } })).toEqual({ a: 1 });
+    expect(deferredToolArgsFromInput({ tool_name: "x", a: 1, b: { c: 2 } })).toEqual({ a: 1, b: { c: 2 } });
+    expect(deferredToolArgsFromInput({ tool_name: "x" })).toEqual({});
+    expect(deferredToolArgsFromInput(null)).toEqual({});
   });
 
   it("names what is available when the tool does not exist", async () => {

@@ -1062,7 +1062,7 @@ Most requests include only the **core** tool schemas plus tools whose names/desc
 ## Required path for deferred tools
 
 1. **Optional:** \`find_tools({ query: "what you need" })\` — tool name or task description (e.g. \`"delegate_task"\`, \`"get_delegation_run"\`, \`"register memory schema"\`). Returns full argument schemas for matches.
-2. **Execute:** \`run_deferred_tool({ tool_name: "<exact tool id>", arguments: { ... } })\` — \`arguments\` is the **same object** you would pass to that tool if it were visible (not wrapped again).
+2. **Execute:** \`run_deferred_tool({ tool_name: "<exact tool id>", arguments: { ... } })\` — \`arguments\` is the **same object** you would pass to that tool if it were visible (not wrapped again). Putting those fields directly beside \`tool_name\` (no \`arguments\` key) also works.
 
 **When a tool IS visible** in your tool list, call it **directly** — do not use \`run_deferred_tool\`.
 
