@@ -16,6 +16,7 @@
  *   POST    /settings-api/api/brand/import      fill the brand from a website
  *   GET     /settings-api/api/brand/suggestions none on the web (the steward runs on the desktop)
  *   /settings-api/api/connectors/*      sign in to services from the browser (cloudAppConnectors.ts)
+ *   app:list | bundle:fetch-community-catalog, GET /api/mcp/servers   the /chat screen (cloudAppChatRpc.ts)
  *
  * Same message names as src/gateway/websocket/account.ts, so the Settings components run unchanged.
  */
@@ -25,7 +26,8 @@ import { runtimeFetch } from "./memoryRuntimeClient.js";
 import type { DiscoverSessionReader } from "./cloudAppDiscoverPage.js";
 import { runTeamBilling, selectedWorkspace } from "./cloudAppTeamBilling.js";
 import { runVault, VaultError } from "./cloudAppVault.js";
-import { registerConnectorRoutes } from "./cloudAppConnectors.js";
+import { listConnectors, registerConnectorRoutes } from "./cloudAppConnectors.js";
+import { runChatRpc } from "./cloudAppChatRpc.js";
 import { switchWebWorkspace, WorkspaceSwitchError } from "./cloudAppWorkspace.js";
 import { buildSessionCookie, readCloudAppSessionFromCookie } from "./cloudAppHostCookies.js";
 
@@ -129,6 +131,8 @@ export async function runSettingsRpc(c: Caller, type: string, p: Row): Promise<u
       throw e;
     }
   }
+  const chat = await runChatRpc(c, type);
+  if (chat) return chat.data;
   const route = ACCOUNT[type];
   if (!route) throw new SettingsRpcError("Open Papr Work on your computer for this.", { code: "desktop_only" });
   if (type === "account:phone-start" && !str(p.phone)) throw new SettingsRpcError("Enter a phone number.", { code: "invalid_phone" });
@@ -234,6 +238,17 @@ export function registerSettingsRoutes(app: Express, session: DiscoverSessionRea
   });
   r.get("/api/brand/suggestions", (_req, res) => res.json({ suggestions: [] }));
   registerConnectorRoutes(r, caller);
+  // The new-chat screen's tool pill: the same connectors, in the desktop /api/mcp/servers shape.
+  r.get("/api/mcp/servers", (req, res) => {
+    void listConnectors(caller(req))
+      .then((list) => res.json({ servers: list.map((x) => ({ id: x.id, name: x.name, url: x.url, state: x.state, requiresClientId: x.needsSetup })) }))
+      .catch(() => res.json({ servers: [] }));
+  });
+  // Nothing is installed on a website: no local copies, no local categories.
+  r.get("/api/cloud/lineage", (_req, res) => res.json({ byAppId: {}, bySourceKey: {} }));
+  const noCategories = { categories: [], byKey: {}, version: 0 };
+  r.get("/api/apps/categories", (_req, res) => res.json(noCategories));
+  r.post(/^\/api\/apps\/categories\/(sync|categorize|assign)$/, (_req, res) => res.json(noCategories));
 
   app.use("/settings-api", r);
 }

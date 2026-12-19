@@ -2,3 +2,8 @@
 export function getGatewayHttpBase(): string {
   return "/settings-api";
 }
+
+/** The website has no desktop gateway (no localhost proxy for app previews). */
+export function isDesktopGatewayBase(): boolean {
+  return false;
+}
