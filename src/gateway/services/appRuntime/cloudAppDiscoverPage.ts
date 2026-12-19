@@ -15,6 +15,7 @@ import { getCloudAppHostKey, runtimeFetch } from "./memoryRuntimeClient.js";
 import { getCloudAppPublicBaseUrl } from "./CloudAppPreviewService.js";
 import { registerFocusRoutes } from "./cloudAppFocusRoutes.js";
 import { registerSettingsRoutes } from "./cloudAppSettingsRoutes.js";
+import { registerChatRoutes } from "./cloudAppChatRoutes.js";
 import { registerBuildRoutes } from "./cloudAppBuildPage.js";
 import { FAVICON_SVG, buildDiscoverHtml, buildRobotsTxt, buildSitemapXml, type DiscoverView } from "./cloudAppDiscoverHtml.js";
 
@@ -174,13 +175,13 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
   const render = async (req: Request, res: Response, view: DiscoverView, focus?: { ns: string; slug: string }) => {
     try {
       const sessionToken = session.getSessionToken(req);
-      if ((view === "mine" || view === "focus" || view === "settings") && !focus && !sessionToken) {
-        res.redirect(302, `/auth/login?returnTo=${encodeURIComponent(view === "mine" ? "/my-apps" : view === "settings" ? "/settings" : "/")}`);
+      if ((view === "mine" || view === "focus" || view === "settings" || view === "chat") && !focus && !sessionToken) {
+        res.redirect(302, `/auth/login?returnTo=${encodeURIComponent(view === "mine" ? "/my-apps" : view === "settings" ? "/settings" : view === "chat" ? "/chat" : "/")}`);
         return;
       }
       const [apps, mine, profile] = await Promise.all([
-        view === "focus" || view === "settings" ? Promise.resolve([] as DiscoverEntry[]) : fetchDiscoverEntries(),
-        sessionToken && view !== "focus" && view !== "settings" ? fetchMyApps(sessionToken) : Promise.resolve(null),
+        view === "focus" || view === "settings" || view === "chat" ? Promise.resolve([] as DiscoverEntry[]) : fetchDiscoverEntries(),
+        sessionToken && view !== "focus" && view !== "settings" && view !== "chat" ? fetchMyApps(sessionToken) : Promise.resolve(null),
         sessionToken ? fetchDiscoverProfile(sessionToken) : Promise.resolve({} as DiscoverProfile),
       ]);
       let focused: DiscoverEntry | undefined;
@@ -241,6 +242,16 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
     res.send(buf);
   });
   registerSettingsRoutes(app, session);
+  app.get("/chat", (req, res) => void render(req, res, "chat"));
+  app.get("/chat/_/:file", (req, res) => {
+    const file = String(req.params.file ?? "");
+    const buf = /^chat\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
+    if (!buf) { res.status(404).end(); return; }
+    res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(buf);
+  });
+  registerChatRoutes(app, session);
   registerBuildRoutes(app, session); // /build/:runId, before /:ns/:slug
   app.get("/discover", (req, res) => void render(req, res, "discover"));
   app.get("/my-apps", (req, res) => void render(req, res, "mine"));
