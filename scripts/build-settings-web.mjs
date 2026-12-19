@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Bundle Settings for apps.papr.ai (ui/web/settings/main.tsx → dist/resources/settings-web/settings.{js,css})
- * and the signed-in shell rail (ui/web/shell/main.tsx → shell.{js,css}).
+ * the signed-in shell rail (ui/web/shell/main.tsx → shell.{js,css}) and Chat (ui/web/chat/main.tsx → chat.{js,css}).
  * The cloud app host serves these at /settings/_/ (cloudAppDiscoverPage.ts). Run by the Dockerfile and build:gateway.
  *
  * The Settings components talk to the desktop gateway (ui/src/lib/gateway, ws://localhost) and to
@@ -54,11 +54,13 @@ const tokensOnly = {
   },
 };
 await build({ ...common, plugins: [webSwaps, tokensOnly], entryPoints: [path.join(root, "ui/web/shell/main.tsx")], outfile: path.join(root, "dist/resources/settings-web/shell.js") });
+// Chat (/chat): its own bundle, with ext-apps' AppBridge to host MCP Apps cards like Claude does.
+await build({ ...common, entryPoints: [path.join(root, "ui/web/chat/main.tsx")], outfile: path.join(root, "dist/resources/settings-web/chat.js") });
 // A localhost call on a website makes Chrome ask visitors for "access other apps and services on
 // this device" (Local Network Access). Fail the build instead of shipping one.
-for (const f of ["settings.js", "shell.js"]) {
+for (const f of ["settings.js", "shell.js", "chat.js"]) {
   const out = readFileSync(path.join(root, "dist/resources/settings-web", f), "utf8");
   const local = out.match(/.{0,80}(localhost|127\.0\.0\.1):\d+.{0,40}/);
   if (local) throw new Error(`[settings-web] ${f} calls the desktop gateway: ${local[0]}`);
 }
-console.log("[settings-web] built dist/resources/settings-web/{settings,shell}.{js,css}");
+console.log("[settings-web] built dist/resources/settings-web/{settings,shell,chat}.{js,css}");
