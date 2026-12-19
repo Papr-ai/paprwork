@@ -15,6 +15,7 @@
  *   GET|PUT /settings-api/api/brand/workspace   memory /v1/cloud/metadata/brand (admins edit)
  *   POST    /settings-api/api/brand/import      fill the brand from a website
  *   GET     /settings-api/api/brand/suggestions none on the web (the steward runs on the desktop)
+ *   /settings-api/api/connectors/*      sign in to services from the browser (cloudAppConnectors.ts)
  *
  * Same message names as src/gateway/websocket/account.ts, so the Settings components run unchanged.
  */
@@ -24,6 +25,7 @@ import { runtimeFetch } from "./memoryRuntimeClient.js";
 import type { DiscoverSessionReader } from "./cloudAppDiscoverPage.js";
 import { runTeamBilling, selectedWorkspace } from "./cloudAppTeamBilling.js";
 import { runVault, VaultError } from "./cloudAppVault.js";
+import { registerConnectorRoutes } from "./cloudAppConnectors.js";
 import { switchWebWorkspace, WorkspaceSwitchError } from "./cloudAppWorkspace.js";
 import { buildSessionCookie, readCloudAppSessionFromCookie } from "./cloudAppHostCookies.js";
 
@@ -231,6 +233,7 @@ export function registerSettingsRoutes(app: Express, session: DiscoverSessionRea
       .catch((e: Error) => res.status(422).json({ error: e.message }));
   });
   r.get("/api/brand/suggestions", (_req, res) => res.json({ suggestions: [] }));
+  registerConnectorRoutes(r, caller);
 
   app.use("/settings-api", r);
 }
