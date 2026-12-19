@@ -106,15 +106,13 @@ export function FocusPage({ useFeed }: { useFeed: UseFeed }) {
   const decisions = (latest ? pickDecisions(latest.sections).decisions : []).filter((i) => !i._review);
   const planIds = new Set(onePlan(latest ? pickPlan(latest.sections).priorities : [], feed.asks, latest && !latest.stale ? latest.date : todayKey())
     .flatMap((p) => (p.kind === "ask" ? [p.ask.id] : [])));
-  // Need you: teammates' asks plus notices from apps and Papr (an ask's own notice is the ask, not counted twice).
-  const notices = feed.needs.filter((n) => !n.mention);
   const reviewDue = useReviewDue(!!d.three.length);
   const newWeek = useNewWeek();
   const acts = goalActions(d, open, () => setTab("goals"));
   const week = !focusEnv.web || reviewDue
     ? <WeekBanner w={focusEnv.web ? null : newWeek} reviewDue={reviewDue} onPlay={() => (focusEnv.web ? open("review") : open("week", newWeek?.week))} /> : null;
-  // Goal / week cards aren't counted: the count matches Pen's rail badge everywhere.
-  const needCount = feed.asks.length + notices.length;
+  // Tasks → Need you is the total: today's (= Pen's badge) plus what you put off with Later. Goal / week cards aren't counted.
+  const needCount = feed.total;
   // One order everywhere: live > late > today > Jev today > later > this week; priority goals first inside a tier.
   const labels = new Set(d.three.map((g) => goalLabel(d.three, g.id)).filter(Boolean));
   const askRank = (a: (typeof feed.asks)[number]) => ({ due: a.due, when: a.when, priority: !!a.goal && [...labels].some((l) => a.goal!.includes(String(l)) || String(l).includes(a.goal!)) });
