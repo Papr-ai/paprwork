@@ -1,152 +1,142 @@
 /**
- * apps.papr.ai/chat: the real Pen, running in Papr Cloud (same engine as Pen SMS and the Claude
- * connector). Each message starts a run in memory; the page follows it live over SSE (Pen's reply
- * streams in as it writes; progress lands the moment it changes). A turn that builds something shows
- * the same build card Claude shows. Chats are saved in the cloud: /chat?c=web-… opens one.
+ * apps.papr.ai/chat: the real Pen in Papr Cloud, drawn with Papr Work's own chat components
+ * (NewChatHome, InputBar, MessageList, ComposerDock) so web and desktop look and behave the same.
+ * Each message starts a run in memory (agent-runs); the page follows it live over SSE and feeds
+ * the desktop chat store, which those components read. /chat?c=web-… opens a saved chat.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useChatStore, defaultChatState } from "../../stores/chatStore";
+import { useArtifactsStore } from "../../stores/artifactsStore";
+import { useProfileStore } from "../../stores/profileStore";
+import { InputBar } from "../../components/Chat/InputBar";
+import { MessageList } from "../../components/Chat/MessageList";
+import { ComposerDock } from "../../components/Chat/ComposerDock";
+import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "../../components/Chat/NewChatHome";
+import type { SequenceItem } from "../../types/chat";
 import { chatApi, isLive, type ChatSummary, type Run, type Turn } from "./chatApi";
-import { Markdown } from "./markdown";
-import { TurnProgress } from "./TurnProgress";
-import { BuildCardFrame } from "./BuildCardFrame";
-import { openInDesktop } from "../desktop";
+import { applyEvent, turnMessages, type ToolStep } from "./turnMessages";
 
-/** A turn that is building (made something, has a plan or an app) gets the build card. */
-const isBuild = (t: Turn) => Boolean(t.progress && ((t.progress.items?.length ?? 0) > 0 || t.progress.app || (t.progress.plan?.length ?? 0) > 0));
+type WTurn = Turn & { sequence?: SequenceItem[] | null };
+const HOME = "web-new";
+const MODEL_SETTINGS = { thinking: false, contextLimit: 200_000, fast: false };
 const chatFromUrl = () => new URLSearchParams(location.search).get("c") ?? undefined;
-const setUrl = (chatId?: string) => history.replaceState(null, "", chatId ? `/chat?c=${encodeURIComponent(chatId)}` : "/chat");
+const setUrl = (id?: string) => history.replaceState(null, "", id ? `/chat?c=${encodeURIComponent(id)}` : "/chat");
+const openLive = (url?: string) => url && window.open(url, "_blank", "noopener");
 
 export function WebChat() {
   const [chatId, setChatId] = useState<string | undefined>(chatFromUrl);
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turns, setTurns] = useState<WTurn[]>([]);
   const [chats, setChats] = useState<ChatSummary[]>([]);
-  const [draft, setDraft] = useState("");
   const [err, setErr] = useState("");
   const [sending, setSending] = useState(false);
-  const [streamed, setStreamed] = useState<Record<string, string>>({});
-  const end = useRef<HTMLDivElement>(null);
-  const live = turns.find((t) => isLive(t.status) || t.status === "needs_input");
-  const busy = sending || Boolean(live && isLive(live.status));
+  const home = useNewChatHome();
+  const key = chatId ?? HOME;
+  const live = turns.find((t) => isLive(t.status));
+  const waiting = turns[turns.length - 1]?.status === "needs_input" ? turns[turns.length - 1] : undefined;
+  const busy = sending || Boolean(live);
 
+  // Greeting name (NewChatHome reads the profile store, same as desktop).
+  useEffect(() => { void useProfileStore.getState().loadProfile(); }, []);
   const refreshList = useCallback(() => { chatApi.chats().then(setChats).catch(() => undefined); }, []);
   useEffect(refreshList, [refreshList]);
-
   useEffect(() => {
     setErr("");
     if (!chatId) { setTurns([]); return; }
-    chatApi.chat(chatId).then(setTurns).catch((e: Error) => { setTurns([]); setErr(e.message); });
+    chatApi.chat(chatId).then((t) => setTurns(t as WTurn[])).catch((e: Error) => { setTurns([]); setErr(e.message); });
   }, [chatId]);
 
-  // Follow the turn Pen is working on, live: memory pushes every change (no polling).
-  const liveId = live && isLive(live.status) ? live.runId : undefined;
+  // The desktop components read the chat store: put this chat's turns there as messages.
+  const messages = useMemo(() => turns.flatMap(turnMessages), [turns]);
+  useEffect(() => {
+    useChatStore.setState((s) => {
+      const chatStates = new Map(s.chatStates);
+      chatStates.set(key, { ...defaultChatState, ...(s.chatStates.get(key) ?? {}), messages, isSending: busy, isStreaming: Boolean(live) });
+      return { chatStates };
+    });
+  }, [key, messages, busy, live]);
+
+  // Follow the running turn live (memory pushes text, tool steps and the end; no polling).
+  const liveId = live?.runId;
   useEffect(() => {
     if (!liveId) return;
-    const patch = (r: Partial<Turn>) => setTurns((ts) => ts.map((t) => (t.runId === liveId ? { ...t, ...r } : t)));
+    const patch = (f: (t: WTurn) => WTurn) => setTurns((ts) => ts.map((t) => (t.runId === liveId ? f(t) : t)));
     const es = new EventSource(`/chat-api/runs/${liveId}/events`, { withCredentials: true });
     es.onmessage = (e) => {
-      let ev: { type: string; run?: Run; progress?: Turn["progress"]; text?: string };
+      let ev: { type: string; run?: Run & { sequence?: SequenceItem[] }; text?: string; tool?: ToolStep };
       try { ev = JSON.parse(e.data); } catch { return; }
-      if (ev.type === "run" && ev.run) patch(ev.run);
-      else if (ev.type === "progress") patch({ progress: ev.progress });
-      else if (ev.type === "text") setStreamed((m) => ({ ...m, [liveId]: (m[liveId] ?? "") + (ev.text ?? "") }));
-      else if (ev.type === "text-reset") setStreamed((m) => ({ ...m, [liveId]: "" }));
+      if (ev.type === "run" && ev.run) patch((t) => ({ ...t, ...ev.run }));
+      else if (ev.type === "text" || ev.type === "tool") patch((t) => ({ ...t, sequence: applyEvent(t.sequence ?? [], ev) }));
       else if (ev.type === "end") {
         es.close();
-        chatApi.run(liveId).then((r) => { patch(r); refreshList(); }).catch(() => undefined);
+        chatApi.run(liveId).then((r) => { patch((t) => ({ ...t, ...r })); refreshList(); }).catch(() => undefined);
       }
     };
-    // EventSource reconnects by itself; if the stream is gone for good, read the turn once.
-    es.onerror = () => { if (es.readyState === EventSource.CLOSED) chatApi.run(liveId).then(patch).catch(() => undefined); };
+    es.onerror = () => { if (es.readyState === EventSource.CLOSED) chatApi.run(liveId).then((r) => patch((t) => ({ ...t, ...r }))).catch(() => undefined); };
     return () => es.close();
   }, [liveId, refreshList]);
 
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, live?.progress?.say, live?.status, liveId && streamed[liveId]]);
-
-  const add = (r: Run, ask: string) => {
-    setTurns((ts) => [...ts, { ...r, ask }]);
-    if (r.chatId !== chatId) { setChatId(r.chatId); setUrl(r.chatId); }
-  };
-
-  const send = async (text: string) => {
+  const send = useCallback(async (text: string) => {
     const t = text.trim();
     if (!t || busy) return;
-    setDraft(""); setErr(""); setSending(true);
-    try { add(await chatApi.send(t, chatId), t); refreshList(); }
-    catch (e) { setErr((e as Error).message); setDraft(t); }
-    finally { setSending(false); }
-  };
-
-  const answer = async (runId: string, a: string) => {
     setErr(""); setSending(true);
     try {
-      const r = await chatApi.answer(runId, a);
-      setTurns((ts) => [...ts.map((t) => (t.runId === runId ? { ...t, status: "answered" as const } : t)), { ...r, ask: a, status: "running" }]);
+      if (waiting) {
+        const r = await chatApi.answer(waiting.runId, t);
+        setTurns((ts) => [...ts.map((x) => (x.runId === waiting.runId ? { ...x, status: "answered" as const } : x)), { ...r, ask: t, status: "running" }]);
+      } else {
+        const r = await chatApi.send(t, chatId);
+        setTurns((ts) => [...ts, { ...r, ask: t }]);
+        if (r.chatId !== chatId) { setChatId(r.chatId); setUrl(r.chatId); }
+      }
+      refreshList();
     } catch (e) { setErr((e as Error).message); }
     finally { setSending(false); }
-  };
+  }, [busy, waiting, chatId, refreshList]);
+
+  // Ask-user options (AskUserCard) and starters send the way they do on desktop.
+  useEffect(() => {
+    const h = (e: Event) => { const m = (e as CustomEvent<{ message?: string }>).detail?.message; if (m) void send(m); };
+    window.addEventListener("papr-onboarding-send", h);
+    return () => window.removeEventListener("papr-onboarding-send", h);
+  }, [send]);
 
   const open = (id?: string) => { setChatId(id); setUrl(id); };
-
-  /** The card's own messages: an answer to Pen's question, or a new ask ("Try that again"). */
-  const fromCard = (t: Turn, text: string) => (t.status === "needs_input" ? void answer(t.runId, text) : void send(text));
+  // Your apps open live on the web (app:list carries each app's URL).
+  const openApp = (id: string) => {
+    const a = useArtifactsStore.getState().artifacts.find((x) => x.id === id) as { liveUrl?: string } | undefined;
+    if (a?.liveUrl) window.location.assign(a.liveUrl); else window.location.assign("/my-apps");
+  };
+  const isHome = !chatId && turns.length === 0;
 
   return (
     <div className="wchat">
-      <aside className="wchat__side" aria-label="Your chats">
-        <button className="wchat__new" onClick={() => open(undefined)}>New chat</button>
-        {chats.map((c) => (
-          <button key={c.chatId} className={`wchat__item${c.chatId === chatId ? " is-on" : ""}`} onClick={() => open(c.chatId)} title={c.title}>
-            <span className="wchat__item-t">{c.title}</span>
-            {(c.status === "running" || c.status === "needs_input") && <span className="wchat__dot is-run" />}
-          </button>
-        ))}
-      </aside>
-      <main className="wchat__main">
-        <header className="wchat__head">
-          <span className="wchat__title">{chats.find((c) => c.chatId === chatId)?.title ?? "Chat"}</span>
-          <span className="wchat__badge" title="Pen runs in Papr Cloud and keeps working if you close this tab. Work that needs your Mac opens in Papr Work.">Cloud</span>
-          <span className="wchat__grow" />
-          <button className="wchat__ghost" onClick={() => openInDesktop(draft)}>Open in Papr Work</button>
-        </header>
-        <div className="wchat__list">
-          {!turns.length && !chatId && (
-            <div className="wchat__empty">
-              <h1>What should Pen do?</h1>
-              <p>Pen works in the cloud with your apps, data and automations, and keeps going if you close this tab.</p>
-              <div className="wchat__chips">
-                {["What apps do I have?", "Build a tracker for my reading list", "Summarize what changed this week"].map((s) => (
-                  <button key={s} onClick={() => void send(s)}>{s}</button>
-                ))}
-              </div>
-            </div>
-          )}
-          {turns.map((t) => {
-            const build = isBuild(t);
-            const text = t.status === "done" ? t.message : isLive(t.status) ? streamed[t.runId] : "";
-            return (
-              <div key={t.runId} className="wchat__turn">
-                <div className="wchat__msg wchat__msg--user">{t.ask}</div>
-                {build && t.status !== "answered" && <BuildCardFrame run={t} onMessage={(m) => fromCard(t, m)} />}
-                {!build && isLive(t.status) && !text && <TurnProgress run={t} onAnswer={(a) => void answer(t.runId, a)} disabled={sending} />}
-                {!build && t.status === "needs_input" && <TurnProgress run={t} onAnswer={(a) => void answer(t.runId, a)} disabled={sending} />}
-                {text && <div className={`wchat__msg wchat__md${isLive(t.status) ? " is-streaming" : ""}`}><Markdown text={text} /></div>}
-                {!build && t.status === "failed" && <div className="wchat__msg wchat__err">{t.error || "Pen couldn't finish that. Try again."}</div>}
-              </div>
-            );
-          })}
-          {err && <div className="wchat__msg wchat__err">{err}</div>}
-          <div ref={end} />
-        </div>
-        <form className="wchat__composer" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
-          <textarea
-            value={draft} rows={1} aria-label="Message"
-            placeholder={busy ? "Pen is working… you can close this tab" : "Ask Pen…"}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(draft); } }}
-          />
-          <button type="submit" disabled={!draft.trim() || busy}>Send</button>
-        </form>
-      </main>
+      {chats.length > 0 && (
+        <aside className="wchat__side" aria-label="Your chats">
+          <button className="wchat__new" onClick={() => open(undefined)}>New chat</button>
+          {chats.map((c) => (
+            <button key={c.chatId} className={`wchat__item${c.chatId === chatId ? " is-on" : ""}`} onClick={() => open(c.chatId)} title={c.title}>
+              <span className="wchat__item-t">{c.title}</span>
+              {(c.status === "running" || c.status === "needs_input") && <span className="wchat__dot is-run" />}
+            </button>
+          ))}
+        </aside>
+      )}
+      <div className={`chat-container${isHome ? " chat-container--home" : ""}`}>
+        {isHome ? <NewChatHomeTop home={home} /> : null}
+        {!isHome && <MessageList chatId={key} messages={messages} isSending={busy} agentTurnInFlight={Boolean(live)} />}
+        {!isHome ? <ComposerDock chatId={key} /> : null}
+        {err && <div className="wchat__err" role="alert">{err}</div>}
+        <InputBar
+          chatId={key}
+          onSend={(m) => void send(m)}
+          isSending={busy}
+          placeholder={waiting ? "Answer Pen…" : isHome ? "Ask Pen anything, or describe what to build" : "Reply to Pen…"}
+          modelSettings={MODEL_SETTINGS}
+          onChangeModelSettings={() => undefined}
+          onOpenSettings={() => window.location.assign("/settings")}
+        />
+        {isHome ? <NewChatHomeBottom home={home} onGet={(e) => openLive(e.liveUrl ?? undefined)} onOpenApp={openApp} /> : null}
+      </div>
     </div>
   );
 }

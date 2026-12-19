@@ -18,7 +18,7 @@ const web = (f) => path.join(root, "ui/web/settings", f);
 const SWAPS = [
   [/(^|\/)src\/lib\/gateway(\.ts)?$/, web("webGateway.ts")],
   // Matches "../utils/gatewayHttpBase" and "./gatewayHttpBase" (imports from inside ui/utils).
-  [/(^|\/)gatewayHttpBase(\.ts)?$/, web("webGatewayHttpBase.ts")],
+  [/(^|\/)gatewayHttpBase(\.[jt]s)?$/, web("webGatewayHttpBase.ts")],
   [/(^|\/)lib\/telemetry(\.ts)?$/, web("webTelemetry.ts")],
   [/(^|\/)lib\/workspaceSwitch(Reload|Streaming)(\.ts)?$/, web("webWorkspaceSwitch.ts")],
 ];
@@ -35,7 +35,9 @@ const webSwaps = {
 const common = {
   bundle: true, minify: true, format: "esm", target: "es2022", jsx: "automatic", legalComments: "none",
   define: { "process.env.NODE_ENV": '"production"', "import.meta.env.DEV": "false", "import.meta.env.PROD": "true" },
-  loader: { ".svg": "text", ".png": "dataurl" },
+  loader: { ".svg": "text", ".png": "dataurl", ".woff2": "empty", ".woff": "empty", ".ttf": "empty" },
+  // Desktop CSS points at /images/* (ui/public); the host serves those (copied below).
+  external: ["/images/*"],
   logLevel: "warning",
   plugins: [webSwaps],
 };
@@ -56,6 +58,11 @@ const tokensOnly = {
 await build({ ...common, plugins: [webSwaps, tokensOnly], entryPoints: [path.join(root, "ui/web/shell/main.tsx")], outfile: path.join(root, "dist/resources/settings-web/shell.js") });
 // Chat (/chat): its own bundle. Pen runs in memory (agent-runs); the page follows the run.
 await build({ ...common, entryPoints: [path.join(root, "ui/web/chat/main.tsx")], outfile: path.join(root, "dist/resources/settings-web/chat.js") });
+// The desktop's /images used by the chat CSS (Apps home drops), served at /images/* by the host.
+const { mkdirSync, copyFileSync, readdirSync } = await import("fs");
+const imgOut = path.join(root, "dist/resources/settings-web/images");
+mkdirSync(imgOut, { recursive: true });
+for (const f of readdirSync(path.join(root, "ui/public/images"))) if (/\.(png|svg|jpe?g|webp)$/.test(f)) copyFileSync(path.join(root, "ui/public/images", f), path.join(imgOut, f));
 // A localhost call on a website makes Chrome ask visitors for "access other apps and services on
 // this device" (Local Network Access). Fail the build instead of shipping one.
 for (const f of ["settings.js", "shell.js", "chat.js"]) {

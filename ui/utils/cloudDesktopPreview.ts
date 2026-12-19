@@ -2,13 +2,10 @@
  * Build gateway-proxied cloud preview URLs for Paprwork desktop.
  */
 
-const GATEWAY =
-  typeof import.meta !== "undefined" && import.meta.env?.VITE_GATEWAY_PORT
-    ? `http://${import.meta.env.VITE_GATEWAY_HOST || "localhost"}:${import.meta.env.VITE_GATEWAY_PORT || "18789"}`
-    : "http://localhost:18789";
+import { getGatewayHttpBase, isDesktopGatewayBase } from "./gatewayHttpBase";
 
 export function desktopGatewayOrigin(): string {
-  return GATEWAY;
+  return getGatewayHttpBase();
 }
 
 export function isDesktopElectron(): boolean {
@@ -34,12 +31,14 @@ export function parsePublishedAppUrl(url: string): {
 }
 
 export function buildDesktopCloudPreviewUrl(publishedUrl: string): string | null {
+  // On apps.papr.ai there is no desktop proxy: callers fall back to the live URL itself.
+  if (!isDesktopGatewayBase()) return null;
   const parsed = parsePublishedAppUrl(publishedUrl);
   if (!parsed) return null;
   const query = parsed.shareToken
     ? `?t=${encodeURIComponent(parsed.shareToken)}`
     : "";
-  return `${GATEWAY}/cloud-preview/${parsed.namespaceId}/${parsed.slug}/${query}`;
+  return `${getGatewayHttpBase()}/cloud-preview/${parsed.namespaceId}/${parsed.slug}/${query}`;
 }
 
 export interface UpstreamCloudAppRef {
