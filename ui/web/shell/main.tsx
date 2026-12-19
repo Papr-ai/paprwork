@@ -12,7 +12,7 @@ import { installWebElectronApi } from "../settings/webElectronApi";
 import { AgentPersonalizeSheet } from "../../components/Agent/AgentPersonalizeSheet";
 import { WebRail, type WebView } from "./WebRail";
 
-const VIEWS: WebView[] = ["focus", "mine", "discover", "settings"];
+const VIEWS: WebView[] = ["focus", "mine", "discover", "settings", "chat"];
 const w = window as unknown as { electronAPI?: unknown };
 if (!w.electronAPI) installWebElectronApi();
 

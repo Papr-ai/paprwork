@@ -28,6 +28,17 @@ describe("Settings page", () => {
     expect(html).toContain('src="/settings/_/shell.js"');
   });
 
+  it("renders the Chat mount, its bundle, behind the rail and never indexed", () => {
+    const html = buildDiscoverHtml({ view: "chat", apps: [], mine: null, focusedIsPublic: true, signedIn: true, publicBaseUrl: "https://apps.papr.ai" });
+    expect(html).toContain('id="chat-root"');
+    expect(html).toContain("/chat/_/chat.js");
+    expect(html).toContain("/chat/_/chat.css");
+    expect(html).toContain('data-view="chat"');
+    expect(html).toContain('<meta name="robots" content="noindex">');
+    expect(isReservedCloudPathSegment("chat")).toBe(true);
+    expect(isReservedCloudPathSegment("chat-api")).toBe(true);
+  });
+
   it("reserves /settings and /settings-api so no app slug can take them", () => {
     expect(isReservedCloudPathSegment("settings")).toBe(true);
     expect(isReservedCloudPathSegment("settings-api")).toBe(true);
