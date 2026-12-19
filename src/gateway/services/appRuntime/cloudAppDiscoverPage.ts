@@ -243,6 +243,13 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
   });
   registerSettingsRoutes(app, session);
   app.get("/chat", (req, res) => void render(req, res, "chat"));
+  // Images the desktop chat CSS references (/images/light-drop1.png …): copied at build time.
+  app.get("/images/:file", (req, res) => {
+    const file = String(req.params.file);
+    const buf = /^[A-Za-z0-9._-]+\.(png|svg|jpe?g|webp)$/.test(file) ? loadWebAsset("settings-web", `images/${file}`) : null;
+    if (!buf) { res.status(404).end(); return; }
+    res.type(file.split(".").pop() as string).setHeader("Cache-Control", "public, max-age=3600").send(buf);
+  });
   app.get("/chat/_/:file", (req, res) => {
     const file = String(req.params.file ?? "");
     const buf = /^chat\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
