@@ -23,7 +23,9 @@ describe("Settings page", () => {
     expect(html).toContain("/settings/_/settings.js");
     expect(html).toContain("/settings/_/settings.css");
     expect(html).toContain('<meta name="robots" content="noindex">');
-    expect(html).toContain('href="/settings">Settings</a>');
+    // Signed in, Settings is reached from the rail's avatar card (ui/web/shell), not a header menu.
+    expect(html).toContain('id="rail-root"');
+    expect(html).toContain('src="/settings/_/shell.js"');
   });
 
   it("reserves /settings and /settings-api so no app slug can take them", () => {

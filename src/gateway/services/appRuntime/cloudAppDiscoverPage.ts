@@ -234,7 +234,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
   app.get("/settings", (req, res) => void render(req, res, "settings"));
   app.get("/settings/_/:file", (req, res) => {
     const file = String(req.params.file ?? "");
-    const buf = /^settings\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
+    const buf = /^(settings|shell)\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
     if (!buf) { res.status(404).end(); return; }
     res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
     res.setHeader("Cache-Control", "public, max-age=300");
