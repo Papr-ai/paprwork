@@ -38,6 +38,11 @@ COPY scripts/build-settings-web.mjs scripts/build-settings-web.mjs
 COPY ui/assets ./ui/assets
 COPY ui/components/Settings ./ui/components/Settings
 COPY ui/components/Auth ./ui/components/Auth
+# The signed-in shell rail (ui/web/shell): the desktop rail, account card and agent glyph.
+COPY ui/components/Agent ./ui/components/Agent
+COPY ui/components/Chat ./ui/components/Chat
+COPY ui/components/Layout ./ui/components/Layout
+COPY ui/components/Sidebar ./ui/components/Sidebar
 COPY ui/components/common ./ui/components/common
 COPY ui/constants ./ui/constants
 COPY ui/hooks ./ui/hooks

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Bundle Settings for apps.papr.ai (ui/web/settings/main.tsx → dist/resources/settings-web/settings.{js,css}).
+ * Bundle Settings for apps.papr.ai (ui/web/settings/main.tsx → dist/resources/settings-web/settings.{js,css})
+ * and the signed-in shell rail (ui/web/shell/main.tsx → shell.{js,css}).
  * The cloud app host serves these at /settings/_/ (cloudAppDiscoverPage.ts). Run by the Dockerfile and build:gateway.
  *
  * The Settings components talk to the desktop gateway (ui/src/lib/gateway, ws://localhost) and to
@@ -31,18 +32,33 @@ const webSwaps = {
     });
   },
 };
-await build({
-  entryPoints: [path.join(root, "ui/web/settings/main.tsx")],
-  outfile: path.join(root, "dist/resources/settings-web/settings.js"),
+const common = {
   bundle: true, minify: true, format: "esm", target: "es2022", jsx: "automatic", legalComments: "none",
   define: { "process.env.NODE_ENV": '"production"', "import.meta.env.DEV": "false", "import.meta.env.PROD": "true" },
   loader: { ".svg": "text", ".png": "dataurl" },
   logLevel: "warning",
   plugins: [webSwaps],
-});
+};
+// Settings page, and the shell (the Papr Work left rail on every signed-in page, ui/web/shell).
+await build({ ...common, entryPoints: [path.join(root, "ui/web/settings/main.tsx")], outfile: path.join(root, "dist/resources/settings-web/settings.js") });
+// The rail rides on every signed-in page, Discover included: take only liquid-glass.css's design
+// tokens (:root), not its global resets (* { margin: 0 }, transparent body) meant for the desktop window.
+const tokensOnly = {
+  name: "liquid-glass-tokens",
+  setup(b) {
+    b.onLoad({ filter: /liquid-glass\.css$/ }, (args) => {
+      const css = readFileSync(args.path, "utf8");
+      const cut = css.indexOf("/* Reusable liquid glass primitives");
+      return { contents: cut > 0 ? css.slice(0, cut) : css, loader: "css" };
+    });
+  },
+};
+await build({ ...common, plugins: [webSwaps, tokensOnly], entryPoints: [path.join(root, "ui/web/shell/main.tsx")], outfile: path.join(root, "dist/resources/settings-web/shell.js") });
 // A localhost call on a website makes Chrome ask visitors for "access other apps and services on
 // this device" (Local Network Access). Fail the build instead of shipping one.
-const out = readFileSync(path.join(root, "dist/resources/settings-web/settings.js"), "utf8");
-const local = out.match(/.{0,80}(localhost|127\.0\.0\.1):\d+.{0,40}/);
-if (local) throw new Error(`[settings-web] bundle calls the desktop gateway: ${local[0]}`);
-console.log("[settings-web] built dist/resources/settings-web/settings.{js,css}");
+for (const f of ["settings.js", "shell.js"]) {
+  const out = readFileSync(path.join(root, "dist/resources/settings-web", f), "utf8");
+  const local = out.match(/.{0,80}(localhost|127\.0\.0\.1):\d+.{0,40}/);
+  if (local) throw new Error(`[settings-web] ${f} calls the desktop gateway: ${local[0]}`);
+}
+console.log("[settings-web] built dist/resources/settings-web/{settings,shell}.{js,css}");
