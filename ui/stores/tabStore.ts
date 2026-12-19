@@ -854,6 +854,11 @@ export const useTabStore = create<TabState>()((set, get) => ({
           return;
         }
 
+        // Tab groups keep the tab in its group under the new id.
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("papr-tab-id-changed", { detail: { from: oldTabId, to: newTabId } }));
+        }
+
         // Extract new entityId from newTabId (e.g., "chat-abc123" → "abc123")
         const newEntityId = newTabId.split("-").slice(1).join("-");
 
