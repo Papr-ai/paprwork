@@ -8,6 +8,9 @@
  *   POST /chat-api/send {text, chatId?}  start Pen's turn                → POST /v1/cloud/agent-runs (source=web)
  *   GET  /chat-api/runs/:runId           a turn's progress / answer      → GET  /v1/cloud/agent-runs/{runId}
  *   POST /chat-api/runs/:runId/answer    answer Pen's question           → POST /v1/cloud/agent-runs/{runId}/answer
+ *   GET  /chat-api/runs/:runId/events    live SSE (reply text, progress)  → GET  /v1/cloud/agent-runs/{runId}/events
+ *   GET  /chat-api/build-card            the papr_build_app card HTML (same file Claude renders)
+ *   POST /chat-api/card-tool             the card's own calls: papr_card_html, papr_api, papr_app_version
  *
  * The run lives in memory, not in this request: closing the tab doesn't stop Pen, and reopening the
  * chat picks the turn back up.
@@ -16,6 +19,10 @@ import express, { type Express, type Request, type Response } from "express";
 import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { runtimeFetch } from "./memoryRuntimeClient.js";
 import type { DiscoverSessionReader } from "./cloudAppDiscoverPage.js";
+import { renderBuildCardHtml } from "../mcp/buildCard.js";
+import { dispatchAppFile, dispatchTunnel, fetchPublishedCard, TunnelError, type TunnelMethod } from "../mcp/apiTunnel.js";
+import { appVersion } from "../mcp/appVersion.js";
+import type { McpCaller } from "../mcp/auth.js";
 
 const RUN_ID = /^[a-f0-9]{32}$/;
 const CHAT_ID = /^web-[A-Za-z0-9_-]{1,76}$/;
@@ -23,7 +30,43 @@ const MAX_PROMPT = 8000;
 
 type Fetch = (url: string, init: RequestInit, timeoutMs: number) => Promise<globalThis.Response>;
 
-export function registerChatRoutes(app: Express, session: DiscoverSessionReader, deps: { fetch?: Fetch; memoryBaseUrl?: string } = {}): void {
+export interface ChatRouteDeps {
+  fetch?: Fetch;
+  memoryBaseUrl?: string;
+  /** The host's own port: card data goes through the app routes as the visitor (loopback). */
+  port?: number;
+  cardTool?: (caller: McpCaller, name: string, args: Record<string, unknown>) => Promise<unknown>;
+}
+
+const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** The calls a build card makes (the same app-only tools it calls in Claude). */
+export async function runCardTool(port: number, caller: McpCaller, name: string, a: Record<string, unknown>): Promise<unknown> {
+  const ref = { namespaceId: str(a.namespaceId), slug: str(a.slug) };
+  if (!SLUG.test(ref.namespaceId) || !SLUG.test(ref.slug)) throw new TunnelError("Invalid app reference");
+  if (name === "papr_card_html") {
+    const html = await fetchPublishedCard(port, caller, ref, str(a.view));
+    return html === null
+      ? { isError: true, content: [{ type: "text", text: "No card published for that view." }] }
+      : { content: [{ type: "text", text: "card" }], structuredContent: { html } };
+  }
+  if (name === "papr_app_version") {
+    const version = await appVersion(ref);
+    return { content: [{ type: "text", text: String(version) }], structuredContent: { version } };
+  }
+  if (name === "papr_api") {
+    const path = str(a.path), method = (a.method === "POST" ? "POST" : "GET") as TunnelMethod;
+    const isFile = !path.startsWith("/");
+    if (isFile && (method !== "GET" || a.body !== undefined)) throw new TunnelError("App files are read-only");
+    const out = isFile ? await dispatchAppFile(port, caller, { ...ref, path }) : await dispatchTunnel(port, caller, { ...ref, method, path, body: a.body });
+    const contentType = "contentType" in out ? out.contentType : undefined;
+    return { isError: out.status >= 400, content: [{ type: "text", text: `HTTP ${out.status}` }], structuredContent: { status: out.status, body: out.body, ...(contentType ? { contentType } : {}) } };
+  }
+  throw new TunnelError("Not available here");
+}
+
+export function registerChatRoutes(app: Express, session: DiscoverSessionReader, deps: ChatRouteDeps = {}): void {
   const call = deps.fetch ?? runtimeFetch;
   const base = () => deps.memoryBaseUrl ?? getMemoryServerBaseUrl();
   const r = express.Router();
@@ -80,6 +123,50 @@ export function registerChatRoutes(app: Express, session: DiscoverSessionReader,
     const answer = typeof req.body?.answer === "string" ? req.body.answer.trim().slice(0, 500) : "";
     if (!RUN_ID.test(id) || !answer) { res.status(400).json({ error: "Pick an answer first" }); return; }
     void relay(req, res, `/v1/cloud/agent-runs/${id}/answer`, { method: "POST", body: JSON.stringify({ answer }) });
+  });
+
+  // Live events: memory's SSE, piped through as-is with the visitor's session. No polling.
+  r.get("/runs/:runId/events", async (req, res) => {
+    const id = String(req.params.runId);
+    if (!RUN_ID.test(id)) { res.status(404).json({ error: "No such turn" }); return; }
+    const ac = new AbortController();
+    req.on("close", () => ac.abort());
+    try {
+      const m = await fetch(`${base()}/v1/cloud/agent-runs/${id}/events`, {
+        headers: { accept: "text/event-stream", "X-Session-Token": session.getSessionToken(req) as string }, signal: ac.signal,
+      });
+      if (!m.ok || !m.body) { res.status(m.status === 404 ? 404 : 502).json({ error: m.status === 404 ? "No such turn" : "Couldn't reach Pen." }); return; }
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no", connection: "keep-alive" });
+      res.flushHeaders?.();
+      const reader = m.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+      res.end();
+    } catch (err) {
+      if (!res.headersSent) res.status(502).json({ error: "Couldn't reach Pen." });
+      else res.end();
+      if (!ac.signal.aborted) console.warn("[web-chat] events", (err as Error).message.slice(0, 200));
+    }
+  });
+
+  r.get("/build-card", (_req, res) => { res.type("text/html").send(renderBuildCardHtml()); });
+
+  const port = deps.port ?? Number(process.env.PORT ?? process.env.CLOUD_APP_HOST_PORT ?? 8787);
+  const cardTool = deps.cardTool ?? ((c, n, a) => runCardTool(port, c, n, a));
+  r.post("/card-tool", async (req, res) => {
+    const token = session.getSessionToken(req) as string;
+    const userId = session.getExternalUserId(req) ?? "";
+    const caller: McpCaller = { sessionToken: token, userId, email: session.getSessionEmail(req), subject: `web:${userId}` };
+    const name = str(req.body?.name);
+    const args = req.body?.arguments && typeof req.body.arguments === "object" ? (req.body.arguments as Record<string, unknown>) : {};
+    try { res.json(await cardTool(caller, name, args)); }
+    catch (err) {
+      const message = err instanceof TunnelError ? err.message : "That didn't work.";
+      res.json({ isError: true, content: [{ type: "text", text: message }], structuredContent: { status: err instanceof TunnelError ? err.status : 502, body: { error: message } } });
+    }
   });
 
   app.use("/chat-api", r);

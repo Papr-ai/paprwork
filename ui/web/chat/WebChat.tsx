@@ -1,15 +1,18 @@
 /**
  * apps.papr.ai/chat: the real Pen, running in Papr Cloud (same engine as Pen SMS and the Claude
- * connector). Each message starts a run in memory; the page follows it until Pen answers. Chats are
- * saved in the cloud, so they survive reloads and other devices: /chat?c=web-… opens one.
+ * connector). Each message starts a run in memory; the page follows it live over SSE (Pen's reply
+ * streams in as it writes; progress lands the moment it changes). A turn that builds something shows
+ * the same build card Claude shows. Chats are saved in the cloud: /chat?c=web-… opens one.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { chatApi, isLive, type ChatSummary, type Run, type Turn } from "./chatApi";
 import { Markdown } from "./markdown";
 import { TurnProgress } from "./TurnProgress";
+import { BuildCardFrame } from "./BuildCardFrame";
 import { openInDesktop } from "../desktop";
 
-const POLL_MS = 1500;
+/** A turn that is building (made something, has a plan or an app) gets the build card. */
+const isBuild = (t: Turn) => Boolean(t.progress && ((t.progress.items?.length ?? 0) > 0 || t.progress.app || (t.progress.plan?.length ?? 0) > 0));
 const chatFromUrl = () => new URLSearchParams(location.search).get("c") ?? undefined;
 const setUrl = (chatId?: string) => history.replaceState(null, "", chatId ? `/chat?c=${encodeURIComponent(chatId)}` : "/chat");
 
@@ -20,6 +23,7 @@ export function WebChat() {
   const [draft, setDraft] = useState("");
   const [err, setErr] = useState("");
   const [sending, setSending] = useState(false);
+  const [streamed, setStreamed] = useState<Record<string, string>>({});
   const end = useRef<HTMLDivElement>(null);
   const live = turns.find((t) => isLive(t.status) || t.status === "needs_input");
   const busy = sending || Boolean(live && isLive(live.status));
@@ -33,25 +37,30 @@ export function WebChat() {
     chatApi.chat(chatId).then(setTurns).catch((e: Error) => { setTurns([]); setErr(e.message); });
   }, [chatId]);
 
-  // Follow the turn Pen is working on. The run lives in the cloud; this only reads it.
+  // Follow the turn Pen is working on, live: memory pushes every change (no polling).
   const liveId = live && isLive(live.status) ? live.runId : undefined;
   useEffect(() => {
     if (!liveId) return;
-    let stop = false;
-    const tick = async () => {
-      try {
-        const r = await chatApi.run(liveId);
-        if (stop) return;
-        setTurns((ts) => ts.map((t) => (t.runId === liveId ? { ...t, ...r } : t)));
-        if (!isLive(r.status)) { refreshList(); return; }
-      } catch { /* a blip: try again */ }
-      if (!stop) setTimeout(() => void tick(), POLL_MS);
+    const patch = (r: Partial<Turn>) => setTurns((ts) => ts.map((t) => (t.runId === liveId ? { ...t, ...r } : t)));
+    const es = new EventSource(`/chat-api/runs/${liveId}/events`, { withCredentials: true });
+    es.onmessage = (e) => {
+      let ev: { type: string; run?: Run; progress?: Turn["progress"]; text?: string };
+      try { ev = JSON.parse(e.data); } catch { return; }
+      if (ev.type === "run" && ev.run) patch(ev.run);
+      else if (ev.type === "progress") patch({ progress: ev.progress });
+      else if (ev.type === "text") setStreamed((m) => ({ ...m, [liveId]: (m[liveId] ?? "") + (ev.text ?? "") }));
+      else if (ev.type === "text-reset") setStreamed((m) => ({ ...m, [liveId]: "" }));
+      else if (ev.type === "end") {
+        es.close();
+        chatApi.run(liveId).then((r) => { patch(r); refreshList(); }).catch(() => undefined);
+      }
     };
-    const h = setTimeout(() => void tick(), POLL_MS);
-    return () => { stop = true; clearTimeout(h); };
+    // EventSource reconnects by itself; if the stream is gone for good, read the turn once.
+    es.onerror = () => { if (es.readyState === EventSource.CLOSED) chatApi.run(liveId).then(patch).catch(() => undefined); };
+    return () => es.close();
   }, [liveId, refreshList]);
 
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, live?.progress?.say, live?.status]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, live?.progress?.say, live?.status, liveId && streamed[liveId]]);
 
   const add = (r: Run, ask: string) => {
     setTurns((ts) => [...ts, { ...r, ask }]);
@@ -77,6 +86,9 @@ export function WebChat() {
   };
 
   const open = (id?: string) => { setChatId(id); setUrl(id); };
+
+  /** The card's own messages: an answer to Pen's question, or a new ask ("Try that again"). */
+  const fromCard = (t: Turn, text: string) => (t.status === "needs_input" ? void answer(t.runId, text) : void send(text));
 
   return (
     <div className="wchat">
@@ -108,15 +120,20 @@ export function WebChat() {
               </div>
             </div>
           )}
-          {turns.map((t) => (
-            <div key={t.runId} className="wchat__turn">
-              <div className="wchat__msg wchat__msg--user">{t.ask}</div>
-              {t.status === "done" && t.message ? <div className="wchat__msg wchat__md"><Markdown text={t.message} /></div>
-                : t.status === "failed" ? <div className="wchat__msg wchat__err">{t.error || "Pen couldn't finish that. Try again."}</div>
-                : t.status === "answered" ? null
-                : <TurnProgress run={t} onAnswer={(a) => void answer(t.runId, a)} disabled={sending} />}
-            </div>
-          ))}
+          {turns.map((t) => {
+            const build = isBuild(t);
+            const text = t.status === "done" ? t.message : isLive(t.status) ? streamed[t.runId] : "";
+            return (
+              <div key={t.runId} className="wchat__turn">
+                <div className="wchat__msg wchat__msg--user">{t.ask}</div>
+                {build && t.status !== "answered" && <BuildCardFrame run={t} onMessage={(m) => fromCard(t, m)} />}
+                {!build && isLive(t.status) && !text && <TurnProgress run={t} onAnswer={(a) => void answer(t.runId, a)} disabled={sending} />}
+                {!build && t.status === "needs_input" && <TurnProgress run={t} onAnswer={(a) => void answer(t.runId, a)} disabled={sending} />}
+                {text && <div className={`wchat__msg wchat__md${isLive(t.status) ? " is-streaming" : ""}`}><Markdown text={text} /></div>}
+                {!build && t.status === "failed" && <div className="wchat__msg wchat__err">{t.error || "Pen couldn't finish that. Try again."}</div>}
+              </div>
+            );
+          })}
           {err && <div className="wchat__msg wchat__err">{err}</div>}
           <div ref={end} />
         </div>

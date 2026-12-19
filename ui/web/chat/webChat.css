@@ -59,3 +59,10 @@ body.is-chat main.cmain { padding: 0; max-width: none; }
 .wchat__ask .wchat__chips { justify-content: flex-start; }
 .wchat__ask .wchat__chips button.is-rec { border-color: var(--wc-accent); color: var(--wc-accent); }
 .wchat__ask input { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--wc-line); background: transparent; color: var(--wc-ink); }
+.wchat__md.is-streaming > :last-child::after { content: ""; display: inline-block; width: 7px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--wc-accent); animation: wcpulse 1s infinite; }
+.wchat-card { width: 100%; max-width: 640px; }
+.wchat-card iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; }
+.wchat-card--full { position: fixed; inset: 0; z-index: 50; max-width: none; background: var(--bg-primary, #fff); }
+.wchat-card--full iframe { height: 100%; }
+.wchat-card__close { position: fixed; top: 12px; right: 14px; z-index: 51; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--wc-line); background: var(--bg-primary, #fff); color: var(--wc-ink); font-size: 18px; cursor: pointer; }
+@media (prefers-color-scheme: dark) { .wchat-card--full, .wchat-card__close { background: #0b0f17; } }

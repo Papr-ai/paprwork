@@ -78,4 +78,54 @@ describe("/chat-api", () => {
       expect(await b.json()).toEqual({ error: "Couldn't reach Pen. Try again." });
     } finally { t.close(); }
   });
+
+  it("pipes memory's live events through as they arrive", async () => {
+    const http = await import("node:http");
+    const mem = http.createServer((req, res) => {
+      expect(req.headers["x-session-token"]).toBe("r:tok");
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write('data: {"type":"text","text":"Hel"}\n\n');
+      setTimeout(() => { res.write('data: {"type":"text","text":"lo"}\n\ndata: {"type":"end"}\n\n'); res.end(); }, 20);
+    }).listen(0);
+    const memPort = (mem.address() as { port: number }).port;
+    const app = express();
+    registerChatRoutes(app, { getSessionToken: () => "r:tok", getExternalUserId: () => "u1", getSessionEmail: () => undefined } as never, { memoryBaseUrl: `http://127.0.0.1:${memPort}` });
+    const server = app.listen(0);
+    try {
+      const port = (server.address() as { port: number }).port;
+      const r = await fetch(`http://127.0.0.1:${port}/chat-api/runs/${"d".repeat(32)}/events`);
+      expect(r.headers.get("content-type")).toContain("text/event-stream");
+      const body = await r.text();
+      expect(body.match(/"text":"[^"]+"/g)).toEqual(['"text":"Hel"', '"text":"lo"']);
+      expect(body).toContain('"type":"end"');
+    } finally { server.close(); mem.close(); }
+  });
+
+  it("serves Claude's build card and answers the card's own calls as the visitor", async () => {
+    const seen: Array<[string, string, Record<string, unknown>]> = [];
+    const app = express();
+    registerChatRoutes(app, { getSessionToken: () => "r:tok", getExternalUserId: () => "u1", getSessionEmail: () => undefined } as never, {
+      memoryBaseUrl: "http://memory.test",
+      cardTool: async (caller, name, args) => { seen.push([caller.sessionToken, name, args]); return { structuredContent: { html: "<p>app</p>" } }; },
+    });
+    const server = app.listen(0);
+    try {
+      const port = (server.address() as { port: number }).port;
+      const card = await (await fetch(`http://127.0.0.1:${port}/chat-api/build-card`)).text();
+      expect(card).toContain("papr_build_card_status");
+      expect(card).toContain("ui/initialize");
+      const r = await fetch(`http://127.0.0.1:${port}/chat-api/card-tool`, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "papr_card_html", arguments: { namespaceId: "ns1", slug: "crm", view: "app" } }) });
+      expect(await r.json()).toEqual({ structuredContent: { html: "<p>app</p>" } });
+      expect(seen).toEqual([["r:tok", "papr_card_html", { namespaceId: "ns1", slug: "crm", view: "app" }]]);
+    } finally { server.close(); }
+  });
+
+  it("card tools: only the card's own calls, only valid app refs", async () => {
+    const { runCardTool } = await import("./cloudAppChatRoutes.js");
+    const caller = { sessionToken: "t", userId: "u", subject: "web:u" };
+    await expect(runCardTool(1, caller, "papr_card_html", { namespaceId: "../x", slug: "a", view: "app" })).rejects.toThrow("Invalid app reference");
+    await expect(runCardTool(1, caller, "papr_build_app", { namespaceId: "ns", slug: "a" })).rejects.toThrow("Not available here");
+    await expect(runCardTool(1, caller, "papr_api", { namespaceId: "ns", slug: "a", method: "POST", path: "index.html" })).rejects.toThrow("read-only");
+  });
 });
