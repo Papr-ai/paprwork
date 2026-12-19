@@ -8,7 +8,7 @@ import { openFocusAsks } from "../Focus/page/focusNav";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getGatewayHttpBase } from "../../utils/gatewayHttpBase";
 import { RailIcons } from "./railIcons";
-import { useNeedsYou } from "../../stores/useNeedsYou";
+import { useNeedsToday } from "../../stores/useNeedsYou";
 import { openNoticeOwner } from "../../stores/noticeOs";
 import { MentionPill } from "../common/mentionPill";
 import type { Notice } from "../../../src/core/types/notices";
@@ -108,7 +108,7 @@ interface FocusPeekProps {
 export function FocusPeek({ status, onOpen }: FocusPeekProps) {
   const { state, refresh } = useFocusState();
   const three = state?.three ?? [];
-  const { needs } = useNeedsYou();
+  const { needs } = useNeedsToday();
   return (
     <div className="focus-peek" onMouseEnter={() => void refresh()} onFocus={() => void refresh()}>
       <header className="rail-peek__header">

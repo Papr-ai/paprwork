@@ -44,12 +44,12 @@ export function TodayView({ b, d, feed, ui, onReview, openAsks, openGoals, acts 
   // Waiting on and Decisions live in All tasks (Waiting on / To do), not as brief sections.
   const { sections: noWait } = today ? pickWaiting(pickDecisions(brief?.sections ?? []).sections) : { sections: brief?.sections ?? [] };
   const { priorities, sections } = pickPlan(noWait);
-  const plan = onePlan(priorities, today ? feed.asks : [], brief?.date && !brief.stale ? brief.date : todayKey());
+  const plan = onePlan(priorities, today ? feed.todayAsks : [], brief?.date && !brief.stale ? brief.date : todayKey());
   // Pen can't go on until you act (an approval, a key): pinned above the plan.
   const blockers = today ? feed.needs.filter((n) => n.urgent) : [];
   // Notices that aren't asks (asks are ranked into the plan / All tasks) and aren't blockers.
   const updates = today ? feed.needs.filter((n) => !n.urgent && !n.mention) : [];
-  const more = today ? unplanned(feed.asks, plan) : [];
+  const more = today ? unplanned(feed.todayAsks, plan) : [];
   // Today and nothing needs you: say so instead of leaving the page blank under the hero.
   const clear = today && !b.isSample && !b.error && !blockers.length && !plan.length && !(more.length + updates.length + acts.length);
 
@@ -61,7 +61,7 @@ export function TodayView({ b, d, feed, ui, onReview, openAsks, openGoals, acts 
         {b.error ? <LoadErrorBanner message={b.error} />
           : b.isSample ? <SampleBanner busy={b.generating} onGenerate={() => void b.generate()} />
           : brief?.stale && today ? <StaleBanner date={brief.date} busy={b.generating} onGenerate={() => void b.generate()} /> : null}
-        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.asks.length + feed.needs.filter((n) => !n.mention).length, waiting: splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0), later: feed.later.length } : null} /> : null}
+        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.count, waiting: splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0), later: feed.later.length } : null} /> : null}
       </header>
       {today && !b.isSample ? week : null}
       {today && !b.isSample ? <ReadoutsDue /> : null}
