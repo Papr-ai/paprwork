@@ -84,14 +84,23 @@ describe("Focus on the web: mapping", () => {
 });
 
 describe("Focus on the web: home page", () => {
+  it("signed in, Apps pages keep only the My apps / Discover sub-tabs beside the rail", () => {
+    const html = buildDiscoverHtml({ apps: [], mine: [], focusedIsPublic: true, publicBaseUrl: "https://apps.papr.ai", view: "mine", signedIn: true });
+    expect(html).toContain('data-view="mine"');
+    expect(html).toMatch(/<header class="top top--rail"><nav class="tabs" aria-label="Apps"><a href="\/my-apps" class="on" aria-current="page">My apps<\/a><a href="\/discover">Discover<\/a><\/nav><\/header>/);
+  });
+
   const base = { apps: [], mine: null, focusedIsPublic: true, publicBaseUrl: "https://apps.papr.ai" };
 
-  it("signed in: Focus is the home tab, Discover one tab away, never indexed", () => {
+  it("signed in: Focus is home, under the Papr Work rail (no site header), never indexed", () => {
     const html = buildDiscoverHtml({ ...base, view: "focus", signedIn: true, displayName: "Amir" });
     expect(html).toContain('<div id="focus-root">');
     expect(html).toContain('src="/focus/_/focus.js"');
     expect(html).toContain('href="/focus/_/focus.css"');
-    expect(html).toMatch(/<a href="\/" class="on" aria-current="page">Focus<\/a><a href="\/my-apps">My apps<\/a><a href="\/discover">Discover<\/a>/);
+    expect(html).toContain('<aside id="rail-root" class="app-layout__sidebar wrail" data-view="focus">');
+    expect(html).toContain('src="/settings/_/shell.js"');
+    expect(html).toContain('class="is-focus has-rail"');
+    expect(html).not.toContain('<header class="top');
     expect(html).toContain('<meta name="robots" content="noindex">');
     expect(html).not.toContain('class="btn btn--solid get"');
   });

@@ -200,6 +200,8 @@ const FAVICON = "/favicon.svg";
 export const FOCUS_ASSETS = "/focus/_";
 /** The Settings page bundle (scripts/build-settings-web.mjs). */
 export const SETTINGS_ASSETS = "/settings/_";
+/** The Papr Work left rail on every signed-in page (ui/web/shell, built with Settings). */
+export const SHELL_ASSETS = SETTINGS_ASSETS;
 
 export interface DiscoverHtmlInput {
   view: DiscoverView;
@@ -292,6 +294,18 @@ export function buildDiscoverHtml(input: DiscoverHtmlInput): string {
     : `<a class="link" href="/auth/login?returnTo=${encodeURIComponent(f ? detailPath(f) : "/")}">Sign in</a>`;
   const tab = (href: string, label: string, on: boolean) => `<a href="${href}"${on ? ' class="on" aria-current="page"' : ""}>${label}</a>`;
   const tabs = `${input.signedIn ? `${tab("/", "Focus", view === "focus")}${tab("/my-apps", "My apps", view === "mine")}` : ""}${tab(discoverPath, "Discover", view === "discover")}`;
+  // Signed in, the page wears the Papr Work rail (Focus, +, Chats, Apps, you): the header keeps
+  // only the Apps sub-tabs, and Focus/Settings need no header at all.
+  const rail = input.signedIn;
+  const appTabs = `${tab("/my-apps", "My apps", view === "mine")}${tab(discoverPath, "Discover", view === "discover")}`;
+  const header = !rail
+    ? `<header class="top"><a class="logo" href="${PAPR_URL}" title="Learn about Papr">${PAPR_MARK}<span>Papr</span></a>
+<nav class="tabs" aria-label="Sections">${tabs}</nav>
+<span class="right">${account}<a class="btn btn--solid get" href="${DOWNLOAD_URL}">Get Papr Work</a></span></header>`
+    : view === "focus" || view === "settings"
+      ? ""
+      : `<header class="top top--rail"><nav class="tabs" aria-label="Apps">${appTabs}</nav></header>`;
+  const bodyClass = [view === "focus" ? "is-focus" : view === "settings" ? "is-settings" : "", rail ? "has-rail" : ""].filter(Boolean).join(" ");
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${esc(canonical)}"><link rel="icon" type="image/svg+xml" href="${FAVICON}">
@@ -301,16 +315,14 @@ ${ogImage ? `<meta property="og:image" content="${esc(ogImage)}"><meta name="twi
 <meta name="twitter:card" content="${ogImage ? "summary_large_image" : "summary"}"><meta name="twitter:title" content="${esc(title)}"><meta name="twitter:description" content="${esc(desc)}">
 <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0b0c10" media="(prefers-color-scheme: dark)">
 ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>` : ""}
-<style>${DISCOVER_CSS}</style>${view === "focus" ? `<link rel="stylesheet" href="${FOCUS_ASSETS}/focus.css">` : view === "settings" ? `<link rel="stylesheet" href="${SETTINGS_ASSETS}/settings.css">` : ""}</head><body${view === "focus" ? ' class="is-focus"' : view === "settings" ? ' class="is-settings"' : ""}>
+<style>${DISCOVER_CSS}</style>${rail ? `<link rel="stylesheet" href="${SHELL_ASSETS}/shell.css">` : ""}${view === "focus" ? `<link rel="stylesheet" href="${FOCUS_ASSETS}/focus.css">` : view === "settings" ? `<link rel="stylesheet" href="${SETTINGS_ASSETS}/settings.css">` : ""}</head><body${bodyClass ? ` class="${bodyClass}"` : ""}>
 <div class="nprog" aria-hidden="true"></div>
-<header class="top"><a class="logo" href="${PAPR_URL}" title="Learn about Papr">${PAPR_MARK}<span>Papr</span></a>
-<nav class="tabs" aria-label="Sections">${tabs}</nav>
-<span class="right">${account}${input.signedIn ? "" : `<a class="btn btn--solid get" href="${DOWNLOAD_URL}">Get Papr Work</a>`}</span></header>
+${rail ? `<aside id="rail-root" class="app-layout__sidebar wrail" data-view="${view}"></aside>` : ""}${header}
 <main${view === "mine" ? ' class="narrow"' : view === "focus" ? ' class="fmain"' : view === "settings" ? ' class="smain"' : ""}>${view === "focus" || view === "settings" ? "" : view === "mine" ? '<h1 class="mh1">My apps</h1>' : '<h1 class="h1">Discover</h1><p class="sub">Apps built and shared by the Papr Work community.</p>'}
 ${body}</main>
 <footer class="foot"><a href="${PAPR_URL}">Papr</a> · <a href="${DOWNLOAD_URL}">Download Papr Work</a></footer>
 ${openModal}${templates}
-<script>${DISCOVER_JS}</script>${view === "focus" ? `<script type="module" src="${FOCUS_ASSETS}/focus.js"></script>` : view === "settings" ? `<script type="module" src="${SETTINGS_ASSETS}/settings.js"></script>` : ""}</body></html>`;
+<script>${DISCOVER_JS}</script>${rail ? `<script type="module" src="${SHELL_ASSETS}/shell.js"></script>` : ""}${view === "focus" ? `<script type="module" src="${FOCUS_ASSETS}/focus.js"></script>` : view === "settings" ? `<script type="module" src="${SETTINGS_ASSETS}/settings.js"></script>` : ""}</body></html>`;
 }
 
 export function buildRobotsTxt(base: string): string {
