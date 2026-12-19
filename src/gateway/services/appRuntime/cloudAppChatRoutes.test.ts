@@ -1,0 +1,81 @@
+/** /chat-api relays the visitor's session to memory's agent-runs (the real Pen), nothing more. */
+import { describe, expect, it } from "vitest";
+import express from "express";
+import { registerChatRoutes } from "./cloudAppChatRoutes.js";
+
+type Call = { url: string; init: RequestInit };
+
+async function setup(reply: (c: Call) => { status: number; body: unknown }) {
+  const calls: Call[] = [];
+  let token: string | undefined;
+  const app = express();
+  registerChatRoutes(app, { getSessionToken: () => token, getExternalUserId: () => undefined, getSessionEmail: () => undefined } as never, {
+    memoryBaseUrl: "http://memory.test",
+    fetch: async (url, init) => {
+      const c = { url, init };
+      calls.push(c);
+      const r = reply(c);
+      return new Response(JSON.stringify(r.body), { status: r.status });
+    },
+  });
+  const server = app.listen(0);
+  const port = (server.address() as { port: number }).port;
+  const go = (path: string, body?: unknown) => fetch(`http://127.0.0.1:${port}/chat-api${path}`, body === undefined ? {} : {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  return { calls, go, signIn: () => { token = "r:tok"; }, close: () => server.close() };
+}
+
+describe("/chat-api", () => {
+  it("needs sign-in, then starts a web run as the visitor", async () => {
+    const t = await setup(() => ({ status: 200, body: { runId: "a".repeat(32), chatId: "web-1", status: "running" } }));
+    try {
+      expect((await t.go("/send", { text: "hi" })).status).toBe(401);
+      expect(t.calls).toHaveLength(0);
+      t.signIn();
+      const r = await t.go("/send", { text: " build a CRM ", chatId: "web-1" });
+      expect(await r.json()).toMatchObject({ chatId: "web-1", status: "running" });
+      expect(t.calls[0].url).toBe("http://memory.test/v1/cloud/agent-runs");
+      expect(JSON.parse(String(t.calls[0].init.body))).toEqual({ prompt: "build a CRM", source: "web", chatId: "web-1" });
+      expect((t.calls[0].init.headers as Record<string, string>)["X-Session-Token"]).toBe("r:tok");
+      // A chat id from another surface is dropped: memory mints a fresh web chat.
+      await t.go("/send", { text: "x", chatId: "claude-abc" });
+      expect(JSON.parse(String(t.calls[1].init.body))).toEqual({ prompt: "x", source: "web" });
+    } finally { t.close(); }
+  });
+
+  it("lists chats, reads a chat and a run, answers a question", async () => {
+    const t = await setup(() => ({ status: 200, body: [] }));
+    t.signIn();
+    try {
+      await t.go("/chats");
+      await t.go("/chats/web-abc");
+      await t.go(`/runs/${"b".repeat(32)}`);
+      await t.go(`/runs/${"b".repeat(32)}/answer`, { answer: "Yes" });
+      expect(t.calls.map((c) => c.url.replace("http://memory.test", ""))).toEqual([
+        "/v1/cloud/agent-chats?source=web", "/v1/cloud/agent-chats/web-abc",
+        `/v1/cloud/agent-runs/${"b".repeat(32)}`, `/v1/cloud/agent-runs/${"b".repeat(32)}/answer`,
+      ]);
+      // Bad ids never reach memory.
+      expect((await t.go("/chats/..%2Fx")).status).toBe(404);
+      expect((await t.go("/runs/nope")).status).toBe(404);
+      expect((await t.go("/send", { text: "" })).status).toBe(400);
+      expect(t.calls).toHaveLength(4);
+    } finally { t.close(); }
+  });
+
+  it("passes memory's user-facing errors through, hides the rest", async () => {
+    let status = 409;
+    const t = await setup(() => ({ status, body: { detail: { code: "x", message: "Pen already has an answer for this." } } }));
+    t.signIn();
+    try {
+      const a = await t.go(`/runs/${"c".repeat(32)}/answer`, { answer: "No" });
+      expect(a.status).toBe(409);
+      expect(await a.json()).toEqual({ error: "Pen already has an answer for this." });
+      status = 500;
+      const b = await t.go("/chats");
+      expect(b.status).toBe(502);
+      expect(await b.json()).toEqual({ error: "Couldn't reach Pen. Try again." });
+    } finally { t.close(); }
+  });
+});

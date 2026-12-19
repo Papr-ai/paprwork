@@ -54,7 +54,7 @@ const tokensOnly = {
   },
 };
 await build({ ...common, plugins: [webSwaps, tokensOnly], entryPoints: [path.join(root, "ui/web/shell/main.tsx")], outfile: path.join(root, "dist/resources/settings-web/shell.js") });
-// Chat (/chat): its own bundle, with ext-apps' AppBridge to host MCP Apps cards like Claude does.
+// Chat (/chat): its own bundle. Pen runs in memory (agent-runs); the page follows the run.
 await build({ ...common, entryPoints: [path.join(root, "ui/web/chat/main.tsx")], outfile: path.join(root, "dist/resources/settings-web/chat.js") });
 // A localhost call on a website makes Chrome ask visitors for "access other apps and services on
 // this device" (Local Network Access). Fail the build instead of shipping one.

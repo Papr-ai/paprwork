@@ -1,119 +1,135 @@
 /**
- * apps.papr.ai/chat: Pen on the web. Messages stream from /chat-api/turn; tools that carry a card
- * render it inline (McpCardFrame), the same cards Claude shows from the Papr connector.
- * This first cut keeps the conversation in this tab (sessionStorage); cloud chat history is next.
+ * apps.papr.ai/chat: the real Pen, running in Papr Cloud (same engine as Pen SMS and the Claude
+ * connector). Each message starts a run in memory; the page follows it until Pen answers. Chats are
+ * saved in the cloud, so they survive reloads and other devices: /chat?c=web-… opens one.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { streamTurn, type ChatEvent, type ChatMessage, type Json } from "./chatApi";
-import { McpCardFrame, type CardPayload } from "./McpCardFrame";
+import { chatApi, isLive, type ChatSummary, type Run, type Turn } from "./chatApi";
 import { Markdown } from "./markdown";
+import { TurnProgress } from "./TurnProgress";
 import { openInDesktop } from "../desktop";
 
-type Item =
-  | { kind: "user"; id: string; text: string }
-  | { kind: "text"; id: string; text: string }
-  | { kind: "tool"; id: string; name: string; title?: string; args: Json; done: boolean; isError?: boolean; result?: Json; card?: CardPayload }
-  | { kind: "error"; id: string; text: string };
-
-const KEY = "papr.webchat.v1";
-const uid = () => Math.random().toString(36).slice(2);
-const label = (name: string, title?: string) => title || name.replace(/^papr_/, "").replace(/_/g, " ");
-
-function load(): { items: Item[]; history: ChatMessage[] } {
-  try { return JSON.parse(sessionStorage.getItem(KEY) ?? "") as { items: Item[]; history: ChatMessage[] }; } catch { return { items: [], history: [] }; }
-}
+const POLL_MS = 1500;
+const chatFromUrl = () => new URLSearchParams(location.search).get("c") ?? undefined;
+const setUrl = (chatId?: string) => history.replaceState(null, "", chatId ? `/chat?c=${encodeURIComponent(chatId)}` : "/chat");
 
 export function WebChat() {
-  const [state, setState] = useState(load);
+  const [chatId, setChatId] = useState<string | undefined>(chatFromUrl);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [chats, setChats] = useState<ChatSummary[]>([]);
   const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState(false);
-  const abort = useRef<AbortController | null>(null);
+  const [err, setErr] = useState("");
+  const [sending, setSending] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const live = turns.find((t) => isLive(t.status) || t.status === "needs_input");
+  const busy = sending || Boolean(live && isLive(live.status));
 
-  useEffect(() => { try { sessionStorage.setItem(KEY, JSON.stringify(state)); } catch { /* full */ } }, [state]);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [state.items.length]);
+  const refreshList = useCallback(() => { chatApi.chats().then(setChats).catch(() => undefined); }, []);
+  useEffect(refreshList, [refreshList]);
 
-  const onEvent = useCallback((e: ChatEvent) => {
-    setState((s) => {
-      const items = [...s.items];
-      if (e.type === "text") items.push({ kind: "text", id: uid(), text: e.text });
-      else if (e.type === "tool") items.push({ kind: "tool", id: e.id, name: e.name, title: e.title, args: e.args, done: false });
-      else if (e.type === "tool_result") {
-        const i = items.findIndex((x) => x.kind === "tool" && x.id === e.id);
-        if (i >= 0) items[i] = { ...(items[i] as Extract<Item, { kind: "tool" }>), done: true, isError: e.isError, result: e.result, card: e.card as CardPayload | undefined };
-      } else if (e.type === "error") items.push({ kind: "error", id: uid(), text: e.message });
-      else if (e.type === "done") return { items, history: e.messages };
-      return { ...s, items };
-    });
-  }, []);
+  useEffect(() => {
+    setErr("");
+    if (!chatId) { setTurns([]); return; }
+    chatApi.chat(chatId).then(setTurns).catch((e: Error) => { setTurns([]); setErr(e.message); });
+  }, [chatId]);
 
-  const send = useCallback(async (text: string) => {
+  // Follow the turn Pen is working on. The run lives in the cloud; this only reads it.
+  const liveId = live && isLive(live.status) ? live.runId : undefined;
+  useEffect(() => {
+    if (!liveId) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const r = await chatApi.run(liveId);
+        if (stop) return;
+        setTurns((ts) => ts.map((t) => (t.runId === liveId ? { ...t, ...r } : t)));
+        if (!isLive(r.status)) { refreshList(); return; }
+      } catch { /* a blip: try again */ }
+      if (!stop) setTimeout(() => void tick(), POLL_MS);
+    };
+    const h = setTimeout(() => void tick(), POLL_MS);
+    return () => { stop = true; clearTimeout(h); };
+  }, [liveId, refreshList]);
+
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [turns.length, live?.progress?.say, live?.status]);
+
+  const add = (r: Run, ask: string) => {
+    setTurns((ts) => [...ts, { ...r, ask }]);
+    if (r.chatId !== chatId) { setChatId(r.chatId); setUrl(r.chatId); }
+  };
+
+  const send = async (text: string) => {
     const t = text.trim();
     if (!t || busy) return;
-    setDraft("");
-    setBusy(true);
-    const history = state.history;
-    setState((s) => ({ ...s, items: [...s.items, { kind: "user", id: uid(), text: t }] }));
-    abort.current = new AbortController();
-    try {
-      await streamTurn(history, t, onEvent, abort.current.signal);
-    } catch (err) {
-      if ((err as Error).name !== "AbortError") onEvent({ type: "error", message: "Lost the connection. Try again." });
-    } finally {
-      setBusy(false);
-      abort.current = null;
-    }
-  }, [busy, state.history, onEvent]);
+    setDraft(""); setErr(""); setSending(true);
+    try { add(await chatApi.send(t, chatId), t); refreshList(); }
+    catch (e) { setErr((e as Error).message); setDraft(t); }
+    finally { setSending(false); }
+  };
 
-  const reset = () => { abort.current?.abort(); setState({ items: [], history: [] }); };
+  const answer = async (runId: string, a: string) => {
+    setErr(""); setSending(true);
+    try {
+      const r = await chatApi.answer(runId, a);
+      setTurns((ts) => [...ts.map((t) => (t.runId === runId ? { ...t, status: "answered" as const } : t)), { ...r, ask: a, status: "running" }]);
+    } catch (e) { setErr((e as Error).message); }
+    finally { setSending(false); }
+  };
+
+  const open = (id?: string) => { setChatId(id); setUrl(id); };
 
   return (
     <div className="wchat">
-      <header className="wchat__head">
-        <span className="wchat__title">Chat</span>
-        <span className="wchat__badge" title="Runs in Papr Cloud. Work that needs your Mac opens in Papr Work.">Cloud</span>
-        <span className="wchat__grow" />
-        <button className="wchat__ghost" onClick={() => openInDesktop(draft)}>Open in Papr Work</button>
-        <button className="wchat__ghost" onClick={reset} disabled={!state.items.length}>New chat</button>
-      </header>
-      <div className="wchat__list">
-        {!state.items.length && (
-          <div className="wchat__empty">
-            <h1>What should Pen do?</h1>
-            <p>Your apps, data and automations are here. Ask, or try one:</p>
-            <div className="wchat__chips">
-              {["Show my apps", "What's new in Community?", "Build a tracker for my reading list"].map((s) => (
-                <button key={s} onClick={() => void send(s)}>{s}</button>
-              ))}
-            </div>
-          </div>
-        )}
-        {state.items.map((it) =>
-          it.kind === "user" ? <div key={it.id} className="wchat__msg wchat__msg--user">{it.text}</div>
-          : it.kind === "text" ? <div key={it.id} className="wchat__msg wchat__md"><Markdown text={it.text} /></div>
-          : it.kind === "error" ? <div key={it.id} className="wchat__msg wchat__err">{it.text}</div>
-          : (
-            <div key={it.id} className="wchat__tool">
-              <div className={`wchat__chip${it.isError ? " is-err" : ""}`}>
-                <span className={`wchat__dot${it.done ? "" : " is-run"}`} />{label(it.name, it.title)}
+      <aside className="wchat__side" aria-label="Your chats">
+        <button className="wchat__new" onClick={() => open(undefined)}>New chat</button>
+        {chats.map((c) => (
+          <button key={c.chatId} className={`wchat__item${c.chatId === chatId ? " is-on" : ""}`} onClick={() => open(c.chatId)} title={c.title}>
+            <span className="wchat__item-t">{c.title}</span>
+            {(c.status === "running" || c.status === "needs_input") && <span className="wchat__dot is-run" />}
+          </button>
+        ))}
+      </aside>
+      <main className="wchat__main">
+        <header className="wchat__head">
+          <span className="wchat__title">{chats.find((c) => c.chatId === chatId)?.title ?? "Chat"}</span>
+          <span className="wchat__badge" title="Pen runs in Papr Cloud and keeps working if you close this tab. Work that needs your Mac opens in Papr Work.">Cloud</span>
+          <span className="wchat__grow" />
+          <button className="wchat__ghost" onClick={() => openInDesktop(draft)}>Open in Papr Work</button>
+        </header>
+        <div className="wchat__list">
+          {!turns.length && !chatId && (
+            <div className="wchat__empty">
+              <h1>What should Pen do?</h1>
+              <p>Pen works in the cloud with your apps, data and automations, and keeps going if you close this tab.</p>
+              <div className="wchat__chips">
+                {["What apps do I have?", "Build a tracker for my reading list", "Summarize what changed this week"].map((s) => (
+                  <button key={s} onClick={() => void send(s)}>{s}</button>
+                ))}
               </div>
-              {it.card && it.result && <McpCardFrame card={it.card} args={it.args} result={it.result} onAsk={(t) => void send(t)} />}
             </div>
-          ),
-        )}
-        {busy && <div className="wchat__typing" aria-label="Pen is working"><span /><span /><span /></div>}
-        <div ref={end} />
-      </div>
-      <form className="wchat__composer" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
-        <textarea
-          value={draft} rows={1} placeholder="Ask Pen…" aria-label="Message"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(draft); } }}
-        />
-        {busy
-          ? <button type="button" onClick={() => abort.current?.abort()}>Stop</button>
-          : <button type="submit" disabled={!draft.trim()}>Send</button>}
-      </form>
+          )}
+          {turns.map((t) => (
+            <div key={t.runId} className="wchat__turn">
+              <div className="wchat__msg wchat__msg--user">{t.ask}</div>
+              {t.status === "done" && t.message ? <div className="wchat__msg wchat__md"><Markdown text={t.message} /></div>
+                : t.status === "failed" ? <div className="wchat__msg wchat__err">{t.error || "Pen couldn't finish that. Try again."}</div>
+                : t.status === "answered" ? null
+                : <TurnProgress run={t} onAnswer={(a) => void answer(t.runId, a)} disabled={sending} />}
+            </div>
+          ))}
+          {err && <div className="wchat__msg wchat__err">{err}</div>}
+          <div ref={end} />
+        </div>
+        <form className="wchat__composer" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
+          <textarea
+            value={draft} rows={1} aria-label="Message"
+            placeholder={busy ? "Pen is working… you can close this tab" : "Ask Pen…"}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(draft); } }}
+          />
+          <button type="submit" disabled={!draft.trim() || busy}>Send</button>
+        </form>
+      </main>
     </div>
   );
 }
