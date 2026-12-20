@@ -1,4 +1,11 @@
 /* apps.papr.ai/chat: only the page frame. Everything inside is Papr Work's own chat CSS. */
+/* The desktop window is transparent and the OS paints behind it; liquid-glass.css makes --bg a
+   translucent gradient for that. A web page has nothing behind it, so paint a solid page (same
+   colours as Settings / Focus) and tell the browser both schemes are supported. */
+:root { color-scheme: light dark; }
+html:has(body.is-chat), body.is-chat { background: #f2f3f5; color: var(--text-primary); }
+@media (prefers-color-scheme: dark) { html:has(body.is-chat), body.is-chat { background: #0b0c10; } }
+body.is-chat { overflow: hidden; }
 .wchat { display: flex; height: 100vh; min-width: 0; }
 .wchat > .chat-container { flex: 1; min-width: 0; height: 100%; }
 .wchat__side { width: 240px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; border-right: 1px solid var(--border-subtle, rgba(0,0,0,.08)); overflow-y: auto; }
@@ -8,4 +15,9 @@
 .wchat__item-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wchat__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #2563eb); }
 .wchat__err { margin: 0 auto 8px; max-width: 720px; color: #b91c1c; font-size: 13px; }
+/* The desktop has no --bg-hover / --border-subtle; give the sidebar its own, per scheme. */
+.wchat { --wchat-hover: rgba(0,0,0,.05); --wchat-line: rgba(0,0,0,.08); }
+@media (prefers-color-scheme: dark) { .wchat { --wchat-hover: rgba(255,255,255,.08); --wchat-line: rgba(255,255,255,.09); } }
+.wchat__side, .wchat__new { border-color: var(--wchat-line); }
+.wchat__item:hover, .wchat__item.is-on { background: var(--wchat-hover); }
 @media (max-width: 760px) { .wchat__side { display: none; } }
