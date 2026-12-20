@@ -19,10 +19,20 @@ body.has-rail .foot { display: none; }
   body.has-rail { padding-left: 0; padding-bottom: 64px; }
   .wrail { inset: auto 0 0 0; width: 100%; min-width: 0; max-width: none; height: 64px;
     border-right: 0; border-top: 1px solid var(--sidebar-border); }
-  .rail--web { flex-direction: row; justify-content: space-around; padding: 0 8px; }
-  .rail--web .rail__drag, .rail--web .rail__sep, .rail--web .rail__grow { display: none; }
-  .rail--web .rail-tip { display: none; }
-  .rail--web .rail-item--peek-bottom .rail-peek { left: auto; right: -8px; bottom: calc(100% + 8px); }
+  /* .wrail prefix: pages like /chat load the desktop Sidebar.css again after this file. */
+  .wrail .rail--web { flex-direction: row; justify-content: space-around; padding: 0 8px; }
+  .wrail .rail--web .rail__drag, .wrail .rail--web .rail__sep, .wrail .rail--web .rail__grow { display: none; }
+  .wrail .rail--web .rail-tip { display: none; }
+  .wrail .rail--web .rail-item--peek-bottom .rail-peek { left: auto; right: -8px; bottom: calc(100% + 8px); }
+}
+
+/* Phones: no hover, so the Chats peek is a sheet above the bar, opened by tapping Chats. */
+@media (max-width: 640px) {
+  .wrail .rail--web .rail-item--has-peek .rail-peek, .wrail .rail--web .rail-item--has-peek::after { display: none; }
+  .wrail .rail--web .rail-item--chats.is-open .rail-peek {
+    display: block; position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(72px + env(safe-area-inset-bottom));
+    width: auto; max-height: 60vh; opacity: 1; visibility: visible; pointer-events: auto; transform: none;
+  }
 }
 
 /* Focus and Settings have no site header under the rail, so they get the full height. */

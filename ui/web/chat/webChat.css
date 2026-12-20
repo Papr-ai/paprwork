@@ -5,19 +5,21 @@
 :root { color-scheme: light dark; }
 html:has(body.is-chat), body.is-chat { background: #f2f3f5; color: var(--text-primary); }
 @media (prefers-color-scheme: dark) { html:has(body.is-chat), body.is-chat { background: #0b0c10; } }
-body.is-chat { overflow: hidden; }
-.wchat { display: flex; height: 100vh; min-width: 0; }
-.wchat > .chat-container { flex: 1; min-width: 0; height: 100%; }
-.wchat__side { width: 240px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; border-right: 1px solid var(--border-subtle, rgba(0,0,0,.08)); overflow-y: auto; }
-.wchat__new { font: inherit; font-size: 13px; font-weight: 600; text-align: left; padding: 8px 10px; margin-bottom: 8px; border-radius: 10px; border: 1px solid var(--border-subtle, rgba(0,0,0,.08)); background: transparent; color: var(--text-primary); cursor: pointer; }
-.wchat__item { font: inherit; font-size: 13px; display: flex; align-items: center; gap: 6px; text-align: left; padding: 7px 10px; border-radius: 10px; border: 0; background: transparent; color: var(--text-primary); cursor: pointer; }
-.wchat__item:hover, .wchat__item.is-on { background: var(--bg-hover, rgba(0,0,0,.05)); }
-.wchat__item-t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wchat__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #2563eb); }
-.wchat__err { margin: 0 auto 8px; max-width: 720px; color: #b91c1c; font-size: 13px; }
-/* The desktop has no --bg-hover / --border-subtle; give the sidebar its own, per scheme. */
-.wchat { --wchat-hover: rgba(0,0,0,.05); --wchat-line: rgba(0,0,0,.08); }
-@media (prefers-color-scheme: dark) { .wchat { --wchat-hover: rgba(255,255,255,.08); --wchat-line: rgba(255,255,255,.09); } }
-.wchat__side, .wchat__new { border-color: var(--wchat-line); }
-.wchat__item:hover, .wchat__item.is-on { background: var(--wchat-hover); }
-@media (max-width: 760px) { .wchat__side { display: none; } }
+
+/* Like the desktop chat pane: exactly one screen tall, the messages scroll, the input stays
+   pinned to the bottom. The site's <main> (centered, padded) would push the input off screen. */
+body.is-chat { overflow: hidden; height: 100dvh; }
+/* body is border-box, so its rail padding (left on desktop, bottom on phones) is already taken out. */
+body.is-chat main.cmain { max-width: none; margin: 0; padding: 0; height: 100%; }
+body.is-chat #chat-root { height: 100%; }
+.wchat { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.wchat > .chat-container { flex: 1; min-height: 0; min-width: 0; }
+.wchat__err { margin: 0 auto 8px; width: min(720px, calc(100% - 32px)); color: #b91c1c; font-size: 13px; }
+
+/* Phones: the rail is a 64px bar along the bottom; the chat takes the rest. */
+@media (max-width: 640px) {
+  body.is-chat .message-list { padding-top: 12px; }
+  body.is-chat .input-bar { margin-inline: 8px; }
+  /* 16px stops iOS Safari zooming in when the box gets focus. */
+  body.is-chat textarea { font-size: 16px; }
+}
