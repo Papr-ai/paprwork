@@ -9,6 +9,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "./auth.js";
+import { SESSION_LOST, withSessionRetry } from "./sessionRetry.js";
 
 export const BILLING_URL = "https://dashboard.papr.ai/billing";
 export const PLANS = ["cloud", "cloud_plus", "cloud_max"] as const;
@@ -38,18 +39,20 @@ export function memoryAccountApi(memoryBaseUrl: string, caller: McpCaller, fetch
   const call = async (method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> => {
     let res: Response;
     try {
-      res = await fetchImpl(`${base}${path}`, {
-        method,
-        headers: { accept: "application/json", "content-type": "application/json", "X-Session-Token": caller.sessionToken },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(15_000),
-      });
+      res = await withSessionRetry(caller, (session) =>
+        fetchImpl(`${base}${path}`, {
+          method,
+          headers: { accept: "application/json", "content-type": "application/json", "X-Session-Token": session },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          signal: AbortSignal.timeout(15_000),
+        }),
+      );
     } catch {
       throw new AccountError("Papr is unreachable right now. Try again in a moment.");
     }
     const parsed = await res.json().catch(() => null);
     if (res.status === 403) throw new AccountError("Only a workspace owner or admin can do that.", 403);
-    if (res.status === 401) throw new AccountError("Your Papr sign-in expired. Reconnect Papr and try again.", 401);
+    if (res.status === 401) throw new AccountError(SESSION_LOST, 401);
     if (!res.ok) throw new AccountError(detailOf(parsed) ?? `Papr returned HTTP ${res.status}.`, res.status);
     return parsed;
   };
