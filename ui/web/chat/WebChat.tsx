@@ -3,6 +3,8 @@
  * (NewChatHome, InputBar, MessageList, ComposerDock) so web and desktop look and behave the same.
  * Each message starts a run in memory (agent-runs); the page follows it live over SSE and feeds
  * the desktop chat store, which those components read. /chat?c=web-… opens a saved chat.
+ * Like the desktop, the chat fills the page: your chats live in the rail's Chats peek
+ * (ui/web/shell), which opens them here via papr-webchat-open.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useChatStore, defaultChatState } from "../../stores/chatStore";
@@ -13,7 +15,7 @@ import { MessageList } from "../../components/Chat/MessageList";
 import { ComposerDock } from "../../components/Chat/ComposerDock";
 import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "../../components/Chat/NewChatHome";
 import type { SequenceItem } from "../../types/chat";
-import { chatApi, isLive, type ChatSummary, type Run, type Turn } from "./chatApi";
+import { chatApi, isLive, type Run, type Turn } from "./chatApi";
 import { applyEvent, turnMessages, type ToolStep } from "./turnMessages";
 
 type WTurn = Turn & { sequence?: SequenceItem[] | null };
@@ -26,7 +28,6 @@ const openLive = (url?: string) => url && window.open(url, "_blank", "noopener")
 export function WebChat() {
   const [chatId, setChatId] = useState<string | undefined>(chatFromUrl);
   const [turns, setTurns] = useState<WTurn[]>([]);
-  const [chats, setChats] = useState<ChatSummary[]>([]);
   const [err, setErr] = useState("");
   const [sending, setSending] = useState(false);
   const home = useNewChatHome();
@@ -37,8 +38,8 @@ export function WebChat() {
 
   // Greeting name (NewChatHome reads the profile store, same as desktop).
   useEffect(() => { void useProfileStore.getState().loadProfile(); }, []);
-  const refreshList = useCallback(() => { chatApi.chats().then(setChats).catch(() => undefined); }, []);
-  useEffect(refreshList, [refreshList]);
+  // Tell the rail's Chats list a chat was created or changed.
+  const refreshList = useCallback(() => { window.dispatchEvent(new Event("papr-webchat-changed")); }, []);
   useEffect(() => {
     setErr("");
     if (!chatId) { setTurns([]); return; }
@@ -100,7 +101,13 @@ export function WebChat() {
     return () => window.removeEventListener("papr-onboarding-send", h);
   }, [send]);
 
-  const open = (id?: string) => { setChatId(id); setUrl(id); };
+  const open = useCallback((id?: string) => { setChatId(id); setTurns([]); setUrl(id); }, []);
+  // The rail's + and Chats rows open chats in place.
+  useEffect(() => {
+    const h = (e: Event) => open((e as CustomEvent<{ chatId?: string }>).detail?.chatId);
+    window.addEventListener("papr-webchat-open", h);
+    return () => window.removeEventListener("papr-webchat-open", h);
+  }, [open]);
   // Your apps open live on the web (app:list carries each app's URL).
   const openApp = (id: string) => {
     const a = useArtifactsStore.getState().artifacts.find((x) => x.id === id) as { liveUrl?: string } | undefined;
@@ -110,17 +117,6 @@ export function WebChat() {
 
   return (
     <div className="wchat">
-      {chats.length > 0 && (
-        <aside className="wchat__side" aria-label="Your chats">
-          <button className="wchat__new" onClick={() => open(undefined)}>New chat</button>
-          {chats.map((c) => (
-            <button key={c.chatId} className={`wchat__item${c.chatId === chatId ? " is-on" : ""}`} onClick={() => open(c.chatId)} title={c.title}>
-              <span className="wchat__item-t">{c.title}</span>
-              {(c.status === "running" || c.status === "needs_input") && <span className="wchat__dot is-run" />}
-            </button>
-          ))}
-        </aside>
-      )}
       <div className={`chat-container${isHome ? " chat-container--home" : ""}`}>
         {isHome ? <NewChatHomeTop home={home} /> : null}
         {!isHome && <MessageList chatId={key} messages={messages} isSending={busy} agentTurnInFlight={Boolean(live)} />}
