@@ -136,4 +136,7 @@ export function registerFocusRoutes(app: Express, session: DiscoverSessionReader
   }));
 
   app.use("/focus-api", r);
+  // The rail's Focus peek (FocusPeek, shared with the desktop) reads its REST base, which on the web
+  // is /settings-api. Answer that one read from here; everything else under /settings-api is Settings.
+  app.get("/settings-api/api/workspace/focus", (req, res, next) => { req.url = "/api/workspace/focus"; r(req, res, next); });
 }
