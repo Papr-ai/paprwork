@@ -10,6 +10,7 @@ import { z } from "zod";
 import { appsPublicUrl } from "./config.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "./auth.js";
+import { SESSION_LOST, withSessionRetry } from "./sessionRetry.js";
 
 export interface BuildProgress {
   say?: string;
@@ -49,18 +50,20 @@ export function memoryBuildApi(memoryBaseUrl: string, caller: McpCaller, fetchIm
   const call = async (url: string, init: RequestInit = {}): Promise<BuildRun> => {
     let res: Response;
     try {
-      res = await fetchImpl(url, {
-        ...init,
-        headers: { accept: "application/json", "content-type": "application/json", "X-Session-Token": caller.sessionToken },
-        signal: AbortSignal.timeout(20_000),
-      });
+      res = await withSessionRetry(caller, (session) =>
+        fetchImpl(url, {
+          ...init,
+          headers: { accept: "application/json", "content-type": "application/json", "X-Session-Token": session },
+          signal: AbortSignal.timeout(20_000),
+        }),
+      );
     } catch {
       throw new BuildError("Papr is unreachable right now. Try again in a moment.");
     }
     const body = (await res.json().catch(() => null)) as (BuildRun & { detail?: { message?: string } }) | null;
     if (res.status === 404) throw new BuildError("No such build. Start a new one with papr_build_app.");
     if (res.status === 429) throw new BuildError("Too many builds started in a minute. Wait a moment and try again.");
-    if (res.status === 401) throw new BuildError("Your Papr sign-in expired. Reconnect Papr and try again.");
+    if (res.status === 401) throw new BuildError(SESSION_LOST);
     if (!res.ok || !body) throw new BuildError(body?.detail?.message ?? `Papr returned HTTP ${res.status}.`);
     return body;
   };
