@@ -22,7 +22,8 @@ RUN node -e "\
   const lock=JSON.parse(fs.readFileSync('package-lock.json','utf8'));\
   drop(lock.packages?.['']?.dependencies); drop(lock.packages?.['']?.devDependencies);\
   fs.writeFileSync('package-lock.json', JSON.stringify(lock,null,2));\
-" && npm install --omit=optional --no-audit --no-fund
+" && npm install --omit=optional --no-audit --no-fund \
+  && npm install --no-save --omit=optional --no-audit --no-fund react-markdown@^9.0.1 remark-gfm@^4.0.1
 COPY tsconfig.gateway.json tsconfig.mini-app-sdk-node.json tsconfig.json ./
 COPY scripts/generate-papr-api-catalog.mjs scripts/generate-papr-api-catalog.mjs
 COPY scripts/build-mini-app-sdk-browser-bundles.mjs scripts/build-mini-app-sdk-browser-bundles.mjs
@@ -31,19 +32,15 @@ COPY src ./src
 # Focus page for signed-in visitors (same React components as Papr Work).
 COPY scripts/build-focus-web.mjs scripts/build-focus-web.mjs
 COPY ui/web ./ui/web
-COPY ui/components/Focus ./ui/components/Focus
 COPY ui/utils/gatewayHttpBase.ts ./ui/utils/gatewayHttpBase.ts
 # Settings page (apps.papr.ai/settings): the desktop Settings components and what they import.
 COPY scripts/build-settings-web.mjs scripts/build-settings-web.mjs
 COPY ui/assets ./ui/assets
-COPY ui/components/Settings ./ui/components/Settings
-COPY ui/components/Auth ./ui/components/Auth
-# The signed-in shell rail (ui/web/shell): the desktop rail, account card and agent glyph.
-COPY ui/components/Agent ./ui/components/Agent
-COPY ui/components/Chat ./ui/components/Chat
-COPY ui/components/Layout ./ui/components/Layout
-COPY ui/components/Sidebar ./ui/components/Sidebar
-COPY ui/components/common ./ui/components/common
+# The shell rail, Settings and /chat use desktop components from across ui/components (the chat
+# screen pulls in Apps home rows, message cards…): copy the whole folder rather than chase imports.
+COPY ui/components ./ui/components
+# /images/* the desktop chat CSS points at (copied into dist by build-settings-web).
+COPY ui/public/images ./ui/public/images
 COPY ui/constants ./ui/constants
 COPY ui/hooks ./ui/hooks
 COPY ui/lib ./ui/lib
