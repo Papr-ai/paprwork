@@ -37,3 +37,14 @@ describe("Need you today: badge = Today, desktop + server", () => {
     expect(today.asks.map((x) => x.id)).toEqual(["a", "b"]);
   });
 });
+
+describe("Pen's menu says the same 'more' as Today", () => {
+  it("counts server-only asks: 1 shown + N more = the badge", async () => {
+    const { render, screen } = await import("@testing-library/react");
+    const { FocusPeek } = await import("../components/Sidebar/FocusPeek");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+    act(() => { useNoticeStore.getState().setNotices([mention("a")]); useAskStore.setState({ asks: [ask("a"), ask("b"), ask("c")] }); });
+    render(<FocusPeek status="" onOpen={() => {}} />);
+    expect(screen.getByText("2 more need you")).toBeTruthy(); // badge 3 = 1 shown + 2 more
+  });
+});
