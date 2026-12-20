@@ -1,17 +1,20 @@
 /**
  * The Papr Work rail on apps.papr.ai: the desktop's own rail pieces (RailItem, RailPeek, AgentGlyph,
  * ProfileFooter with its workspace switcher), pointed at web pages instead of desktop tabs.
- * + and Chats open the web chat (/chat); Chats peeks your recent chats like the desktop rail.
+ * Hovering shows the same peeks as the desktop: Focus (your three), Chats (recent web chats) and
+ * Apps (your apps, opened live). + and Chats open the web chat (/chat).
  * On phones the rail is a bottom bar with no hover, so tapping Chats opens that list as a sheet.
  */
 import { useEffect, useState } from "react";
 import { RailItem } from "../../components/Sidebar/RailItem";
 import { RailPeek } from "../../components/Sidebar/RailPeek";
+import { FocusPeek } from "../../components/Sidebar/FocusPeek";
 import { RailIcons } from "../../components/Sidebar/railIcons";
 import { ProfileFooter } from "../../components/Sidebar/ProfileFooter";
 import { AgentGlyph } from "../../components/Agent/AgentGlyph";
 import { useAgentIdentity, useAgentName } from "../../components/Agent/agentIdentityStore";
 import { openWebChat, useWebChats } from "./useWebChats";
+import { useWebApps } from "./useWebApps";
 
 export type WebView = "focus" | "mine" | "discover" | "settings" | "chat";
 const go = (href: string) => () => window.location.assign(href);
@@ -21,6 +24,7 @@ export function WebRail({ view }: { view: WebView }) {
   const agentName = useAgentName();
   const look = useAgentIdentity((s) => s.look);
   const chats = useWebChats();
+  const apps = useWebApps();
   const [sheet, setSheet] = useState(false);
   useEffect(() => {
     if (!sheet) return;
@@ -40,6 +44,7 @@ export function WebRail({ view }: { view: WebView }) {
         active={view === "focus"}
         onClick={go("/")}
         icon={<AgentGlyph size={look === "papr" ? 28 : 36} />}
+        peek={<FocusPeek status={<>{agentName}&apos;s picks</>} onOpen={go("/")} />}
       />
       <RailItem
         variant="new"
@@ -61,9 +66,23 @@ export function WebRail({ view }: { view: WebView }) {
         badge={Boolean(chats.badge)}
         badgeTone={chats.badge}
         onPeekOpen={chats.refresh}
-        peek={<RailPeek title="Chats" groups={chats.groups} empty="No chats yet. Start one with +." />}
+        peek={<RailPeek title="Chats" groups={chats.groups} empty="No chats yet. Start one with +." footer={{ label: "New chat", onClick: () => openWebChat() }} />}
       />
-      <RailItem label="Apps" active={view === "mine" || view === "discover"} onClick={go("/my-apps")} icon={<RailIcons.apps />} />
+      <RailItem
+        label="Apps"
+        active={view === "mine" || view === "discover"}
+        onClick={go("/my-apps")}
+        icon={<RailIcons.apps />}
+        onPeekOpen={apps.refresh}
+        peek={
+          <RailPeek
+            title="Apps"
+            groups={apps.groups}
+            empty={apps.loaded ? "No apps yet. Ask Pen to build one." : "Loading your apps…"}
+            footer={{ label: "See all apps", onClick: go("/my-apps") }}
+          />
+        }
+      />
       <span className="rail__grow" />
       <ProfileFooter onOpenProfile={go("/settings#profile")} onOpenSettings={go("/settings")} />
     </nav>
