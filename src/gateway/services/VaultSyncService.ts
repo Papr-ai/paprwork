@@ -141,6 +141,8 @@ export class VaultSyncService {
   private readonly localWrites = new Set<Promise<unknown>>();
   /** Keys set to "all workspaces" in the last build (orgs/_shared). */
   private allWorkspaceKeyNames = new Set<string>();
+  private fanOutInFlight: Promise<void> | null = null;
+  private fanOutPending: { entries: CloudVaultKeyEntry[]; signal: AbortSignal } | null = null;
 
   /** Fence outgoing work before workspace paths or credentials change. */
   async beginWorkspaceSwitch(): Promise<void> {
@@ -460,8 +462,7 @@ export class VaultSyncService {
       await import("../utils/vaultPushStateStore.js");
     if (!this.isCurrent(signal)) return null;
     const { toPush, skippedNames } = filterVaultEntriesNeedingPush(vaultEntries);
-    await this.fanOutToOtherWorkspaces(vaultEntries, signal);
-    if (!this.isCurrent(signal)) return null;
+    this.startWorkspaceFanOut(vaultEntries, signal);
     if (skippedNames.length > 0) {
       console.log(
         `[VaultSync] Skipping ${skippedNames.length} unchanged key(s) locally (fingerprint match)`,
@@ -536,8 +537,23 @@ export class VaultSyncService {
   /**
    * "All workspaces" personal keys (Claude/ChatGPT sign-in) must reach every
    * workspace's cloud vault, not just the open one — otherwise web runs elsewhere
-   * keep a stale, revoked copy. Never throws; failures land in state.
+   * keep a stale, revoked copy. Runs in the background so the active workspace's
+   * push never waits on other orgs; one run at a time, the latest entries win.
    */
+  private startWorkspaceFanOut(entries: CloudVaultKeyEntry[], signal: AbortSignal): void {
+    if (this.allWorkspaceKeyNames.size === 0) return;
+    if (this.fanOutInFlight) {
+      this.fanOutPending = { entries, signal };
+      return;
+    }
+    this.fanOutInFlight = this.fanOutToOtherWorkspaces(entries, signal).finally(() => {
+      this.fanOutInFlight = null;
+      const next = this.fanOutPending;
+      this.fanOutPending = null;
+      if (next && this.isCurrent(next.signal)) this.startWorkspaceFanOut(next.entries, next.signal);
+    });
+  }
+
   private async fanOutToOtherWorkspaces(
     entries: CloudVaultKeyEntry[],
     signal: AbortSignal,
@@ -547,7 +563,7 @@ export class VaultSyncService {
         "./vaultWorkspaceFanOut.js"
       );
       const personal = selectFanOutEntries(entries, this.allWorkspaceKeyNames);
-      if (personal.length === 0) return;
+      if (personal.length === 0 || !this.isCurrent(signal)) return;
       const { readActiveWorkspacePointer } = await import("../../core/utils/paprWorkspace.js");
       const result = await fanOutPersonalKeysToWorkspaces({
         gatewayPort: this.gatewayPort,
