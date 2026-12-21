@@ -565,10 +565,15 @@ export class VaultSyncService {
       const personal = selectFanOutEntries(entries, this.allWorkspaceKeyNames);
       if (personal.length === 0 || !this.isCurrent(signal)) return;
       const { readActiveWorkspacePointer } = await import("../../core/utils/paprWorkspace.js");
+      const { getPaprUserId } = await import("../utils/paprUserId.js");
+      const { listMemberWorkspaceOrgIds } = await import("./vaultWorkspaceFanOut.js");
+      const orgIds = listMemberWorkspaceOrgIds({ userId: getPaprUserId() });
+      if (orgIds.length === 0) return;
       const result = await fanOutPersonalKeysToWorkspaces({
         gatewayPort: this.gatewayPort,
         entries: personal,
         activeOrgId: readActiveWorkspacePointer()?.organizationId,
+        orgIds,
         signal,
       });
       if (!this.isCurrent(signal)) return;
