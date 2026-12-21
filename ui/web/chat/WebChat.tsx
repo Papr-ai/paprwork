@@ -22,6 +22,7 @@ import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "../../compone
 import type { SequenceItem } from "../../types/chat";
 import { chatApi, isLive, type Run, type Turn } from "./chatApi";
 import { applyEvent, turnMessages, type ToolStep } from "./turnMessages";
+import { webNotice } from "./webNotice";
 
 type WTurn = Turn & { sequence?: SequenceItem[] | null };
 const HOME = "web-new";
@@ -151,13 +152,24 @@ export function WebChat() {
   };
   const isHome = !chatId && turns.length === 0;
 
+  // Failures show as the desktop composer's status chip. The latest turn's error, else a send error.
+  const [dismissed, setDismissed] = useState("");
+  const lastTurn = turns[turns.length - 1];
+  const failure = err || (lastTurn?.status === "failed" ? lastTurn.error || "Pen couldn't finish that. Try again." : "");
+  const notice = useMemo(
+    () => (failure && failure !== dismissed
+      ? webNotice(failure, { provider: model.provider, modelName: model.name, canRetry: Boolean(lastTurn?.ask) && !busy })
+      : null),
+    [failure, dismissed, model.provider, model.name, lastTurn?.ask, busy],
+  );
+  const retry = () => { setDismissed(failure); setErr(""); if (lastTurn?.ask) void send(lastTurn.ask); };
+
   return (
     <div className="wchat">
       <div className={`chat-container${isHome ? " chat-container--home" : ""}`}>
         {isHome ? <NewChatHomeTop home={home} /> : null}
         {!isHome && <MessageList chatId={key} messages={messages} isSending={busy} agentTurnInFlight={Boolean(live)} />}
         {!isHome ? <ComposerDock chatId={key} /> : null}
-        {err && <div className="wchat__err" role="alert">{err}</div>}
         <InputBar
           chatId={key}
           onSend={(m) => void send(m)}
@@ -172,6 +184,9 @@ export function WebChat() {
             if (typeof patch.thinking === "boolean") setPick((p) => savePick({ ...p, thinking: patch.thinking! }));
           }}
           onOpenSettings={() => window.location.assign("/settings")}
+          providerNotice={notice}
+          onResumeStream={retry}
+          onDismissProviderNotice={() => { setDismissed(failure); setErr(""); }}
         />
         {isHome ? <NewChatHomeBottom home={home} onGet={(e) => openLive(e.liveUrl ?? undefined)} onOpenApp={openApp} /> : null}
       </div>

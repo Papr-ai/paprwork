@@ -38,3 +38,26 @@ describe("web chat turns → desktop messages", () => {
     expect((pen as { webHandoffs?: string[] }).webHandoffs).toEqual(["f".repeat(32)]);
   });
 });
+
+import { webNotice } from "../web/chat/webNotice";
+
+describe("web chat status chip", () => {
+  it("Papr-side outage is amber with Try again, not blamed on the account", () => {
+    const n = webNotice("Pen can't reach the model right now (a problem on Papr's side). Try another model, or try again in a few minutes.", { provider: "anthropic", canRetry: true });
+    expect(n.tone).toBe("warning");
+    expect(n.headline).toBe("Model unavailable");
+    expect(n.action).toBe("resume");
+    expect(n.actionLabel).toBe("Try again");
+  });
+  it("premium gate sends them to settings", () => {
+    const n = webNotice("That model needs a paid plan with pay as you go. Pick a smaller model.", { canRetry: true });
+    expect(n.action).toBe("settings");
+    expect(n.tone).toBe("error");
+  });
+  it("no retry while a turn is running", () => {
+    expect(webNotice("Too many requests right now. Try again in a moment.", { canRetry: false }).action).toBe("none");
+  });
+  it("anything else falls back to the desktop wording", () => {
+    expect(webNotice("Something odd", { canRetry: true }).headline).toBe("Something went wrong");
+  });
+});

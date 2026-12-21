@@ -24,6 +24,8 @@ interface ProviderErrorChipProps {
   isResuming?: boolean;
   onResume?: () => void;
   onDismiss?: () => void;
+  /** Where "Open settings" goes. Desktop default: the Settings tab (AI Models). */
+  onOpenSettings?: () => void;
 }
 
 export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
@@ -31,6 +33,7 @@ export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
   isResuming = false,
   onResume,
   onDismiss,
+  onOpenSettings,
 }) => {
   const [open, setOpen] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
@@ -65,17 +68,18 @@ export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
       return;
     }
     if (notice.action === "settings") {
-      ensureSettingsTab({ section: "models" });
+      if (onOpenSettings) onOpenSettings();
+      else ensureSettingsTab({ section: "models" });
       setOpen(false);
     }
-  }, [notice.action, onResume]);
+  }, [notice.action, onResume, onOpenSettings]);
 
   const actionLabel =
     notice.action === "resume"
       ? isResuming
         ? "Resuming…"
         : "Resume"
-      : "Open settings";
+      : notice.actionLabel ?? "Open settings";
 
   return (
     <div className="provider-notice" ref={containerRef}>

@@ -672,6 +672,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                 isResuming={isResumingStream}
                 onResume={onResumeStream}
                 onDismiss={onDismissProviderNotice}
+                onOpenSettings={onOpenSettings}
               />
             ) : null}
             {selectedModel ? (
