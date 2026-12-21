@@ -140,6 +140,7 @@ function mount(app, html, parent, cls, mode) {
       case "ui/request-display-mode": reply({ mode }); return;
       case "ui/notifications/size-changed": return;
       default:
+        if (m.method === "tools/call" && !ownApp(m.params, app)) { reply(null, "Not available here"); return; }
         if (m.id === undefined) { send({ method: m.method, params: m.params }); return; }
         try { reply(await request(m.method, m.params)); } catch (err) { reply(null, err?.message || err); }
     }
@@ -148,6 +149,11 @@ function mount(app, html, parent, cls, mode) {
   f.srcdoc = html;
   parent.append(f);
   return { frame: f, onMsg, toApp };
+}
+/** A nested app may only call tools for itself: any namespaceId/slug it sends must be its own. */
+function ownApp(params, app) {
+  const a = (params && params.arguments) || {};
+  return (a.namespaceId === undefined || a.namespaceId === app.namespaceId) && (a.slug === undefined || a.slug === app.slug);
 }
 function unmount(m) { if (!m) return; window.removeEventListener("message", m.onMsg); m.frame.remove(); }
 /** The finished card shows the app itself, live, under its name. */

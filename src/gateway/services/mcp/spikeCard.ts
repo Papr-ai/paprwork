@@ -128,6 +128,11 @@ function collapse(sc, text) {
 }
 
 /** The app's own card, hosted here. Falls back to the generic frame if it doesn't start. */
+/** A nested app may only call tools for itself: any namespaceId/slug it sends must be its own. */
+function ownApp(params, app) {
+  const a = (params && params.arguments) || {};
+  return (a.namespaceId === undefined || a.namespaceId === app.namespaceId) && (a.slug === undefined || a.slug === app.slug);
+}
 async function nested(sc, text, opt = {}) {
   let html = "";
   try { html = (await request("tools/call", { name: "papr_card_html", arguments: { namespaceId: sc.namespaceId, slug: sc.slug, view: sc.card.view } }))?.structuredContent?.html || ""; } catch {}
@@ -152,6 +157,7 @@ async function nested(sc, text, opt = {}) {
       case "ui/request-display-mode": reply({ mode: opt.full ? "fullscreen" : "inline" }); return;
       case "ui/notifications/size-changed": if (opt.full) return; f.style.height = Math.ceil(m.params?.height || 0) + "px"; size(); return;
       default:
+        if (m.method === "tools/call" && !ownApp(m.params, sc)) { reply(null, "Not available here"); return; }
         if (m.id === undefined) { send({ method: m.method, params: m.params }); return; }
         try { reply(await request(m.method, m.params)); } catch (err) { reply(null, err?.message || err); }
     }

@@ -41,6 +41,20 @@ export interface ChatRouteDeps {
 }
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+/**
+ * Same-origin check for writes. Browsers send Sec-Fetch-Site on every request; older ones send
+ * Origin on cross-site POSTs, which must match the host the visitor is on. No header at all means
+ * not a browser (curl, a server), which can't ride the visitor's cookie anyway.
+ */
+export function sameSite(req: Request): boolean {
+  const site = req.get("sec-fetch-site");
+  if (site) return site === "same-origin";
+  const origin = req.get("origin");
+  if (!origin) return true;
+  try { return new URL(origin).host === (req.get("x-forwarded-host")?.split(",")[0].trim() || req.get("host")); }
+  catch { return false; }
+}
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 /** The calls a build card makes (the same app-only tools it calls in Claude). */
@@ -75,6 +89,10 @@ export function registerChatRoutes(app: Express, session: DiscoverSessionReader,
   r.use(express.json({ limit: "64kb" }));
   r.use((req, res, next) => {
     res.setHeader("Cache-Control", "private, no-store");
+    // Writes only from this site's own pages: another site can't send Pen messages, stop runs or
+    // call card tools with the visitor's cookie (CSRF). Pen SMS and the Claude connector (/mcp)
+    // don't come through /chat-api, so they are unaffected.
+    if (req.method !== "GET" && req.method !== "HEAD" && !sameSite(req)) { res.status(403).json({ error: "Not allowed from another site" }); return; }
     if (!session.getSessionToken(req)) { res.status(401).json({ error: "Sign in to chat" }); return; }
     next();
   });
