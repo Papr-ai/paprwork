@@ -145,3 +145,64 @@ describe("build card Expand", () => {
     expect(() => new vm.Script(js)).not.toThrow();
   });
 });
+
+describe("Pen's answer (Ask Pen, or a build that made no app)", () => {
+  const md = () => {
+    const ctx: Record<string, unknown> = {};
+    vm.runInNewContext(`${BUILD_VIEW_JS}\nthis.bvMd = bvMd; this.bvAnswer = bvAnswer; this.renderBuild = renderBuild; this.buildTitle = buildTitle;`, ctx);
+    return ctx as { bvMd: (s: string) => string; bvAnswer: (s: string, o?: boolean) => string; renderBuild: (r: unknown, o?: unknown) => string; buildTitle: (r: unknown) => string };
+  };
+  const answer = "## Result\n\nAcme raised **$12M** in 2025.\n\n- Founded 2019\n- 40 people\n\nSource: [TechCrunch](https://techcrunch.com/x) and https://acme.com.";
+
+  it("shows the whole answer, not just its first heading", () => {
+    const html = md().bvMd(answer);
+    expect(html).toContain("<h4>Result</h4>");
+    expect(html).toContain("<b>$12M</b>");
+    expect(html).toContain("<li>Founded 2019</li><li>40 people</li>");
+    expect(html).toContain('<a href="https://techcrunch.com/x" target="_blank" rel="noopener noreferrer">TechCrunch</a>');
+    expect(html).toContain('<a href="https://acme.com"'); // trailing period isn't part of the link
+    expect(html).not.toContain("##");
+  });
+
+  it("tables, code and numbered lists", () => {
+    const html = md().bvMd("| Name | Raised |\n|---|---|\n| Acme | $12M |\n\n1. one\n2. two\n\n```\nconst x = 1 < 2;\n```");
+    expect(html).toContain("<th>Name</th>");
+    expect(html).toContain("<td>$12M</td>");
+    expect(html).toContain("<ol><li>one</li><li>two</li></ol>");
+    expect(html).toContain("<pre><code>const x = 1 &lt; 2;</code></pre>");
+  });
+
+  it("never lets Pen's text become markup or a script link", () => {
+    const html = md().bvMd('<img src=x onerror=1> [x](javascript:alert(1)) **<b>** `<script>` [y](https://a.b/"onmouseover=1)');
+    expect(html).not.toMatch(/<img|<script|href="javascript|<b><b>/);
+    expect(html).not.toContain('"onmouseover');
+  });
+
+  it("long answers start folded with a Show more; open shows Show less", () => {
+    expect(md().bvAnswer(answer, false)).toMatch(/class="bv-ans"[\s\S]*data-act="more" hidden>Show more/);
+    expect(md().bvAnswer(answer, true)).toContain('class="bv-ans open"');
+    expect(md().bvAnswer("", false)).toBe("");
+  });
+
+  it("a long or formatted question without buttons reads as Pen wrote it; a short one stays a heading", () => {
+    expect(md().renderBuild({ status: "needs_input", message: "Which sheet?" })).toContain("<h3>Which sheet?</h3>");
+    const long = md().renderBuild({ status: "needs_input", message: "Two things:\n\n1. Which sheet?\n2. **Which** tab?" });
+    expect(long).toContain("<ol><li>Which sheet?</li>");
+    expect(long).not.toContain("<h3>");
+  });
+
+  it("titles an Ask Pen answer as an answer", () => {
+    expect(md().buildTitle({ status: "done", kind: "ask" })).toBe("Pen's answer");
+    expect(md().buildTitle({ status: "done" })).toBe("Pen finished");
+  });
+
+  it("card: the whole answer when no app was made, Ask Pen wording, Show more wired", () => {
+    const html = renderBuildCardHtml();
+    expect(html).toContain("bvAnswer(run.message, more)");
+    expect(html).toContain('"Answered by Pen"');
+    expect(html).toContain("Pen's answer shows up here when it's ready.");
+    expect(html).toContain('act === "more"');
+    expect(html).toContain('bvFit($("pc-body"))');
+    expect(html).toContain('closest(".bv-md a[href]")'); // links open through the host (ui/open-link)
+  });
+});

@@ -34,6 +34,14 @@ describe("build tools", () => {
     expect(txt(r)).toContain(`https://apps.papr.ai/build/${RID}`);
   });
 
+  it("tags the run as a build or an ask, so the card knows to expect an app or an answer", async () => {
+    const c = await connect({ start: async () => ({ runId: RID, chatId: "claude-1", status: "running" }), get: async () => { throw new Error(); } });
+    const b = await c.callTool({ name: "papr_build_app", arguments: { request: "build a CRM" } });
+    const a = await c.callTool({ name: "papr_ask_pen", arguments: { request: "research Acme" } });
+    expect(b.structuredContent).toMatchObject({ kind: "build" });
+    expect(a.structuredContent).toMatchObject({ kind: "ask", buildUrl: `https://apps.papr.ai/build/${RID}?k=ask` });
+  });
+
   it("rejects a chat id from another channel", async () => {
     const c = await connect({ start: async () => { throw new Error("should not run"); }, get: async () => { throw new Error(); } });
     const r = await c.callTool({ name: "papr_build_app", arguments: { request: "x", chatId: "imessage-1" } });
