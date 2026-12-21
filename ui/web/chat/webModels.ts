@@ -1,7 +1,10 @@
-/** The models Pen can answer with on apps.papr.ai/chat (memory web_front.MODELS), and the pick saved in this browser. */
+/** The models Pen can answer with on apps.papr.ai/chat (memory web_front.MODELS + OPENAI_MODELS), and the pick saved in this browser. */
 import { CHAT_MODELS, type AIModel } from "../../constants/models";
 
-const IDS = ["claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"];
+const IDS = [
+  "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1", "claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5",
+  "gpt-5-6-sol", "gpt-5-6-terra", "gpt-5-6-luna", "gpt-5.5", "gpt-5.4-mini",
+];
 export const WEB_MODELS: AIModel[] = IDS.map((id) => CHAT_MODELS.find((m) => m.id === id)).filter((m): m is AIModel => Boolean(m));
 
 const KEY = "papr-webchat-model";
