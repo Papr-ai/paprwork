@@ -37,6 +37,8 @@ export interface ProviderNotice {
   action: ProviderNoticeAction;
   /** The provider's verbatim text, preserved for the details disclosure. */
   detail: string;
+  /** Overrides the action button's text (default "Resume" / "Open settings"). */
+  actionLabel?: string;
 }
 
 /** What users call these companies, rather than what our config calls them. */
