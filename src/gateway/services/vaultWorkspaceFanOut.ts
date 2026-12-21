@@ -16,7 +16,7 @@ import type { CloudVaultKeyEntry } from "../../core/utils/cloudReposScope.js";
 import {
   buildCloudVaultRequestBody,
 } from "../../core/utils/cloudReposScope.js";
-import { getPaprworkBaseDir } from "../../core/utils/paprWorkspace.js";
+import { getPaprBaseDir, getPaprworkBaseDir } from "../../core/utils/paprWorkspace.js";
 import { computeVaultPushFingerprint } from "../utils/vaultPushFingerprint.js";
 
 const STATE_FILENAME = "vault-fanout-fingerprints.json";
@@ -75,6 +75,40 @@ export function listLocalWorkspaceOrgIds(
   } catch {
     return [];
   }
+}
+
+/**
+ * Orgs the signed-in user belongs to, from the desktop's workspace cache
+ * (`~/Papr/data/papr-workspace-cache.json`, written by sign-in). Only orgs that
+ * are both cached for THIS user and have a local folder are targeted, so we never
+ * push into workspaces left behind by another account or one you have left.
+ */
+export function listMemberWorkspaceOrgIds(input: {
+  userId: string | undefined;
+  cachePath?: string;
+  localOrgIds?: string[];
+}): string[] {
+  const userId = (input.userId ?? "").trim();
+  if (!userId) return [];
+  const file =
+    input.cachePath ?? path.join(getPaprBaseDir(), "data", "papr-workspace-cache.json");
+  let member: Set<string>;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      userId?: string;
+      workspaces?: Array<{ organizationId?: string }>;
+    };
+    if (parsed.userId !== userId) return [];
+    member = new Set(
+      (parsed.workspaces ?? [])
+        .map((w) => (w.organizationId ?? "").trim())
+        .filter(Boolean),
+    );
+  } catch {
+    return [];
+  }
+  const local = input.localOrgIds ?? listLocalWorkspaceOrgIds();
+  return local.filter((id) => member.has(id));
 }
 
 /** Personal (user-scoped) entries only — team-shared keys stay in their own org. */

@@ -8,7 +8,7 @@ vi.mock("../../core/utils/cloudReposScope.js", () => ({
   buildCloudVaultRequestBody: (keys: CloudVaultKeyEntry[], scope: string) => ({ scope, keys }),
 }));
 
-const { fanOutPersonalKeysToWorkspaces, listLocalWorkspaceOrgIds, selectFanOutEntries } =
+const { fanOutPersonalKeysToWorkspaces, listLocalWorkspaceOrgIds, listMemberWorkspaceOrgIds, selectFanOutEntries } =
   await import("./vaultWorkspaceFanOut.js");
 
 const claude: CloudVaultKeyEntry = { name: "ANTHROPIC_API_KEY", value: "tok-1", shareScope: "user" };
@@ -30,6 +30,18 @@ describe("vaultWorkspaceFanOut", () => {
   it("lists real org folders, not _shared/_local", () => {
     for (const d of ["orgA", "orgB", "_shared", "_local"]) fs.mkdirSync(path.join(dir, "orgs", d), { recursive: true });
     expect(listLocalWorkspaceOrgIds(dir)).toEqual(["orgA", "orgB"]);
+  });
+
+  it("targets only local orgs the signed-in user is a member of", () => {
+    const cachePath = path.join(dir, "cache.json");
+    fs.writeFileSync(cachePath, JSON.stringify({
+      userId: "me", workspaces: [{ organizationId: "gz" }, { organizationId: "papr" }, { organizationId: "remoteOnly" }],
+    }));
+    const localOrgIds = ["gz", "papr", "otherAccount", "leftOrg"];
+    expect(listMemberWorkspaceOrgIds({ userId: "me", cachePath, localOrgIds })).toEqual(["gz", "papr"]);
+    expect(listMemberWorkspaceOrgIds({ userId: "someoneElse", cachePath, localOrgIds })).toEqual([]);
+    expect(listMemberWorkspaceOrgIds({ userId: undefined, cachePath, localOrgIds })).toEqual([]);
+    expect(listMemberWorkspaceOrgIds({ userId: "me", cachePath: path.join(dir, "missing.json"), localOrgIds })).toEqual([]);
   });
 
   it("only fans out personal all-workspace keys", () => {
