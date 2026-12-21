@@ -23,3 +23,15 @@ body.is-chat #chat-root { height: 100%; }
   /* 16px stops iOS Safari zooming in when the box gets focus. */
   body.is-chat textarea { font-size: 16px; }
 }
+
+/* The live build card for work Pen handed off (BuildCardFrame): the same card Claude shows. */
+.wbuild { position: relative; margin-top: 10px; max-width: 640px; }
+.wbuild__frame { display: block; width: 100%; border: 0; border-radius: 16px; background: transparent; color-scheme: normal; transition: height .2s ease; }
+.wbuild__stop {
+  margin-top: 6px; border: 0; background: none; padding: 2px 0; cursor: pointer;
+  font: inherit; font-size: 12px; color: var(--text-secondary, #6b7280);
+}
+.wbuild__stop:hover { color: var(--text-primary); text-decoration: underline; }
+.wbuild--full { position: fixed; inset: 0; z-index: 1000; max-width: none; margin: 0; background: #f2f3f5; }
+@media (prefers-color-scheme: dark) { .wbuild--full { background: #0b0c10; } }
+.wbuild--full .wbuild__frame { height: 100%; border-radius: 0; }

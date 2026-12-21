@@ -29,4 +29,12 @@ describe("web chat turns → desktop messages", () => {
     seq = applyEvent(seq, { type: "tool", tool: { id: "c1", name: "create_app", status: "success" } });
     expect(seq).toEqual([{ type: "text", data: "On it" }, { type: "tool", data: { id: "c1", name: "create_app", status: "success" } }]);
   });
+
+  it("thinking streams into one item at the top; hand-offs ride on Pen's message", () => {
+    let seq = applyEvent([{ type: "text", data: "Hi" }], { type: "thinking", text: "Let me " });
+    seq = applyEvent(seq, { type: "thinking", text: "see." });
+    expect(seq).toEqual([{ type: "thinking", data: "Let me see." }, { type: "text", data: "Hi" }]);
+    const pen = turnMessages({ runId: "r", ask: "build", status: "done", message: "On it.", handoffs: ["f".repeat(32)] })[1];
+    expect((pen as { webHandoffs?: string[] }).webHandoffs).toEqual(["f".repeat(32)]);
+  });
 });

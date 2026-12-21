@@ -70,6 +70,15 @@ import { MentionAskCard, parseMentionAsk, type MentionAskData } from "./MentionA
 import { BrandChangeCard, parseBrandChange, type BrandChangeData } from "./BrandChangeCard";
 import "./MessageItem.css";
 
+/**
+ * Extra cards a host draws under one assistant message (apps.papr.ai/chat: the live build card
+ * for work Pen handed off). Papr Work desktop leaves this unset.
+ */
+let messageExtras: ((message: ChatMessage) => React.ReactNode) | null = null;
+export function setMessageExtras(fn: ((message: ChatMessage) => React.ReactNode) | null): void {
+  messageExtras = fn;
+}
+
 function resolveDelegationAgentDisplay(
   requestedAgentId: string | undefined,
   subagentJob: SubagentJobInfo | undefined,
@@ -1130,6 +1139,8 @@ const MessageItemInner: React.FC<MessageItemProps> = ({
             })}
           </>
         )}
+
+        {!isUser && messageExtras ? messageExtras(message) : null}
 
         {askCards.map((d) => <MentionAskCard key={`ask-${d.mentioned[0].mentionId}`} data={d} />)}
         {brandCards.map(([k, d]) => <BrandChangeCard key={`brand-${k}`} data={d} />)}

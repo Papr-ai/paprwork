@@ -8,6 +8,7 @@
  *   POST /chat-api/send {text, chatId?}  start Pen's turn                → POST /v1/cloud/agent-runs (source=web)
  *   GET  /chat-api/runs/:runId           a turn's progress / answer      → GET  /v1/cloud/agent-runs/{runId}
  *   POST /chat-api/runs/:runId/answer    answer Pen's question           → POST /v1/cloud/agent-runs/{runId}/answer
+ *   POST /chat-api/runs/:runId/stop      stop the turn + its Pen tasks   → POST /v1/cloud/agent-runs/{runId}/stop
  *   GET  /chat-api/runs/:runId/events    live SSE (reply text, progress)  → GET  /v1/cloud/agent-runs/{runId}/events
  *   GET  /chat-api/build-card            the papr_build_app card HTML (same file Claude renders)
  *   POST /chat-api/card-tool             the card's own calls: papr_card_html, papr_api, papr_app_version
@@ -25,6 +26,7 @@ import { appVersion } from "../mcp/appVersion.js";
 import type { McpCaller } from "../mcp/auth.js";
 
 const RUN_ID = /^[a-f0-9]{32}$/;
+const MODEL_ID = /^[a-z0-9][a-z0-9.-]{1,59}$/;
 const CHAT_ID = /^web-[A-Za-z0-9_-]{1,76}$/;
 const MAX_PROMPT = 8000;
 
@@ -109,7 +111,19 @@ export function registerChatRoutes(app: Express, session: DiscoverSessionReader,
     const chatId = typeof req.body?.chatId === "string" && CHAT_ID.test(req.body.chatId) ? req.body.chatId : undefined;
     if (!text) { res.status(400).json({ error: "Say something first" }); return; }
     if (text.length > MAX_PROMPT) { res.status(400).json({ error: `Keep it under ${MAX_PROMPT} characters` }); return; }
-    void relay(req, res, "/v1/cloud/agent-runs", { method: "POST", body: JSON.stringify({ prompt: text, source: "web", ...(chatId ? { chatId } : {}) }) });
+    // The model picked in the composer (memory checks it against its list) and whether to show thinking.
+    const model = typeof req.body?.model === "string" && MODEL_ID.test(req.body.model) ? req.body.model : undefined;
+    const thinking = req.body?.thinking !== false;
+    void relay(req, res, "/v1/cloud/agent-runs", {
+      method: "POST",
+      body: JSON.stringify({ prompt: text, source: "web", thinking, ...(chatId ? { chatId } : {}), ...(model ? { model } : {}) }),
+    });
+  });
+
+  r.post("/runs/:runId/stop", (req, res) => {
+    const id = String(req.params.runId);
+    if (!RUN_ID.test(id)) { res.status(404).json({ error: "No such turn" }); return; }
+    void relay(req, res, `/v1/cloud/agent-runs/${id}/stop`, { method: "POST", body: "{}" });
   });
 
   r.get("/runs/:runId", (req, res) => {

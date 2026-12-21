@@ -46,10 +46,17 @@ function render() {
   const done = run.status === "done";
   $("pc-title").textContent = buildTitle(run);
   bvTile($("pc-tile"), app);
-  $("pc-sub").textContent = done ? (app.published ? "Published · built by Pen" : "Built by Pen")
+  // Stopped by the person: say so, never "Built by Pen" for a build that didn't finish.
+  const halted = done && run.stopped && !app.published;
+  $("pc-sub").textContent = halted ? "Stopped" : done ? (app.published ? "Published · built by Pen" : "Built by Pen")
     : run.status === "running" ? "Pen is building it in Papr" : run.status === "needs_input" ? (choice.answered ? "Sent to Pen" : "Pick one to keep going") : "Papr build";
   const acts = [];
-  if (done) {
+  if (halted) {
+    $("pc-body").innerHTML = '<p class="pc-mu">You stopped Pen. Nothing more will change.</p>';
+    if ((run.progress?.items || []).length) acts.push('<button class="pc-link" data-act="flip">' + (flipped ? "Back" : "What Pen made before stopping") + "</button>");
+    if (flipped) $("pc-body").innerHTML = renderBuild(run, { receipt: true });
+    acts.push('<button class="pc-open" data-act="retry">Start again</button>');
+  } else if (done) {
     const made = app.appId || app.published;
     $("pc-body").innerHTML = flipped ? renderBuild(run, { receipt: true })
       // "Ready" only when Pen actually made an app; otherwise show Pen's answer (research runs, or a run that stopped early).
@@ -68,7 +75,7 @@ function render() {
   if (done || run.status !== "running") $("pc-note").textContent = "";
   $("pc-act").innerHTML = acts.join("");
   size();
-  if (done && !flipped && (app.appId || app.published)) showPreview(app); else { unmount(preview); preview = null; }
+  if (done && !halted && !flipped && (app.appId || app.published)) showPreview(app); else { unmount(preview); preview = null; }
 }
 /** Pen's last words as plain text: no markdown, and (once there's an app) no sentence that's just its link. */
 function plain(msg, made) {
