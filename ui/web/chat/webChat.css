@@ -35,3 +35,11 @@ body.is-chat #chat-root { height: 100%; }
 .wbuild--full { position: fixed; inset: 0; z-index: 1000; max-width: none; margin: 0; background: #f2f3f5; }
 @media (prefers-color-scheme: dark) { .wbuild--full { background: #0b0c10; } }
 .wbuild--full .wbuild__frame { height: 100%; border-radius: 0; }
+/* Wide screens: Expand opens the app in a panel on the right, the chat stays on the left
+   (like Claude and the desktop). The same iframe moves, so nothing reloads. Phones keep fullscreen. */
+@media (min-width: 1024px) {
+  .wbuild--full { left: auto; width: var(--wpanel); border-left: 1px solid var(--border-color, rgba(0,0,0,.08));
+    box-shadow: -12px 0 32px rgba(0,0,0,.06); }
+  body.wchat-split { --wpanel: min(52vw, 920px); }
+  body.wchat-split .wchat { padding-right: var(--wpanel); transition: padding-right .2s ease; }
+}

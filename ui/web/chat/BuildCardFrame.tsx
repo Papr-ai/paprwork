@@ -3,7 +3,7 @@
  * for papr_build_app (/chat-api/build-card, src/gateway/services/mcp/buildCard.ts); this component is
  * its host, speaking the MCP Apps messages the card sends:
  *
- *   ui/initialize, size-changed, request-display-mode   answered here (theme, height, fullscreen)
+ *   ui/initialize, size-changed, request-display-mode   answered here (theme, height; "fullscreen" = right panel on wide screens)
  *   tools/call papr_build_card_status                    answered from the run we already follow live
  *   tools/call papr_card_html / papr_api / app_version   /chat-api/card-tool (the finished app preview)
  *   ui/message                                           Pen's question answered, or "try again"
@@ -131,6 +131,13 @@ export function BuildCardFrame({ runId, onSend, onFollow }: {
     mq?.addEventListener("change", h);
     return () => mq?.removeEventListener("change", h);
   }, []);
+
+  // Expanded on a wide screen: the chat makes room for the panel on the right (webChat.css).
+  useEffect(() => {
+    if (!full) return;
+    document.body.classList.add("wchat-split");
+    return () => document.body.classList.remove("wchat-split");
+  }, [full]);
 
   // Esc leaves fullscreen, like Claude.
   useEffect(() => {
