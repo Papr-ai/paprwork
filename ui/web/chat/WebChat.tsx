@@ -15,7 +15,7 @@ import { MessageList } from "../../components/Chat/MessageList";
 import { setMessageExtras } from "../../components/Chat/MessageItem";
 import { getModelById, type AIModel } from "../../constants/models";
 import type { ChatModelSettings } from "../../utils/chatModelSettings";
-import { BuildCardFrame } from "./BuildCardFrame";
+import { BuildCardFrame, announceStopped } from "./BuildCardFrame";
 import { WEB_MODELS, loadPick, savePick } from "./webModels";
 import { ComposerDock } from "../../components/Chat/ComposerDock";
 import { NewChatHomeBottom, NewChatHomeTop, useNewChatHome } from "../../components/Chat/NewChatHome";
@@ -111,7 +111,8 @@ export function WebChat() {
     if (!live) return;
     void chatApi.stop(live.runId)
       .then((r) => setTurns((ts) => ts.map((t) => (t.runId === r.runId ? { ...t, ...r } : t))))
-      .catch((e: Error) => setErr(e.message));
+      .catch((e: Error) => setErr(e.message))
+      .finally(announceStopped);
   }, [live]);
 
   // Build cards under the message that handed work to Pen (MessageItem draws host extras).

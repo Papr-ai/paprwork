@@ -17,6 +17,9 @@ import { chatApi, isLive, type Run } from "./chatApi";
 
 type Rpc = { jsonrpc: "2.0"; id?: string | number; method?: string; params?: Record<string, unknown>; result?: unknown };
 const PROTOCOL = "2026-01-26";
+/** Fired after a Stop so every card re-reads its run (WebChat fires it too). */
+export const STOPPED = "papr-webchat-stopped";
+export const announceStopped = () => window.dispatchEvent(new Event(STOPPED));
 const theme = () => (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
 export function BuildCardFrame({ runId, onSend, onFollow }: {
@@ -53,7 +56,10 @@ export function BuildCardFrame({ runId, onSend, onFollow }: {
       };
       es.onerror = () => { if (es?.readyState === EventSource.CLOSED) void reread(); };
     });
-    return () => { stop = true; es?.close(); };
+    // Stop (here or in the composer): read the run once more instead of waiting on the stream.
+    const onStopped = () => { es?.close(); void reread(); };
+    window.addEventListener(STOPPED, onStopped);
+    return () => { stop = true; es?.close(); window.removeEventListener(STOPPED, onStopped); };
   }, [runId]);
 
   useEffect(() => { if (run && ready.current) push(run); }, [run]);
@@ -150,7 +156,7 @@ export function BuildCardFrame({ runId, onSend, onFollow }: {
         style={full ? undefined : { height }}
       />
       {live && !full ? (
-        <button type="button" className="wbuild__stop" onClick={() => void chatApi.stop(runId).catch(() => undefined)}>
+        <button type="button" className="wbuild__stop" onClick={() => void chatApi.stop(runId).catch(() => undefined).finally(announceStopped)}>
           Stop Pen
         </button>
       ) : null}

@@ -132,6 +132,14 @@ describe("build card Expand", () => {
     expect(plain("Your **Todos** app is live at **https://apps-dev.papr.ai/68eiMqdFfd/todos/**", true)).toBe("");
     expect(plain("Built **Todos**. Add tasks. Live at https://x.y/a/b/", true)).toBe("Built Todos. Add tasks.");
   });
+  it("a stopped build says Stopped, offers Start again, and never shows Built by Pen or a preview", () => {
+    const html = renderBuildCardHtml();
+    expect(html).toContain("run.stopped && !app.published");
+    expect(html).toContain('halted ? "Stopped"');
+    expect(html).toContain("Start again");
+    expect(html).toContain("done && !halted && !flipped");
+  });
+
   it("the card script still parses", () => {
     const js = /<script type="module">([\s\S]*)<\/script>/.exec(html)![1];
     expect(() => new vm.Script(js)).not.toThrow();
