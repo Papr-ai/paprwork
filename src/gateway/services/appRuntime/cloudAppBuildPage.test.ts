@@ -76,6 +76,14 @@ describe("/build page", () => {
     expect(buildPageHtml()).toContain("function renderBuild");
   });
 
+  it("a finished run with no app shows Pen's answer, never \"Your app is ready\"", () => {
+    const html = buildPageHtml();
+    expect(html).toContain("bvAnswer(run.message, more)");
+    expect(html).toContain("made ? '<p class=\"pc-flag\">");
+    expect(html).toContain("Its answer is in the chat where you asked.");
+    expect(html).toContain('get("k") === "ask"');
+  });
+
   it("answers Pen from the page with the link token, and hands back the next run to watch", async () => {
     fetchMock.mockResolvedValueOnce(reply(200, { runId: "c".repeat(32), chatId: "claude-1", status: "running", watchUrl: "https://x/build/c?t=tok2", message: "secret" }));
     const a = express();

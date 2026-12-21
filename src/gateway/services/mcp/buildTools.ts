@@ -102,10 +102,11 @@ export interface BuildToolsOptions {
 
 export function registerBuildTools(server: McpServer, api: BuildApi, opts: BuildToolsOptions = {}): void {
   const card = opts.cardUri ? { _meta: { ui: { resourceUri: opts.cardUri } } } : {};
-  const startPen = async (args: { request: string; chatId?: string }) => {
+  // kind tells the card and the watch page whether to expect an app or an answer.
+  const startPen = (kind: "build" | "ask") => async (args: { request: string; chatId?: string }) => {
     try {
       const run = await api.start(args.request, args.chatId);
-      const watch = buildPageUrl(run.runId);
+      const watch = buildPageUrl(run.runId) + (kind === "ask" ? "?k=ask" : "");
       return {
         ...text(
           `Pen started (run ${run.runId}). It usually takes a few minutes. The card above updates live by itself and shows ` +
@@ -113,7 +114,7 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
             `keep chatting. Don't call papr_build_status to poll; call it only if the user asks how it's going. ` +
             `Watch it on the web: ${watch}`,
         ),
-        structuredContent: { runId: run.runId, chatId: run.chatId, status: run.status, startedAt: run.startedAt ?? new Date().toISOString(), buildUrl: watch },
+        structuredContent: { runId: run.runId, chatId: run.chatId, status: run.status, kind, startedAt: run.startedAt ?? new Date().toISOString(), buildUrl: watch },
       };
     } catch (e) {
       return fail(e);
@@ -141,7 +142,7 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       ...card,
     },
-    startPen,
+    startPen("build"),
   );
 
   server.registerTool(
@@ -157,7 +158,7 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       ...card,
     },
-    startPen,
+    startPen("ask"),
   );
 
   const status = async (args: { runId: string }) => {
