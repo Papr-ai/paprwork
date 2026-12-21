@@ -40,16 +40,33 @@ describe("web chat turns → desktop messages", () => {
 });
 
 import { webNotice } from "../web/chat/webNotice";
+import { describeProviderNotice } from "../utils/providerErrorPresentation";
 
-describe("web chat status chip", () => {
-  it("Papr-side outage is amber with Try again, not blamed on the account", () => {
-    const n = webNotice("Pen can't reach the model right now (a problem on Papr's side). Try another model, or try again in a few minutes.", { provider: "anthropic", canRetry: true });
-    expect(n.tone).toBe("warning");
-    expect(n.headline).toBe("Model unavailable");
+describe("web chat status chip = the desktop chip", () => {
+  const credit = "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.";
+  it("same kind, headline and tone as desktop; Pen's sentence; provider's words behind Details", () => {
+    const pen = "Papr's Claude account has no credits left. Switch to a GPT model for now. This is on Papr's side, not your plan.";
+    const n = webNotice(pen, { provider: "anthropic", canRetry: true, kind: "credits", detail: credit });
+    const desktop = describeProviderNotice({ message: credit, provider: "anthropic" });
+    expect(n.kind).toBe(desktop.kind);
+    expect(n.headline).toBe(desktop.headline);
+    expect(n.tone).toBe(desktop.tone);
+    expect(n.guidance).toBe(pen);
+    expect(n.detail).toBe(credit);
+    expect(n.action).toBe("none"); // retrying or Settings can't fix Papr's account
+  });
+  it("busy keeps Try again, like desktop's Resume", () => {
+    const n = webNotice("Claude's servers are overloaded. Try again in a moment.", { provider: "anthropic", canRetry: true, kind: "provider-busy", detail: "Overloaded" });
+    expect(n.headline).toBe("Claude is busy");
     expect(n.action).toBe("resume");
     expect(n.actionLabel).toBe("Try again");
   });
-  it("premium gate sends them to settings", () => {
+  it("unknown is desktop's Something went wrong, with the provider's words", () => {
+    const n = webNotice("Claude couldn't finish this turn.", { provider: "anthropic", canRetry: true, kind: "unknown", detail: "tools.0: bad schema" });
+    expect(n.headline).toBe("Something went wrong");
+    expect(n.detail).toBe("tools.0: bad schema");
+  });
+  it("premium gate sends them to billing", () => {
     const n = webNotice("That model needs a paid plan with pay as you go. Pick a smaller model.", { canRetry: true });
     expect(n.action).toBe("settings");
     expect(n.tone).toBe("error");
@@ -57,7 +74,7 @@ describe("web chat status chip", () => {
   it("no retry while a turn is running", () => {
     expect(webNotice("Too many requests right now. Try again in a moment.", { canRetry: false }).action).toBe("none");
   });
-  it("anything else falls back to the desktop wording", () => {
+  it("an old run with no kind is still classified like desktop", () => {
     expect(webNotice("Something odd", { canRetry: true }).headline).toBe("Something went wrong");
   });
 });
