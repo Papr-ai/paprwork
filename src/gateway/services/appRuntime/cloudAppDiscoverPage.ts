@@ -6,6 +6,7 @@
  * crawlable page (/discover/{ns}/{slug}), plus sitemap.xml and robots.txt.
  * Signed-in visitors also get a "My apps" tab (their publishes + apps shared with them).
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -171,6 +172,33 @@ function loadWebAsset(dir: "focus-web" | "settings-web", file: string): Buffer |
   return buf;
 }
 
+/** Short content hash for a bundle, so its URL changes with every build. */
+const assetHashes = new Map<string, string>();
+function assetHash(dir: "focus-web" | "settings-web", file: string): string | null {
+  const key = `${dir}/${file}`;
+  if (assetHashes.has(key)) return assetHashes.get(key)!;
+  const buf = loadWebAsset(dir, file);
+  const h = buf ? createHash("sha256").update(buf).digest("hex").slice(0, 12) : null;
+  if (h) assetHashes.set(key, h);
+  return h;
+}
+
+/**
+ * Stamp /focus/_, /settings/_ and /chat/_ bundle URLs with ?v=<content hash>. A deploy changes the
+ * URL, so an open tab picks up the new code on its next load instead of up to 5 minutes later.
+ */
+export function versionAssetUrls(html: string, hash: (dir: "focus-web" | "settings-web", file: string) => string | null = assetHash): string {
+  return html.replace(/(["'])\/(focus|settings|chat)\/_\/([a-z]+\.(?:js|css))\1/g, (all, q, route, file) => {
+    const h = hash(route === "focus" ? "focus-web" : "settings-web", file);
+    return h ? `${q}/${route}/_/${file}?v=${h}${q}` : all;
+  });
+}
+
+/** Stamped URL: never changes, cache for a year. Bare URL: check every time. */
+function assetCacheHeader(req: Request): string {
+  return typeof req.query.v === "string" && /^[a-f0-9]{12}$/.test(req.query.v) ? "public, max-age=31536000, immutable" : "no-cache";
+}
+
 export function registerDiscoverRoutes(app: Express, session: DiscoverSessionReader): void {
   const render = async (req: Request, res: Response, view: DiscoverView, focus?: { ns: string; slug: string }) => {
     try {
@@ -199,7 +227,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
         "Cache-Control",
         sessionToken ? "private, no-store" : "public, max-age=60, stale-while-revalidate=300",
       );
-      res.send(
+      res.send(versionAssetUrls(
         buildDiscoverHtml({
           view,
           apps,
@@ -214,7 +242,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
           avatarUrl: profile.avatarUrl,
           publicBaseUrl: getCloudAppPublicBaseUrl(req),
         }),
-      );
+      ));
     } catch (err) {
       res.status(500).send((err as Error).message);
     }
@@ -228,7 +256,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
     const buf = /^focus\.(js|css)$/.test(file) ? loadWebAsset("focus-web", file) : null;
     if (!buf) { res.status(404).end(); return; }
     res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
-    res.setHeader("Cache-Control", "public, max-age=300");
+    res.setHeader("Cache-Control", assetCacheHeader(req));
     res.send(buf);
   });
   registerFocusRoutes(app, session);
@@ -238,7 +266,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
     const buf = /^(settings|shell)\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
     if (!buf) { res.status(404).end(); return; }
     res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
-    res.setHeader("Cache-Control", "public, max-age=300");
+    res.setHeader("Cache-Control", assetCacheHeader(req));
     res.send(buf);
   });
   registerSettingsRoutes(app, session);
@@ -255,7 +283,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
     const buf = /^chat\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
     if (!buf) { res.status(404).end(); return; }
     res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
-    res.setHeader("Cache-Control", "public, max-age=300");
+    res.setHeader("Cache-Control", assetCacheHeader(req));
     res.send(buf);
   });
   registerChatRoutes(app, session);
