@@ -108,6 +108,21 @@ describe("Settings routes", () => {
     expect(runtimeFetch).not.toHaveBeenCalled();
   });
 
+  it("writes only from this site: another site gets 403 before anything reaches memory", async () => {
+    const s = await serve("tok");
+    const post = (path: string, h: Record<string, string>) => fetch(`${s.base}/settings-api${path}`, {
+      method: "POST", headers: { "content-type": "application/json", ...h }, body: JSON.stringify({ type: "vault:list", payload: {} }) });
+    const cross = await Promise.all([
+      post("/workspace", { "sec-fetch-site": "cross-site" }),
+      post("/rpc", { "sec-fetch-site": "same-site" }),
+      post("/api/connectors/linear/connect", { origin: "https://evil.example" }),
+    ]);
+    const read = await fetch(`${s.base}/settings-api/api/brand/workspace`, { headers: { "sec-fetch-site": "cross-site" } });
+    s.close();
+    expect(cross.map((r) => r.status)).toEqual([403, 403, 403]);
+    expect(read.status).not.toBe(403); // reads: CORS already hides the answer
+  });
+
   it("brand: reads the workspace brand and whether you can edit it", async () => {
     runtimeFetch.mockResolvedValue(json(200, { brand: { name: "Acme" }, canEdit: false, updatedAt: "t" }));
     const s = await serve("r:tok");
