@@ -118,6 +118,8 @@ interface VaultState {
   lastSyncAt: string | null;
   lastError: string | null;
   keyCount: number;
+  /** Other workspaces that refused the last "all workspaces" key push. */
+  workspaceFanOutFailures?: import("./vaultWorkspaceFanOut.js").FanOutFailure[];
 }
 
 const VAULT_PUSH_DEBOUNCE_MS = 2_000;
@@ -137,6 +139,10 @@ export class VaultSyncService {
   private workspaceController = new AbortController();
   private workspacePaused = false;
   private readonly localWrites = new Set<Promise<unknown>>();
+  /** Keys set to "all workspaces" in the last build (orgs/_shared). */
+  private allWorkspaceKeyNames = new Set<string>();
+  private fanOutInFlight: Promise<void> | null = null;
+  private fanOutPending: { entries: CloudVaultKeyEntry[]; signal: AbortSignal } | null = null;
 
   /** Fence outgoing work before workspace paths or credentials change. */
   async beginWorkspaceSwitch(): Promise<void> {
@@ -342,6 +348,9 @@ export class VaultSyncService {
     const eligible = keyList.filter(
       (meta) => meta.scope !== "global" && shouldPushKeyToCloud(meta),
     );
+    this.allWorkspaceKeyNames = new Set(
+      eligible.filter((meta) => meta.scope === "shared").map((meta) => meta.name),
+    );
 
     const mapped = await mapWithConcurrency(
       eligible,
@@ -453,6 +462,7 @@ export class VaultSyncService {
       await import("../utils/vaultPushStateStore.js");
     if (!this.isCurrent(signal)) return null;
     const { toPush, skippedNames } = filterVaultEntriesNeedingPush(vaultEntries);
+    this.startWorkspaceFanOut(vaultEntries, signal);
     if (skippedNames.length > 0) {
       console.log(
         `[VaultSync] Skipping ${skippedNames.length} unchanged key(s) locally (fingerprint match)`,
@@ -521,6 +531,61 @@ export class VaultSyncService {
       this.state.lastError = msg;
       console.error("[VaultSync] Push failed:", msg);
       return null;
+    }
+  }
+
+  /**
+   * "All workspaces" personal keys (Claude/ChatGPT sign-in) must reach every
+   * workspace's cloud vault, not just the open one — otherwise web runs elsewhere
+   * keep a stale, revoked copy. Runs in the background so the active workspace's
+   * push never waits on other orgs; one run at a time, the latest entries win.
+   */
+  private startWorkspaceFanOut(entries: CloudVaultKeyEntry[], signal: AbortSignal): void {
+    if (this.allWorkspaceKeyNames.size === 0) return;
+    if (this.fanOutInFlight) {
+      this.fanOutPending = { entries, signal };
+      return;
+    }
+    this.fanOutInFlight = this.fanOutToOtherWorkspaces(entries, signal).finally(() => {
+      this.fanOutInFlight = null;
+      const next = this.fanOutPending;
+      this.fanOutPending = null;
+      if (next && this.isCurrent(next.signal)) this.startWorkspaceFanOut(next.entries, next.signal);
+    });
+  }
+
+  private async fanOutToOtherWorkspaces(
+    entries: CloudVaultKeyEntry[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      const { fanOutPersonalKeysToWorkspaces, selectFanOutEntries } = await import(
+        "./vaultWorkspaceFanOut.js"
+      );
+      const personal = selectFanOutEntries(entries, this.allWorkspaceKeyNames);
+      if (personal.length === 0 || !this.isCurrent(signal)) return;
+      const { readActiveWorkspacePointer } = await import("../../core/utils/paprWorkspace.js");
+      const result = await fanOutPersonalKeysToWorkspaces({
+        gatewayPort: this.gatewayPort,
+        entries: personal,
+        activeOrgId: readActiveWorkspacePointer()?.organizationId,
+        signal,
+      });
+      if (!this.isCurrent(signal)) return;
+      this.state.workspaceFanOutFailures = result.failures;
+      if (result.pushed.length > 0) {
+        console.log(
+          `[VaultSync] Pushed ${personal.length} all-workspace key(s) to ${result.pushed.length} other workspace(s)`,
+        );
+      }
+      for (const f of result.failures) {
+        console.warn(
+          `[VaultSync] Workspace ${f.organizationId} refused all-workspace keys (${f.status}): ${f.error}`,
+        );
+      }
+    } catch (err) {
+      if (signal.aborted) return;
+      console.warn("[VaultSync] All-workspace key push failed:", (err as Error).message);
     }
   }
 
