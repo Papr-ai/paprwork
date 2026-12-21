@@ -49,30 +49,37 @@ const runId = location.pathname.split("/").pop();
 const dark = matchMedia("(prefers-color-scheme: dark)");
 const theme = () => { document.documentElement.dataset.theme = dark.matches ? "dark" : "light"; };
 theme(); dark.addEventListener?.("change", theme);
-let run = null, flipped = false, timer = 0, sawRunning = false, drawn = "";
+let run = null, flipped = false, timer = 0, sawRunning = false, drawn = "", more = false;
+const asking = new URLSearchParams(location.search).get("k") === "ask";
 const choice = { other: false, answered: "", busy: false, error: "", next: "Pen carries on as soon as you answer." };
 function render() {
   // Redraw only when the build moved on, so lines don't re-animate on every check.
-  const key = JSON.stringify([run.status, run.progress?.rev, run.progress?.say, run.progress?.doing, choice, flipped]);
+  const key = JSON.stringify([run.status, run.progress?.rev, run.progress?.say, run.progress?.doing, choice, flipped, more, run.message]);
   if (key === drawn) { const tab = document.querySelector(".bv-time"); if (tab) tab.textContent = bvElapsed(run); return; }
   drawn = key;
   const app = run.progress?.app || {};
+  if (asking) run.kind = "ask";
+  const made = !!(app.appId || app.published || app.url);
   document.title = buildTitle(run) + " · Papr";
   $("pc-title").textContent = buildTitle(run);
   bvTile($("pc-tile"), app);
-  $("pc-sub").textContent = run.status === "running" ? "Pen is building it in Papr" : run.status === "done" ? "Built by Pen"
+  $("pc-sub").textContent = run.status === "running" ? (asking ? "Pen is working on it in Papr" : "Pen is building it in Papr")
+    : run.status === "done" ? (made ? "Built by Pen" : asking ? "Answered by Pen" : "From Pen")
     : run.status === "needs_input" ? (choice.answered ? "Sent to Pen" : "Pick one to keep going") : "Papr build";
   const acts = [];
   if (run.status === "done") {
+    // "Ready" only when Pen made an app. Otherwise Pen's answer (a texted link never carries it: say where to read it).
     $("pc-body").innerHTML = flipped ? renderBuild(run, { receipt: true })
-      : '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready." + (app.url && sawRunning ? " Opening it…" : "") + "</p>";
-    if ((run.progress?.items || []).length) acts.push('<button class="pc-link" id="flip">' + (flipped ? "Back" : "How Pen built it") + "</button>");
+      : made ? '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready." + (app.url && sawRunning ? " Opening it…" : "") + "</p>"
+      : '<div class="bv">' + (bvAnswer(run.message, more) || '<p class="pc-mu">Pen finished. Its answer is in the chat where you asked.</p>') + "</div>";
+    if ((run.progress?.items || []).length) acts.push('<button class="pc-link" id="flip">' + (flipped ? "Back" : made ? "How Pen built it" : "How Pen did it") + "</button>");
     if (app.url) acts.push('<a class="pc-open pc-solid" href="' + bvEsc(app.url) + '">Open in ' + bvEsc(app.title || "Papr") + "</a>");
   } else {
     $("pc-body").innerHTML = renderBuild(run, { limit: 5, choose: choice });
     $("pc-note").textContent = run.status === "running" ? "You can close this page. Pen keeps going and lets you know when it's done." : "";
   }
   $("pc-act").innerHTML = acts.join("");
+  bvFit($("pc-body"));
   $("flip")?.addEventListener("click", () => { flipped = !flipped; render(); });
 }
 async function poll() {
@@ -101,13 +108,15 @@ async function answer(text) {
     choice.answered = text; render();
     // Pen carries on as a new run in the same chat: watch that one here.
     const t = new URL(next.watchUrl || location.href, location.href).searchParams.get("t");
-    setTimeout(() => { location.href = "/build/" + next.runId + (t ? "?t=" + encodeURIComponent(t) : ""); }, 900);
+    setTimeout(() => { location.href = "/build/" + next.runId + (t ? "?t=" + encodeURIComponent(t) + (asking ? "&k=ask" : "") : asking ? "?k=ask" : ""); }, 900);
   } catch (e) {
     choice.busy = false; choice.error = e.message || "Couldn't send that. Try again."; render();
   }
 }
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-act]"); if (!b || !run || run.status !== "needs_input") return;
+  const b = e.target.closest("[data-act]"); if (!b || !run) return;
+  if (b.dataset.act === "more") { more = !more; render(); return; }
+  if (run.status !== "needs_input") return;
   if (b.dataset.act === "pick") answer(run.progress?.ask?.options?.[+b.dataset.i]);
   else if (b.dataset.act === "other") { choice.other = true; render(); $("bv-other-in")?.focus(); }
 });

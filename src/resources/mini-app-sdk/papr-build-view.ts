@@ -7,7 +7,7 @@
  *   progress say (Pen's latest sentence or thinking), doing (what it's doing now), ask (ask_user), items [{kind,label,detail}], looks {files,searches},
  *            helper (helper agent working now), plan [{text,status}], app {title,url,published}
  *
- * BUILD_VIEW_JS defines window-free functions only (renderBuild, buildTitle), so each surface owns
+ * BUILD_VIEW_JS defines window-free functions only (renderBuild, buildTitle, bvAnswer/bvMd), so each surface owns
  * its own transport: the card asks the host (tools/call), the page fetches its own API.
  */
 
@@ -71,6 +71,21 @@ border:1px solid var(--pc-bd);background:var(--pc-ac-bg);color:var(--pc-ac);font
 .bv-ask-next{margin:0;font-size:12.5px;color:var(--pc-mu)}
 .bv-said{margin:0;padding:10px 12px;border-radius:12px;background:var(--pc-ac-bg);color:var(--pc-mu)}.bv-said b{color:var(--pc-fg);font-weight:600}
 .bv-bad{color:var(--pc-err);font-size:14px;margin:0}
+.bv-ans{position:relative;max-height:360px;overflow:hidden}.bv-ans.open{max-height:none}
+.bv-ans.clip{-webkit-mask-image:linear-gradient(#000 75%,transparent);mask-image:linear-gradient(#000 75%,transparent)}
+.bv-ans-more{border:0;background:none;color:var(--pc-ac);font:inherit;font-size:12px;font-weight:600;cursor:pointer;padding:0;justify-self:start}
+.bv-md{font-size:13.5px;line-height:1.55;color:var(--pc-fg);overflow-wrap:anywhere;min-width:0}
+.bv-md>:first-child{margin-top:0}.bv-md>:last-child{margin-bottom:0}
+.bv-md p,.bv-md ul,.bv-md ol,.bv-md pre,.bv-md table,.bv-md blockquote{margin:0 0 9px}
+.bv-md h4{margin:14px 0 6px;font-size:15px;font-weight:650;letter-spacing:-.01em}.bv-md h5{margin:12px 0 4px;font-size:13.5px;font-weight:650}
+.bv-md ul,.bv-md ol{padding-left:20px}.bv-md li{margin:2px 0}
+.bv-md a{color:var(--pc-ac);text-decoration:none}.bv-md a:hover{text-decoration:underline}
+.bv-md code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;padding:1px 5px;border-radius:5px;background:var(--pc-soft)}
+.bv-md pre{padding:10px 12px;border-radius:10px;background:var(--pc-soft);overflow:auto}.bv-md pre code{padding:0;background:none}
+.bv-md blockquote{padding-left:10px;border-left:3px solid var(--pc-bd);color:var(--pc-mu)}
+.bv-md hr{border:0;border-top:1px solid var(--pc-bd);margin:12px 0}
+.bv-md table{border-collapse:collapse;font-size:12.5px;display:block;overflow:auto}.bv-md th,.bv-md td{border:1px solid var(--pc-bd);padding:5px 8px;text-align:left;vertical-align:top}.bv-md th{background:var(--pc-soft);font-weight:600}
+.bv-ask .bv-md{font-size:14px}
 .bv-tally{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--pc-mu)}
 .bv-more{font-size:11px;font-style:normal;font-weight:500;letter-spacing:0;text-transform:none;color:var(--pc-mu)}
 @media (prefers-reduced-motion:reduce){.bv-pen .tr path{animation:none;stroke-dashoffset:0}.bv-pen :is(.t2,.t3){opacity:0}.bv-pen .b{opacity:1}.bv-helper i,.bv-items li,.bv-shim,.bv-flip{animation:none}.bv-shim{-webkit-text-fill-color:currentColor}}
@@ -93,6 +108,67 @@ function bvElapsed(run) {
   const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
+/** Pen's markdown as safe HTML: everything is escaped first; links only ever go to http(s). */
+function bvInline(s) {
+  const parts = String(s ?? "").split("\u0060");
+  if (parts.length % 2 === 0) parts[parts.length - 2] += "\u0060" + parts.pop(); // an unpaired backtick stays text
+  return parts.map((t, i) => i % 2 ? "<code>" + bvEsc(t) + "</code>" : bvEsc(t)
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, x, u) => '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + x + "</a>")
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+[^\s<).,;:!?])/g, (m, pre, u) => pre + '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + "</a>")
+    .replace(/\*\*([^*]+)\*\*|__([^_]+)__/g, (m, a, b) => "<b>" + (a || b) + "</b>")
+    .replace(/(^|[^\w*])\*([^*\s][^*]*?)\*(?![\w*])/g, "$1<i>$2</i>")).join("");
+}
+function bvMd(md) {
+  const out = [];
+  let para = [], list = "", rows = null, code = null;
+  const end = () => {
+    if (para.length) out.push("<p>" + para.map(bvInline).join("<br>") + "</p>"); para = [];
+    if (list) out.push("</" + list + ">"); list = "";
+    if (rows) out.push("<table>" + rows.map((r, i) => "<tr>" + r.map((c) => (i ? "<td>" : "<th>") + bvInline(c) + (i ? "</td>" : "</th>")).join("") + "</tr>").join("") + "</table>"); rows = null;
+  };
+  for (const ln of String(md ?? "").replace(/\r/g, "").split("\n")) {
+    const fence = /^\s*\u0060\u0060\u0060/.test(ln);
+    if (code) { if (fence) { out.push("<pre><code>" + bvEsc(code.join("\n")) + "</code></pre>"); code = null; } else code.push(ln); continue; }
+    if (fence) { end(); code = []; continue; }
+    let m;
+    if (!ln.trim()) { end(); continue; }
+    if ((m = /^\s*\|(.*)\|\s*$/.exec(ln))) {
+      if (!rows) { end(); rows = []; }
+      const cells = m[1].split("|").map((c) => c.trim());
+      if (!cells.every((c) => /^:?-+:?$/.test(c))) rows.push(cells);
+      continue;
+    }
+    if (rows) end();
+    if ((m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(ln))) { end(); const h = m[1].length <= 2 ? "h4" : "h5"; out.push("<" + h + ">" + bvInline(m[2]) + "</" + h + ">"); continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(ln)) { end(); out.push("<hr>"); continue; }
+    if ((m = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(ln))) {
+      const t = /\d/.test(m[1]) ? "ol" : "ul";
+      if (para.length || list !== t) { end(); out.push("<" + t + ">"); list = t; }
+      out.push("<li>" + bvInline(m[2]) + "</li>"); continue;
+    }
+    if ((m = /^>\s?(.*)$/.exec(ln))) { end(); out.push("<blockquote>" + bvInline(m[1]) + "</blockquote>"); continue; }
+    if (list) end();
+    para.push(ln.trim());
+  }
+  if (code) out.push("<pre><code>" + bvEsc(code.join("\n")) + "</code></pre>");
+  end();
+  return out.join("");
+}
+/** Pen's full answer (research runs, or a run that made no app). open: no height limit. */
+function bvAnswer(text, open) {
+  const html = bvMd(text);
+  if (!html) return "";
+  return '<div class="bv-ans' + (open ? " open" : "") + '"><div class="bv-md">' + html + '</div></div>' +
+    (open === undefined ? "" : '<button class="bv-ans-more" data-act="more" hidden>' + (open ? "Show less" : "Show more") + "</button>");
+}
+/** After drawing: fade and offer Show more only when the answer is actually cut off. */
+function bvFit(root) {
+  const a = root && root.querySelector(".bv-ans"), b = root && root.querySelector(".bv-ans-more");
+  if (!a) return;
+  const cut = !a.classList.contains("open") && a.scrollHeight > a.clientHeight + 4;
+  a.classList.toggle("clip", cut);
+  if (b) b.hidden = !cut && !a.classList.contains("open");
+}
 /** The app's own icon for the header tile, once Pen made one; else its first letter. */
 function bvTile(el, app) {
   if (!el || !app) return;
@@ -106,7 +182,7 @@ function bvTile(el, app) {
 }
 function buildTitle(run) {
   const app = run.progress?.app?.title;
-  if (run.status === "done") return app || "Pen finished";
+  if (run.status === "done") return app || (run.kind === "ask" ? "Pen's answer" : "Pen finished");
   if (run.status === "failed") return app ? "Couldn't finish " + app : "The build didn't finish";
   if (run.status === "needs_input") return "Pen has a question";
   if (run.status === "answered") return "Pen is carrying on";
@@ -126,7 +202,11 @@ function bvTally(items) {
  *  choose = { other, answered, busy, error, next }: the surface's answer state. */
 function bvAsk(ask, fallback, choose) {
   choose = choose || {};
-  if (!ask || !ask.question || !(ask.options || []).length) return '<div class="bv-ask"><h3>' + bvEsc(fallback || "Pen needs more information.") + "</h3></div>";
+  if (!ask || !ask.question || !(ask.options || []).length) {
+    // A short plain question stays a heading; anything longer or formatted reads as Pen wrote it.
+    const f = String(fallback || "Pen needs more information.").trim();
+    return '<div class="bv-ask">' + (f.length > 160 || /\n|^#|\*\*|\u0060|^\s*[-*\d]/m.test(f) ? '<div class="bv-md">' + bvMd(f) + "</div>" : "<h3>" + bvEsc(f) + "</h3>") + "</div>";
+  }
   const head = '<section class="bv-ask" aria-label="Question from Pen"><header><small>Pen asks</small><em class="bv-chip">' +
     (choose.answered ? "Sent" : "Build paused") + "</em></header><h3>" + bvEsc(ask.question) + "</h3>";
   if (choose.answered) return head + '<p class="bv-said">You answered: <b>' + bvEsc(choose.answered) + "</b></p></section>";
