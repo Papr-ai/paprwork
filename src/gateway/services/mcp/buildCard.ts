@@ -97,6 +97,8 @@ async function poll() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 setInterval(() => { if (run && run.status === "running") render(); }, 1000);
 document.addEventListener("click", (e) => {
+  // Links in Pen's answer: the card's sandbox can't open tabs itself, so ask the host to.
+  const a = e.target.closest(".bv-md a[href]"); if (a) { e.preventDefault(); link(a.href); return; }
   const b = e.target.closest("[data-act]"); if (!b || !run) return;
   const act = b.dataset.act, app = refOf(run.progress?.app || {});
   if (act === "flip") { flipped = !flipped; render(); }

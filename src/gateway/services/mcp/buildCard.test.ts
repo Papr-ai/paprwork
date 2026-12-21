@@ -203,5 +203,6 @@ describe("Pen's answer (Ask Pen, or a build that made no app)", () => {
     expect(html).toContain("Pen's answer shows up here when it's ready.");
     expect(html).toContain('act === "more"');
     expect(html).toContain('bvFit($("pc-body"))');
+    expect(html).toContain('closest(".bv-md a[href]")'); // links open through the host (ui/open-link)
   });
 });
