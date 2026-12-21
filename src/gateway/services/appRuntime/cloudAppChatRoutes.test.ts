@@ -20,8 +20,8 @@ async function setup(reply: (c: Call) => { status: number; body: unknown }) {
   });
   const server = app.listen(0);
   const port = (server.address() as { port: number }).port;
-  const go = (path: string, body?: unknown) => fetch(`http://127.0.0.1:${port}/chat-api${path}`, body === undefined ? {} : {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  const go = (path: string, body?: unknown, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${port}/chat-api${path}`, body === undefined ? { headers } : {
+    method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body),
   });
   return { calls, go, signIn: () => { token = "r:tok"; }, close: () => server.close() };
 }
@@ -144,5 +144,20 @@ describe("/chat-api", () => {
     await expect(runCardTool(1, caller, "papr_card_html", { namespaceId: "../x", slug: "a", view: "app" })).rejects.toThrow("Invalid app reference");
     await expect(runCardTool(1, caller, "papr_build_app", { namespaceId: "ns", slug: "a" })).rejects.toThrow("Not available here");
     await expect(runCardTool(1, caller, "papr_api", { namespaceId: "ns", slug: "a", method: "POST", path: "index.html" })).rejects.toThrow("read-only");
+  });
+
+  it("writes only from this site: another site gets 403; same-site, server and reads still work", async () => {
+    const t = await setup(() => ({ status: 200, body: { runId: "a".repeat(32), chatId: "web-1", status: "running" } }));
+    try {
+      t.signIn();
+      const send = (h: Record<string, string>) => t.go("/send", { text: "hi" }, h);
+      expect((await send({ "sec-fetch-site": "cross-site" })).status).toBe(403);
+      expect((await send({ "sec-fetch-site": "same-site" })).status).toBe(403);
+      expect((await send({ origin: "https://evil.example" })).status).toBe(403);
+      expect(t.calls).toHaveLength(0);
+      expect((await send({ "sec-fetch-site": "same-origin" })).status).toBe(200);
+      expect((await send({})).status).toBe(200); // not a browser: no cookie to ride
+      expect((await t.go("/chats", undefined, { "sec-fetch-site": "cross-site" })).status).toBe(200); // reads: CORS already hides the answer
+    } finally { t.close(); }
   });
 });

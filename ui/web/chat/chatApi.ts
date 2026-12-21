@@ -6,7 +6,7 @@ export interface Progress {
   plan?: Array<{ text: string; status?: string }> | null;
   helper?: { name?: string } | null;
   ask?: { question: string; options: string[]; recommended?: number } | null;
-  app?: { title?: string; url?: string; published?: boolean } | null;
+  app?: { title?: string; url?: string; published?: boolean; namespaceId?: string; slug?: string } | null;
 }
 
 export interface Run {

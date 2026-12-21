@@ -111,6 +111,13 @@ export function BuildCardFrame({ runId, onSend, onFollow }: {
             reply({ content: [{ type: "text", text: runRef.current?.status ?? "running" }], structuredContent: runRef.current ?? { runId, status: "running" } });
             return;
           }
+          // Only the app this run made. The app runs inside the card with your session behind it;
+          // without this it could ask for any other app you can open.
+          const own = runApp(runRef.current), a = (p.arguments ?? {}) as Record<string, unknown>;
+          if (!own || a.namespaceId !== own.namespaceId || a.slug !== own.slug) {
+            reply({ isError: true, content: [{ type: "text", text: "Not available here" }] });
+            return;
+          }
           const r = await fetch("/chat-api/card-tool", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" },
             body: JSON.stringify({ name, arguments: p.arguments ?? {} }) }).then((x) => x.json()).catch(() => ({ isError: true, content: [{ type: "text", text: "That didn't work." }] }));
           reply(r);
@@ -169,4 +176,15 @@ export function BuildCardFrame({ runId, onSend, onFollow }: {
       ) : null}
     </div>
   );
+}
+
+/** The app a run made, as {namespaceId, slug}. Older runs only carry its URL: /{namespaceId}/{slug}/. */
+export function runApp(run: Run | null): { namespaceId: string; slug: string } | null {
+  const app = run?.progress?.app;
+  if (!app) return null;
+  if (app.namespaceId && app.slug) return { namespaceId: app.namespaceId, slug: app.slug };
+  try {
+    const [namespaceId, slug] = new URL(app.url ?? "").pathname.split("/").filter(Boolean);
+    return namespaceId && slug ? { namespaceId, slug } : null;
+  } catch { return null; }
 }

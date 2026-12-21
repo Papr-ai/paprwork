@@ -206,3 +206,19 @@ describe("Pen's answer (Ask Pen, or a build that made no app)", () => {
     expect(html).toContain('closest(".bv-md a[href]")'); // links open through the host (ui/open-link)
   });
 });
+
+describe("nested app scope (the app inside a card)", () => {
+  it("build card and app card only relay tools/call for their own app", async () => {
+    const { renderBuildCardHtml } = await import("./buildCard.js");
+    const { renderSpikeCardHtml } = await import("./spikeCard.js").catch(() => ({ renderSpikeCardHtml: undefined as never }));
+    const build = renderBuildCardHtml();
+    expect(build).toContain('!ownApp(m.params, app)');
+    const ownApp = new Function("return " + build.match(/function ownApp\(params, app\) \{[\s\S]*?\n\}/)![0])() as (p: unknown, a: unknown) => boolean;
+    const me = { namespaceId: "ns1", slug: "crm" };
+    expect(ownApp({ name: "papr_api", arguments: { namespaceId: "ns1", slug: "crm", path: "/api/db/query" } }, me)).toBe(true);
+    expect(ownApp({ name: "papr_api", arguments: { namespaceId: "ns1", slug: "budget", path: "/api/db/query" } }, me)).toBe(false);
+    expect(ownApp({ name: "papr_api", arguments: { namespaceId: "other", slug: "crm" } }, me)).toBe(false);
+    expect(ownApp({ name: "papr_app_version", arguments: {} }, me)).toBe(true);
+    if (renderSpikeCardHtml) expect(renderSpikeCardHtml()).toContain("!ownApp(m.params, sc)");
+  });
+});
