@@ -16,6 +16,8 @@ export function turnMessages(t: Turn & { sequence?: SequenceItem[] | null }): Ch
     id: `${t.runId}:pen`, role: "assistant", content,
     sequence: seq.length ? seq : t.message ? [{ type: "text", data: t.message }] : [],
     isStreaming: live,
+    // The build cards drawn under this message (MessageItem setMessageExtras → WebChat).
+    ...(t.handoffs?.length ? { webHandoffs: t.handoffs } : {}),
     ...(t.status === "failed" ? { interrupted: true, content: content || t.error || "Pen couldn't finish that. Try again." } : {}),
   } as ChatMessage;
   return [{ id: `${t.runId}:you`, role: "user", content: t.ask } as ChatMessage, pen];
@@ -23,6 +25,10 @@ export function turnMessages(t: Turn & { sequence?: SequenceItem[] | null }): Ch
 
 /** Apply one live event from /chat-api/runs/:id/events to a turn's sequence. */
 export function applyEvent(seq: SequenceItem[], ev: { type: string; text?: string; tool?: ToolStep }): SequenceItem[] {
+  if (ev.type === "thinking" && ev.text) {
+    const i = seq.findIndex((s) => s.type === "thinking");
+    return i < 0 ? [{ type: "thinking", data: ev.text }, ...seq] : seq.map((s, j) => (j === i ? { type: "thinking", data: String(s.data) + ev.text } : s));
+  }
   if (ev.type === "text" && ev.text) {
     const last = seq[seq.length - 1];
     return last?.type === "text" ? [...seq.slice(0, -1), { type: "text", data: String(last.data) + ev.text }] : [...seq, { type: "text", data: ev.text }];

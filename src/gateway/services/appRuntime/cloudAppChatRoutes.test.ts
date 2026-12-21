@@ -36,11 +36,28 @@ describe("/chat-api", () => {
       const r = await t.go("/send", { text: " build a CRM ", chatId: "web-1" });
       expect(await r.json()).toMatchObject({ chatId: "web-1", status: "running" });
       expect(t.calls[0].url).toBe("http://memory.test/v1/cloud/agent-runs");
-      expect(JSON.parse(String(t.calls[0].init.body))).toEqual({ prompt: "build a CRM", source: "web", chatId: "web-1" });
+      expect(JSON.parse(String(t.calls[0].init.body))).toEqual({ prompt: "build a CRM", source: "web", thinking: true, chatId: "web-1" });
       expect((t.calls[0].init.headers as Record<string, string>)["X-Session-Token"]).toBe("r:tok");
       // A chat id from another surface is dropped: memory mints a fresh web chat.
       await t.go("/send", { text: "x", chatId: "claude-abc" });
-      expect(JSON.parse(String(t.calls[1].init.body))).toEqual({ prompt: "x", source: "web" });
+      expect(JSON.parse(String(t.calls[1].init.body))).toEqual({ prompt: "x", source: "web", thinking: true });
+      // The model and thinking picked in the composer; junk model ids never reach memory.
+      await t.go("/send", { text: "y", model: "claude-opus-5-5", thinking: false });
+      expect(JSON.parse(String(t.calls[2].init.body))).toEqual({ prompt: "y", source: "web", thinking: false, model: "claude-opus-5-5" });
+      await t.go("/send", { text: "z", model: "../../etc" });
+      expect(JSON.parse(String(t.calls[3].init.body))).toEqual({ prompt: "z", source: "web", thinking: true });
+    } finally { t.close(); }
+  });
+
+  it("stops a turn as the visitor", async () => {
+    const t = await setup(() => ({ status: 200, body: { runId: "c".repeat(32), chatId: "web-1", status: "done" } }));
+    t.signIn();
+    try {
+      expect((await t.go(`/runs/${"c".repeat(32)}/stop`, {})).status).toBe(200);
+      expect(t.calls[0].url).toBe(`http://memory.test/v1/cloud/agent-runs/${"c".repeat(32)}/stop`);
+      expect(t.calls[0].init.method).toBe("POST");
+      expect((await t.go("/runs/nope/stop", {})).status).toBe(404);
+      expect(t.calls).toHaveLength(1);
     } finally { t.close(); }
   });
 

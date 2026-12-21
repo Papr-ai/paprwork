@@ -17,6 +17,8 @@ export interface Run {
   error?: string | null;
   progress?: Progress | null;
   startedAt?: string | null;
+  /** Web chat: full Pen runs this turn handed work to (each drawn as a live build card). */
+  handoffs?: string[] | null;
 }
 
 export interface Turn extends Omit<Run, "chatId"> { ask: string }
@@ -44,7 +46,9 @@ async function req<T>(path: string, body?: unknown): Promise<T> {
 export const chatApi = {
   chats: () => req<ChatSummary[]>("/chats"),
   chat: (chatId: string) => req<Turn[]>(`/chats/${chatId}`),
-  send: (text: string, chatId?: string) => req<Run>("/send", { text, chatId }),
+  send: (text: string, chatId?: string, opts?: { model?: string; thinking?: boolean }) =>
+    req<Run>("/send", { text, chatId, ...(opts ?? {}) }),
+  stop: (runId: string) => req<Run>(`/runs/${runId}/stop`, {}),
   run: (runId: string) => req<Run>(`/runs/${runId}`),
   answer: (runId: string, answer: string) => req<Run>(`/runs/${runId}/answer`, { answer }),
 };
