@@ -37,4 +37,3 @@ body.has-rail .foot { display: none; }
 
 /* Focus and Settings have no site header under the rail, so they get the full height. */
 body.has-rail .fmain .fpage-shell { min-height: 100vh; }
-body.has-rail .settings-view--web { min-height: calc(100vh - 72px); }
