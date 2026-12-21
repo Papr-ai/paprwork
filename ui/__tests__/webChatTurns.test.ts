@@ -55,6 +55,18 @@ describe("web chat status chip = the desktop chip", () => {
     expect(n.detail).toBe(credit);
     expect(n.action).toBe("none"); // retrying or Settings can't fix Papr's account
   });
+  it("the server's kind wins when the provider's words are unreadable (seen on dev)", () => {
+    const n = webNotice("Papr's Claude account has no credits left. Switch to a GPT model for now.", { provider: "anthropic", canRetry: true, kind: "credits", detail: '{"type":"error' });
+    expect(n.headline).toBe("Out of credits");
+    expect(n.tone).toBe("error");
+    expect(n.action).toBe("none");
+    expect(n.detail).toBe('{"type":"error');
+  });
+  it("every server kind maps to the desktop headline for that kind", () => {
+    for (const k of ["usage-limit", "credits", "auth", "rate-limit", "provider-busy", "empty-response", "context-length", "interrupted"]) {
+      expect(webNotice("x", { provider: "anthropic", canRetry: true, kind: k, detail: "" }).headline).not.toBe("Something went wrong");
+    }
+  });
   it("busy keeps Try again, like desktop's Resume", () => {
     const n = webNotice("Claude's servers are overloaded. Try again in a moment.", { provider: "anthropic", canRetry: true, kind: "provider-busy", detail: "Overloaded" });
     expect(n.headline).toBe("Claude is busy");
