@@ -158,9 +158,12 @@ export function WebChat() {
   const failure = err || (lastTurn?.status === "failed" ? lastTurn.error || "Pen couldn't finish that. Try again." : "");
   const notice = useMemo(
     () => (failure && failure !== dismissed
-      ? webNotice(failure, { provider: model.provider, modelName: model.name, canRetry: Boolean(lastTurn?.ask) && !busy })
+      ? webNotice(failure, {
+        provider: model.provider, modelName: model.name, canRetry: Boolean(lastTurn?.ask) && !busy,
+        ...(!err && lastTurn?.status === "failed" ? { kind: lastTurn.errorKind, detail: lastTurn.errorDetail } : {}),
+      })
       : null),
-    [failure, dismissed, model.provider, model.name, lastTurn?.ask, busy],
+    [failure, dismissed, model.provider, model.name, lastTurn?.ask, lastTurn?.status, lastTurn?.errorKind, lastTurn?.errorDetail, err, busy],
   );
   const retry = () => { setDismissed(failure); setErr(""); if (lastTurn?.ask) void send(lastTurn.ask); };
 

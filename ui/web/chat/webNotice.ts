@@ -1,26 +1,36 @@
 /**
  * Web chat failures as the desktop composer's status chip (ProviderErrorChip), not a red line.
- * Memory's front Pen already sends one plain sentence (services/agent_runs/web_front._plain_error);
- * this picks the chip's tone, headline and single action from it.
+ *
+ * Memory's front Pen (services/agent_runs/web_front._plain_error) classifies every model failure with
+ * the SAME kinds and patterns as the desktop chip (describeProviderNotice) and sends three things:
+ * the kind, one plain sentence, and the provider's own words. The provider's words go through
+ * describeProviderNotice (same kind, headline and tone as desktop); the sentence is Pen's (it says the
+ * account is Papr's, not yours); the provider's words sit behind Details.
  */
 import { describeProviderNotice, type ProviderNotice } from "../../utils/providerErrorPresentation";
 
-export function webNotice(message: string, opts: { provider?: string; modelName?: string; canRetry: boolean }): ProviderNotice {
+/** Account problems are Papr's to fix: retrying or opening Settings can't help, switching models can. */
+const PAPR_ACCOUNT = new Set(["usage-limit", "credits", "auth"]);
+
+export function webNotice(
+  message: string,
+  opts: { provider?: string; modelName?: string; canRetry: boolean; kind?: string | null; detail?: string | null },
+): ProviderNotice {
   const raw = (message || "").trim();
   const retry = opts.canRetry ? ("resume" as const) : ("none" as const);
-  const base = { detail: "", actionLabel: opts.canRetry ? "Try again" : undefined };
-  if (/papr's side/i.test(raw)) {
-    return { ...base, kind: "papr-side", tone: "warning", headline: "Model unavailable", guidance: raw, action: retry };
+  if (opts.kind === "needs-payg" || /pay as you go|paid plan/i.test(raw)) {
+    return { kind: "needs-payg", tone: "error", headline: "Needs pay as you go", guidance: raw, action: "settings", actionLabel: "Open billing", detail: opts.detail || "" };
   }
-  if (/pay as you go|paid plan/i.test(raw)) {
-    return { ...base, kind: "needs-payg", tone: "error", headline: "Needs pay as you go", guidance: raw, action: "settings", actionLabel: "Open billing" };
-  }
-  if (/too many requests/i.test(raw)) {
-    return { ...base, kind: "rate-limit", tone: "warning", headline: "Too many requests", guidance: raw, action: retry };
-  }
-  if (/couldn't reach the model/i.test(raw)) {
-    return { ...base, kind: "model-unreachable", tone: "warning", headline: "Couldn't reach the model", guidance: `${raw} Or pick another model.`, action: retry };
-  }
-  const n = describeProviderNotice({ message: raw, canResume: opts.canRetry, provider: opts.provider, modelName: opts.modelName });
-  return { ...n, ...(n.action === "resume" ? { actionLabel: "Try again" } : {}) };
+  // Classify the provider's own words when we have them (exactly what desktop sees), else Pen's sentence.
+  const n = describeProviderNotice({ message: opts.detail || raw, canResume: opts.canRetry, provider: opts.provider, modelName: opts.modelName });
+  const kind = opts.kind && opts.kind !== "unknown" ? opts.kind : n.kind;
+  const action = PAPR_ACCOUNT.has(kind) || n.action === "settings" ? ("none" as const) : n.action === "resume" ? retry : n.action;
+  return {
+    ...n,
+    kind,
+    guidance: opts.kind ? raw : n.guidance, // Pen's sentence already says what to do on the web
+    action,
+    detail: opts.detail || (opts.kind ? "" : n.detail),
+    ...(action === "resume" ? { actionLabel: "Try again" } : {}),
+  };
 }
