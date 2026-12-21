@@ -15,6 +15,10 @@ export interface Run {
   status: "running" | "needs_input" | "answered" | "done" | "failed";
   message?: string;
   error?: string | null;
+  /** Same kinds as the desktop chip (usage-limit, credits, auth, rate-limit, provider-busy, ...). */
+  errorKind?: string | null;
+  /** The provider's own words, behind Details. */
+  errorDetail?: string | null;
   progress?: Progress | null;
   startedAt?: string | null;
   /** Web chat: full Pen runs this turn handed work to (each drawn as a live build card). */
