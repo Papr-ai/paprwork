@@ -114,6 +114,12 @@ export function usePaprCloudFeatureContext(): void {
       })();
     };
 
+    // The server said the plan or balance changed (billing.changed on the event feed).
+    const broadcastHandler = (event: Event) => {
+      const type = (event as CustomEvent<{ type?: string }>).detail?.type;
+      if (type === "papr:billing-changed") handler();
+    };
+
     const focusHandler = () => {
       void refreshPaprBillingStatus({ force: true });
     };
@@ -131,6 +137,7 @@ export function usePaprCloudFeatureContext(): void {
     for (const eventName of refreshEvents) {
       window.addEventListener(eventName, handler);
     }
+    window.addEventListener("gateway-broadcast", broadcastHandler);
     window.addEventListener("papr:billing-refreshed", billingHandler);
     window.addEventListener("focus", focusHandler);
     document.addEventListener("visibilitychange", visibilityHandler);
@@ -139,6 +146,7 @@ export function usePaprCloudFeatureContext(): void {
       for (const eventName of refreshEvents) {
         window.removeEventListener(eventName, handler);
       }
+      window.removeEventListener("gateway-broadcast", broadcastHandler);
       window.removeEventListener("papr:billing-refreshed", billingHandler);
       window.removeEventListener("focus", focusHandler);
       document.removeEventListener("visibilitychange", visibilityHandler);

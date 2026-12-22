@@ -250,6 +250,8 @@ export interface PollDeps {
   onCollab?: (events: ProposalEvent[]) => Promise<void>;
   /** Your proposal was accepted or declined: settle schema holds now, not on the next 5-min pull. */
   onDecided?: () => Promise<unknown>;
+  /** billing.changed: the plan or balance changed on the server (Stripe webhook). */
+  onBillingChanged?: () => void;
   /** Every event in the batch, after it was handled (fast poll after a background Accept). */
   onSeen?: (events: ProposalEvent[]) => void;
   /** Your proposal was merged: catch those copies up so their base is the merged version (audit D). */
@@ -346,6 +348,17 @@ async function defaultFetchEvents(
   if (res.status === 404) return null; // server not deployed yet
   if (!res.ok) throw new Error(`events ${res.status}`);
   return (await res.json()) as { events: ProposalEvent[]; cursor: string };
+}
+
+/**
+ * The server says this org's plan or balance changed. Clear the 10-minute credits-out flag at
+ * once (a wrong guess costs one call that 402s and sets it again) and tell the UI to re-read
+ * billing, which also clears stale upgrade notices. Before this, a purchase made in a browser
+ * or on another device was only noticed when this window regained focus.
+ */
+export function defaultBillingChanged(): void {
+  void import("../../../core/utils/paprQuota.js").then((m) => m.setPaprCreditsOut(false)).catch(() => undefined);
+  broadcast({ type: "papr:billing-changed", data: {} });
 }
 
 function defaultRefresh(appIds: string[]): void {
@@ -488,6 +501,10 @@ export async function pollProposalEvents(
       // Your notices changed (another device, a teammate, a proposal): pull them now.
       if (!deps.fetchEvents && page.events.some((e) => (e.type as string) === "notices.changed")) {
         void import("../notifications/noticeCloudSync.js").then((m) => m.scheduleNoticePull("changed elsewhere", 200)).catch(() => undefined);
+      }
+      // Plan changed or credits bought (Stripe webhook): forget "out of credits" and re-read billing now.
+      if (page.events.some((e) => e.type === "billing.changed")) {
+        (deps.onBillingChanged ?? defaultBillingChanged)();
       }
       if (!deps.fetchEvents && page.events.some((e) => e.type === "focus.changed")) {
         void import("../focusCloud/focusCloudSync.js").then((m) => m.scheduleFocusCloudSync("changed elsewhere", 500)).catch(() => undefined);
