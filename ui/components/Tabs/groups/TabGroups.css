@@ -19,16 +19,20 @@
 .tg-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--c) 22%, transparent); }
 .tg-dot--big { width: 22px; height: 22px; }
 
-/* In a group: a hairline in its color under the tabs. In All tabs: a color line per grouped tab + a gap before each group. */
-.tab-bar__tabs--group { box-shadow: inset 0 -2px 0 var(--tg-group); }
-.tab--grouped::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px; border-radius: 2px; background: var(--tg-c); opacity: 0.75; pointer-events: none; }
+/* Grouped tabs get a light wash of their group's color (no underline). In All tabs, a small gap before each group. */
+.tab.tab--grouped { background: color-mix(in srgb, var(--tg-c) 12%, rgba(236, 236, 236, 0.65)); }
+.tab.tab--grouped:hover { background: color-mix(in srgb, var(--tg-c) 18%, rgba(224, 224, 224, 0.75)); }
+.tab.tab--grouped.tab--active { background: color-mix(in srgb, var(--tg-c) 10%, rgba(255, 255, 255, 0.92)); }
+@media (prefers-color-scheme: dark) {
+  .tab.tab--grouped { background: color-mix(in srgb, var(--tg-c) 22%, rgba(44, 44, 46, 0.65)); }
+  .tab.tab--grouped.tab--active { background: color-mix(in srgb, var(--tg-c) 18%, rgba(28, 28, 30, 0.88)); }
+}
 .tab--group-start { margin-left: 10px; }
 .tab--folding { animation: tg-out 0.38s cubic-bezier(0.5, 0, 0.75, 0) calc(min(var(--tg-o), 30) * 8ms) forwards; pointer-events: none; }
 @keyframes tg-out { to { opacity: 0; transform: translateX(-60px) scale(0.6); filter: blur(2px); } }
 .tab--unfolding { animation: tg-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) calc(min(var(--tg-k), 20) * 35ms) both; }
 @keyframes tg-in { from { opacity: 0; transform: translateX(-40px) scale(0.7); } }
 
-.tg-scrim { position: fixed; inset: 0; z-index: 4000; -webkit-app-region: no-drag; }
 .tg-menu {
   position: absolute; z-index: 4001; top: 36px; left: 0; width: 310px; padding: 6px; border-radius: 14px;
   background: var(--glass-bg-active); backdrop-filter: blur(30px) saturate(1.7); -webkit-backdrop-filter: blur(30px) saturate(1.7);
@@ -63,7 +67,12 @@
 .tg-sheet footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .tg-input { width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px 12px; border: 0; border-radius: 10px; font: 15px var(--font-sans, -apple-system, sans-serif); color: var(--text-primary); background: rgba(120, 120, 128, 0.1); outline: none; }
 .tg-input:focus { box-shadow: inset 0 0 0 2px rgba(1, 97, 224, 0.5); }
-.tg-ideas { display: flex; gap: 6px; margin-top: 8px; }
+.tg-sugg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px; font-size: 12px; color: var(--text-secondary); }
+.tg-sugg > span { font-weight: 600; margin-right: 2px; }
+.tg-sugg--wait { gap: 6px; }
+.tg-chip { display: inline-flex; align-items: center; gap: 5px; }
+.tg-chip em { font-style: normal; color: var(--text-secondary); }
+.tg-chip.is-on { box-shadow: 0 0 0 1.5px var(--primary-color, #0161e0); background: rgba(1, 97, 224, 0.08); }
 .tg-chip { padding: 4px 10px; border: 0; border-radius: 999px; font-size: 12px; color: var(--text-primary); background: var(--glass-bg-active); box-shadow: 0 0 0 0.5px var(--border-color), 0 1px 2px rgba(0, 0, 0, 0.05); cursor: pointer; }
 .tg-chip:hover { box-shadow: 0 0 0 1px rgba(1, 97, 224, 0.4); }
 .tg-list { display: grid; max-height: 240px; overflow: auto; border-radius: 12px; background: rgba(120, 120, 128, 0.06); }
