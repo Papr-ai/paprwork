@@ -211,6 +211,7 @@ async function callOnce(input: ModelCallInput, auth: Auth, pinned = false): Prom
   const out = usePiAi ? await callPiAi(input, auth, pinned) : await callAiSdk(input, auth);
   const { calculateCostWithCache } = await import("../CostCalculation.js");
   const costUsd = calculateCostWithCache(out.model, {
+    astraInput: out.route === "sign-in" ? "fresh" : "inclusive",
     promptTokens: out.usage.inputTokens,
     completionTokens: out.usage.outputTokens,
     cacheReadTokens: out.usage.cacheReadTokens,
