@@ -41,6 +41,19 @@ export function toOpenAIReasoningEffort(
     : ("xhigh" satisfies OpenAIReasoningEffort);
 }
 
+/** The installed Responses adapter otherwise strips effort for unknown model families. */
+export function openAIReasoningOptions(
+  effort: ReasoningEffort,
+  modelId: string,
+) {
+  return {
+    reasoningEffort: toOpenAIReasoningEffort(effort, modelId),
+    ...(modelId === "gpt-6-3-astra" || modelId === "gpt-6.3-astra"
+      ? { forceReasoning: true }
+      : {}),
+  };
+}
+
 function popSegment(id: string): string | undefined {
   const parts = id.split("-");
   return parts.length >= 1 ? parts[parts.length - 1] : undefined;
@@ -166,9 +179,7 @@ export function normalizeGoogleModelId(modelId: string): string {
 const OPENAI_PLATFORM_ONLY_MODELS = new Set(["gpt-5.3-codex"]);
 
 export function requiresOpenAIPlatformApiKey(modelId: string): boolean {
-  return OPENAI_PLATFORM_ONLY_MODELS.has(
-    normalizeOpenAIModelId(modelId),
-  );
+  return OPENAI_PLATFORM_ONLY_MODELS.has(normalizeOpenAIModelId(modelId));
 }
 
 /** Models that pi-ai openai-codex (ChatGPT OAuth) supports */

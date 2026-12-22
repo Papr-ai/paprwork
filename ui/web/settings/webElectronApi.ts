@@ -89,6 +89,8 @@ export function installWebElectronApi(): void {
       // Removal runs through the sync-key call the sheet makes first (it knows who the key was shared with).
       delete: async () => ({ success: true }),
       get: async () => null,
+      // No copy on this device: a teammate's key can't be "removed from this Mac" here.
+      cloudOnly: true,
     },
     // Contact links (Expert Build, Enterprise) open in a new tab.
     system: {

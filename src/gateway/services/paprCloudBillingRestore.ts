@@ -3,7 +3,7 @@
  * Heavy vault sync is scheduled when the interactive path is quiet (Phase A).
  */
 
-import { isPaprCloudPaused, setPaprCloudPaused } from "../../core/utils/paprQuota.js";
+import { isPaprCloudPaused, setPaprCloudPaused, setPaprCreditsOut } from "../../core/utils/paprQuota.js";
 import { resumeCodeIndexingAfterBillingRestore } from "./CodeIndexingService.js";
 import { getVaultSyncService } from "./VaultSyncService.js";
 import {
@@ -17,9 +17,15 @@ const PAPR_RESUME_CLOUD_TASK = "papr:resume-cloud";
  * Immediate: unpause cloud features and allow code index to resume scheduling.
  * Deferred: full vault push/pull when chat/apps are not busy.
  */
-export function schedulePaprCloudResumeAfterBillingRestore(): { resumed: boolean; scheduled: boolean } {
+export function schedulePaprCloudResumeAfterBillingRestore(
+  opts: { creditsAvailable?: boolean } = {},
+): { resumed: boolean; scheduled: boolean } {
   // Billing refresh is a reconciliation signal, not a periodic vault-sync trigger.
   void import("./notifications/rootConditions.js").then((m) => m.planBack()).catch(() => {});
+  // The server says this seat has credits (a purchase, top-up or new period).
+  // Without this the credits-out flag waited out its 10-minute expiry, so the
+  // first chats after paying still skipped Jev routing and memory (#1254).
+  if (opts.creditsAvailable === true) setPaprCreditsOut(false);
   if (!isPaprCloudPaused()) return { resumed: false, scheduled: false };
   setPaprCloudPaused(false);
   resumeCodeIndexingAfterBillingRestore();

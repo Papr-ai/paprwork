@@ -27,6 +27,7 @@ export function isProviderAuthRejection(rawError: string): boolean {
     rawError.includes("invalid x-api-key") ||
     rawError.includes("authentication_error") ||
     rawError.includes("OAuth access token") ||
+    /authentication token (?:has been invalidated|is expired|has expired)|try signing in again/i.test(rawError) ||
     rawError.includes("(401)")
   );
 }

@@ -48,6 +48,31 @@ export function registerFocusRoutes(app: Express): void {
     });
   });
 
+  // New group ideas: project-level groups for your ungrouped tabs, each with a reason (model, title-phrase fallback).
+  app.post("/api/tab-groups/ideas", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const { tabs } = (req.body ?? {}) as { tabs?: unknown };
+      if (!Array.isArray(tabs)) throw bad("tabs must be an array");
+      const { suggestGroupIdeas, defaultIdeasText } = await import("./tabGroupIdeas.js");
+      return suggestGroupIdeas(tabs, await defaultIdeasText().catch(() => null));
+    });
+  });
+
+  // The person picked a suggested group: Jev decides which open tabs belong in it.
+  app.post("/api/tab-groups/fill", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const { name, why, seeds, tabs, others } = (req.body ?? {}) as { name?: unknown; why?: unknown; seeds?: unknown; tabs?: unknown; others?: unknown };
+      if (typeof name !== "string" || !name.trim()) throw bad("name is required");
+      if (!Array.isArray(tabs)) throw bad("tabs must be an array");
+      const { fillGroup } = await import("./tabGroupIdeas.js");
+      const { defaultTabSortJev } = await import("./tabGroupSort.js");
+      return fillGroup({ name, why: typeof why === "string" ? why : undefined, seeds: Array.isArray(seeds) ? seeds.filter((x): x is string => typeof x === "string") : [] },
+        tabs, await defaultTabSortJev(), Array.isArray(others) ? others : []);
+    });
+  });
+
   // Save one brief. Validated (date key, hero, sections) before it is written, then read back.
   app.post("/api/focus/brief", (req, res) => {
     if (!guard(req, res)) return;

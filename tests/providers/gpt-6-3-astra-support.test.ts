@@ -107,33 +107,33 @@ describe("GPT-6.3 Astra billing", () => {
     }
   });
 
-  it("bills $8 + $40 for 1M in and 1M out", () => {
+  it("uses long-context rates for a synthetic 1M in and 1M out", () => {
     expect(
       calculateCostWithCache(API_ID, {
         promptTokens: 1_000_000,
         completionTokens: 1_000_000,
       }),
-    ).toBeCloseTo(48, 6);
+    ).toBeCloseTo(76, 6);
   });
 
-  it("reads cache at $0.40 (0.05×), not the 0.1× default", () => {
+  it("reads cache at $0.80 (0.05×) for a long request", () => {
     expect(
       calculateCostWithCache(PICKER_ID, {
         promptTokens: 1_000_000,
         completionTokens: 0,
         cacheReadTokens: 1_000_000,
       }),
-    ).toBeCloseTo(0.4, 6);
+    ).toBeCloseTo(0.8, 6);
   });
 
-  it("writes cache at $10 (1.25×)", () => {
+  it("writes cache at $20 (1.25×) for a long request", () => {
     expect(
       calculateCostWithCache(API_ID, {
         promptTokens: 1_000_000,
         completionTokens: 0,
         cacheWriteTokens: 1_000_000,
       }),
-    ).toBeCloseTo(10, 6);
+    ).toBeCloseTo(20, 6);
   });
 
   it("is premium on Papr credits ($8 input ≥ $1.50)", () => {
