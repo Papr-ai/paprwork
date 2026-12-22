@@ -303,8 +303,12 @@ export class CodeVectorStore {
     return out;
   }
 
+  chunkCount(): number {
+    return this.db.prepare(`SELECT COUNT(*) n FROM chunks WHERE model=?`).get(this.model).n;
+  }
+
   stats(): { chunks: number; files: number; pending: number } {
-    const c = this.db.prepare(`SELECT COUNT(*) n FROM chunks WHERE model=?`).get(this.model).n;
+    const c = this.chunkCount();
     const f = this.db.prepare(`SELECT COUNT(*) n FROM files`).get().n;
     return { chunks: c, files: f, pending: this.pendingBlobs().length };
   }
