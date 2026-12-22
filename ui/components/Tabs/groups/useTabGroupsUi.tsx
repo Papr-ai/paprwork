@@ -27,11 +27,12 @@ async function fetchIdeas(tabs: Tab[]): Promise<Draft["groups"]> {
 }
 
 /** Jev picks which open tabs belong in the suggested group the person chose. */
-async function fetchFill(g: { name: string; why?: string; tabIds: string[] }, tabs: Tab[]): Promise<string[]> {
+async function fetchFill(g: { name: string; why?: string; tabIds: string[] }, tabs: Tab[], others: Array<{ name: string; why?: string }>): Promise<string[]> {
   const res = await fetch(`${getGatewayHttpBase()}/api/tab-groups/fill`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: g.name, why: g.why, seeds: g.tabIds, tabs: tabs.map((t) => ({ id: t.id, title: t.title, type: t.type })) }),
+    body: JSON.stringify({ name: g.name, why: g.why, seeds: g.tabIds, others: others.map((o) => ({ name: o.name, why: o.why })),
+      tabs: tabs.map((t) => ({ id: t.id, title: t.title, type: t.type })) }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return ((await res.json()) as { tabIds: string[] }).tabIds;
@@ -88,7 +89,7 @@ export function useTabGroupsUi(visible: Tab[]) {
   );
 
   const layers = sheet === "new" ? (
-    <NewGroupSheet tabs={shown} activeId={activeTabId} ideas={ideas} onFill={(g) => fetchFill(g, shown)} onClose={() => setSheet("")}
+    <NewGroupSheet tabs={shown} activeId={activeTabId} ideas={ideas} onFill={(g) => fetchFill(g, shown, (ideas ?? []).filter((o) => o.key !== g.key))} onClose={() => setSheet("")}
       onCreate={(name, picked) => { setSheet(""); const id = s.createGroup(name, picked); go(id); }} />
   ) : null;
 
