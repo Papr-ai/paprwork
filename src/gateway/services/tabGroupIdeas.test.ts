@@ -47,18 +47,21 @@ describe("suggestGroupIdeas", () => {
 });
 
 describe("fillGroup", () => {
-  it("ticks the tabs Jev says belong, keeps seeds unless Jev is clearly against them", async () => {
+  it("asks Jev to choose between all the suggestions + none, and ticks only tabs it puts in the picked group", async () => {
     const jev = vi.fn<JevFn>(async () => ({
-      tab_1: { choice: "OUT", probabilities: { IN: 0.1, OUT: 0.9 } },
-      tab_2: { choice: "OUT", probabilities: { IN: 0.1, OUT: 0.9 } },
-      tab_3: { choice: "IN", probabilities: { IN: 0.95, OUT: 0.05 } },
-      tab_4: { choice: "IN", probabilities: { IN: 0.9, OUT: 0.1 } },
-      tab_5: { choice: "IN", probabilities: { IN: 0.55, OUT: 0.45 } },
-      tab_6: { choice: "OUT", probabilities: { IN: 0.05, OUT: 0.95 } },
+      tab_1: { choice: "OTHER_1", probabilities: { PICKED: 0.05, OTHER_1: 0.9, NONE: 0.05 } },
+      tab_2: { choice: "OTHER_1", probabilities: { PICKED: 0.05, OTHER_1: 0.9, NONE: 0.05 } },
+      tab_3: { choice: "PICKED", probabilities: { PICKED: 0.95, OTHER_1: 0, NONE: 0.05 } },
+      tab_4: { choice: "PICKED", probabilities: { PICKED: 0.9, OTHER_1: 0, NONE: 0.1 } },
+      tab_5: { choice: "PICKED", probabilities: { PICKED: 0.5, OTHER_1: 0, NONE: 0.5 } },
+      tab_6: { choice: "NONE", probabilities: { PICKED: 0.06, OTHER_1: 0, NONE: 0.94 } },
     }));
-    const out = await fillGroup({ name: "Security incident response", seeds: ["c", "e"] }, tabs, jev);
+    const out = await fillGroup({ name: "Security incident response", seeds: ["c", "e", "f"] }, tabs, jev, [{ name: "Scout app" }]);
+    // e: a seed Jev isn't sure about stays; f: a seed Jev confidently calls NONE is dropped.
     expect(out).toEqual({ tabIds: ["c", "d", "e"], via: "jev" });
-    expect(jev.mock.calls[0][0]).toMatch(/Security incident response/);
+    const crit = jev.mock.calls[0][1].tab_1.criteria;
+    expect(Object.keys(crit)).toEqual(["PICKED", "OTHER_1", "NONE"]);
+    expect(crit.OTHER_1).toMatch(/Scout app/);
   });
 
   it("falls back to the suggestion's own tabs without Jev or when Jev fails", async () => {
