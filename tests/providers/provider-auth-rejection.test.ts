@@ -103,3 +103,24 @@ describe("useProviderAuthStore", () => {
     expect(useProviderAuthStore.getState().rejections).toBe(before);
   });
 });
+
+describe("ChatGPT sign-in expiry card", () => {
+  it("shows Reconnect, not 'Something went wrong' + Resume", async () => {
+    const { describeProviderNotice } = await import("../../ui/utils/providerErrorPresentation");
+    for (const m of [
+      "Provided authentication token is expired. Please try signing in again.",
+      "Your authentication token has been invalidated. Please try signing in again.",
+    ]) {
+      expect(isProviderAuthRejection(m)).toBe(true);
+      const n = describeProviderNotice({ message: m, provider: "openai-codex", canResume: true });
+      expect(n.kind).toBe("auth");
+      expect(n.action).toBe("settings");
+    }
+  });
+  it("a ChatGPT usage limit stays a usage-limit card, never an auth or credits one", async () => {
+    const { describeProviderNotice } = await import("../../ui/utils/providerErrorPresentation");
+    const m = "You have hit your ChatGPT usage limit (plus plan). Try again in ~212 min.";
+    expect(isProviderAuthRejection(m)).toBe(false);
+    expect(describeProviderNotice({ message: m, provider: "openai-codex" }).kind).toBe("usage-limit");
+  });
+});
