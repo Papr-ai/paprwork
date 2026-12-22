@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { ideasByTitles, isGeneric, suggestGroupIdeas, type TextFn } from "./tabGroupIdeas.js";
+import { fillGroup, ideasByTitles, isGeneric, suggestGroupIdeas, type TextFn } from "./tabGroupIdeas.js";
+import type { JevFn } from "./focusAttribution.js";
 
 const tabs = [
   { id: "a", title: "Scout App Database Setup Completion", type: "chat" },
@@ -42,5 +43,27 @@ describe("suggestGroupIdeas", () => {
   it("never suggests a group with fewer than 2 tabs, and returns nothing for fewer than 2 tabs", async () => {
     expect(ideasByTitles(tabs).every((g) => g.tabIds.length >= 2)).toBe(true);
     expect((await suggestGroupIdeas(tabs.slice(0, 1), null)).groups).toEqual([]);
+  });
+});
+
+describe("fillGroup", () => {
+  it("ticks the tabs Jev says belong, keeps seeds unless Jev is clearly against them", async () => {
+    const jev = vi.fn<JevFn>(async () => ({
+      tab_1: { choice: "OUT", probabilities: { IN: 0.1, OUT: 0.9 } },
+      tab_2: { choice: "OUT", probabilities: { IN: 0.1, OUT: 0.9 } },
+      tab_3: { choice: "IN", probabilities: { IN: 0.95, OUT: 0.05 } },
+      tab_4: { choice: "IN", probabilities: { IN: 0.9, OUT: 0.1 } },
+      tab_5: { choice: "IN", probabilities: { IN: 0.55, OUT: 0.45 } },
+      tab_6: { choice: "OUT", probabilities: { IN: 0.05, OUT: 0.95 } },
+    }));
+    const out = await fillGroup({ name: "Security incident response", seeds: ["c", "e"] }, tabs, jev);
+    expect(out).toEqual({ tabIds: ["c", "d", "e"], via: "jev" });
+    expect(jev.mock.calls[0][0]).toMatch(/Security incident response/);
+  });
+
+  it("falls back to the suggestion's own tabs without Jev or when Jev fails", async () => {
+    expect(await fillGroup({ name: "Scout app", seeds: ["a", "b", "zz"] }, tabs, null)).toEqual({ tabIds: ["a", "b"], via: "seeds" });
+    const bad = vi.fn<JevFn>(async () => { throw new Error("down"); });
+    expect((await fillGroup({ name: "Scout app", seeds: ["a"] }, tabs, bad)).tabIds).toEqual(["a"]);
   });
 });

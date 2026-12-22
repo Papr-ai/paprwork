@@ -59,6 +59,20 @@ export function registerFocusRoutes(app: Express): void {
     });
   });
 
+  // The person picked a suggested group: Jev decides which open tabs belong in it.
+  app.post("/api/tab-groups/fill", (req, res) => {
+    if (!guard(req, res)) return;
+    void run(res, async () => {
+      const { name, why, seeds, tabs } = (req.body ?? {}) as { name?: unknown; why?: unknown; seeds?: unknown; tabs?: unknown };
+      if (typeof name !== "string" || !name.trim()) throw bad("name is required");
+      if (!Array.isArray(tabs)) throw bad("tabs must be an array");
+      const { fillGroup } = await import("./tabGroupIdeas.js");
+      const { defaultTabSortJev } = await import("./tabGroupSort.js");
+      return fillGroup({ name, why: typeof why === "string" ? why : undefined, seeds: Array.isArray(seeds) ? seeds.filter((x): x is string => typeof x === "string") : [] },
+        tabs, await defaultTabSortJev());
+    });
+  });
+
   // Save one brief. Validated (date key, hero, sections) before it is written, then read back.
   app.post("/api/focus/brief", (req, res) => {
     if (!guard(req, res)) return;

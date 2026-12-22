@@ -3,7 +3,9 @@
  * project or workstream ("Scout app", "Security incident response", "Team Data 680"), never a broad
  * category ("Product", "Marketing", "Operations"). Each idea has a short reason. Without a model,
  * tabs that share a distinctive phrase in their titles are grouped under that phrase.
+ * When the person picks an idea, Jev decides which of their open tabs belong in it (fillGroup).
  */
+import type { JevFn } from "./focusAttribution.js";
 export interface IdeaTab { id: string; title: string; type?: string }
 export interface GroupIdea { key: string; name: string; why: string; tabIds: string[] }
 export type TextFn = (system: string, user: string) => Promise<string | null>;
@@ -99,4 +101,42 @@ export async function suggestGroupIdeas(tabsIn: IdeaTab[], text: TextFn | null):
 export async function defaultIdeasText(): Promise<TextFn> {
   const { generateSimpleText } = await import("../utils/simpleTextGeneration.js");
   return (system, user) => generateSimpleText(system, user, 600, "[TabGroupIdeas]");
+}
+
+/** Jev must be at least this sure a tab belongs before it is ticked. */
+export const FILL_ACCEPT = 0.6;
+const FILL_BATCH = 20;
+
+/**
+ * The person picked a suggested group: Jev reads every open tab title and says which belong to it.
+ * The model's own picks (seeds) stay ticked unless Jev is clearly against them. Without Jev, the seeds are returned.
+ */
+export async function fillGroup(group: { name: string; why?: string; seeds?: string[] }, tabsIn: IdeaTab[], jev: JevFn | null): Promise<{ tabIds: string[]; via: "jev" | "seeds" }> {
+  const tabs = tabsIn.filter((t) => t && typeof t.id === "string" && typeof t.title === "string").slice(0, MAX_TABS);
+  const seeds = (group.seeds ?? []).filter((id) => tabs.some((t) => t.id === id));
+  if (!jev || !tabs.length) return { tabIds: seeds, via: "seeds" };
+  const about = `${group.name}${group.why ? ` (${group.why})` : ""}`;
+  const criteria = {
+    IN: `Clearly part of "${about}": the same project, incident, customer or feature`,
+    OUT: "A different project or topic, a test or scratch chat, or too vague to tell from the title",
+  };
+  const picked: string[] = [];
+  try {
+    for (let i = 0; i < tabs.length; i += FILL_BATCH) {
+      const batch = tabs.slice(i, i + FILL_BATCH);
+      const state = `Group: ${about}\nOpen tabs:\n` + batch.map((t, n) => `#${n + 1} [${t.type ?? "tab"}] ${t.title.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
+      const questions = Object.fromEntries(batch.map((_, n) => [`tab_${n + 1}`, {
+        type: "choice" as const, instructions: `Does open tab #${n + 1} belong in the group "${group.name}"?`, criteria }]));
+      const answers = await jev(state, questions);
+      batch.forEach((t, n) => {
+        const a = answers[`tab_${n + 1}`];
+        const pIn = a?.probabilities?.IN ?? (a?.choice === "IN" ? a.confidence ?? 0 : 0);
+        const pOut = a?.probabilities?.OUT ?? (a?.choice === "OUT" ? a.confidence ?? 0 : 0);
+        if (pIn >= FILL_ACCEPT || (seeds.includes(t.id) && pOut < FILL_ACCEPT)) picked.push(t.id);
+      });
+    }
+  } catch {
+    return { tabIds: seeds, via: "seeds" };
+  }
+  return { tabIds: picked, via: "jev" };
 }
