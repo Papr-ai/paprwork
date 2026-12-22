@@ -310,7 +310,7 @@
   content: '';
   position: absolute;
   top: 50%;
-  left: 8px;
+  left: 5px;
   transform: translateY(-50%);
   width: 6px;
   height: 6px;
@@ -324,7 +324,7 @@
   content: '';
   position: absolute;
   top: 50%;
-  left: 8px;
+  left: 5px;
   transform: translateY(-50%);
   width: 6px;
   height: 6px;
@@ -337,7 +337,7 @@
   content: '';
   position: absolute;
   top: 50%;
-  left: 8px;
+  left: 5px;
   transform: translateY(-50%);
   width: 6px;
   height: 6px;
@@ -350,7 +350,7 @@
   content: '';
   position: absolute;
   top: 50%;
-  left: 8px;
+  left: 5px;
   transform: translateY(-50%);
   width: 6px;
   height: 6px;
@@ -363,7 +363,7 @@
 .tab.tab--unread .tab__icon,
 .tab.tab--needs .tab__icon,
 .tab.tab--pending-refresh .tab__icon {
-  margin-left: 10px;
+  margin-left: 0;
 }
 
 @keyframes pulse-streaming {
