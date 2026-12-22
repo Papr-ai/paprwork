@@ -1,11 +1,12 @@
 /**
- * The tabs button at the start of the tab bar, and its menu: All tabs, your groups, New group, Sort with Pen.
+ * The tabs button at the start of the tab bar, and its menu: All tabs, your groups, New group.
+ * Hovering the button opens the menu (like the rail peeks); clicking toggles it.
  * In a group the button also names it (dot + name) with an × back to All tabs, so the bar needs no separate group chip.
  */
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import type { Tab } from "../../../types/tabs";
 import { ALL, type TabGroup } from "../../../lib/tabGroups";
-import { CloseIcon, Dot, PlusIcon, SparkIcon, StackIcon, TargetIcon } from "./icons";
+import { CloseIcon, Dot, PlusIcon, StackIcon, TargetIcon } from "./icons";
 
 interface Props {
   groups: TabGroup[];
@@ -16,13 +17,31 @@ interface Props {
   open: boolean;
   pulse: boolean;
   onToggle: () => void;
+  onOpen: (open: boolean) => void;
   onGo: (view: string) => void;
   onClear: () => void;
   onNew: () => void;
-  onSort: () => void;
 }
 
-export function GroupMenu({ groups, view, allCount, hidden, needs, open, pulse, onToggle, onGo, onClear, onNew, onSort }: Props) {
+const OPEN_DELAY = 120;
+const CLOSE_DELAY = 250;
+
+export function GroupMenu({ groups, view, allCount, hidden, needs, open, pulse, onToggle, onOpen, onGo, onClear, onNew }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const hover = (next: boolean) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => onOpen(next), next ? OPEN_DELAY : CLOSE_DELAY);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open, onOpen]);
   const current = groups.find((g) => g.id === view);
   const hiddenNeeds = hidden.filter(needs);
   const needsIn = (id: string) =>
@@ -39,10 +58,10 @@ export function GroupMenu({ groups, view, allCount, hidden, needs, open, pulse, 
   );
 
   return (
-    <div className={`tg-anchor${current ? " is-in" : ""}`}>
+    <div ref={ref} className={`tg-anchor${current ? " is-in" : ""}`} onMouseEnter={() => hover(true)} onMouseLeave={() => hover(false)}>
       <button
         className={`tg-pill${open ? " is-on" : ""}${pulse ? " is-gulp" : ""}`}
-        onClick={onToggle}
+        onClick={() => { window.clearTimeout(timer.current); onToggle(); }}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={current ? `Tabs: ${current.name}` : "Tabs: All tabs"}
@@ -57,7 +76,6 @@ export function GroupMenu({ groups, view, allCount, hidden, needs, open, pulse, 
       ) : null}
       {open ? (
         <>
-          <div className="tg-scrim" onClick={onToggle} />
           <div className="tg-menu" role="menu">
             {row(ALL, <span className="tg-row__ic"><StackIcon /></span>, "All tabs", null, allCount, "0")}
             {groups.length ? <hr /> : null}
@@ -66,7 +84,6 @@ export function GroupMenu({ groups, view, allCount, hidden, needs, open, pulse, 
             )}
             <hr />
             <button className="tg-row tg-row--act" onClick={onNew}><PlusIcon /><span className="tg-row__nm"><b>New group</b></span></button>
-            <button className="tg-row tg-row--act" onClick={onSort}><SparkIcon /><span className="tg-row__nm"><b>{groups.length ? "Re-sort with Pen" : "Sort with Pen"}</b></span></button>
           </div>
         </>
       ) : null}

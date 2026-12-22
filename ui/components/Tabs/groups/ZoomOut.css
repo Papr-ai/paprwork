@@ -68,13 +68,6 @@
 .zo-tile.is-before::before { left: -6px; }
 .zo-tile.is-after::before { right: -6px; }
 
-/* Zoom out sits with the group button: one place to organize tabs. */
-.tg-duo { display: flex; align-items: center; gap: 2px; flex: none; -webkit-app-region: no-drag; }
-.tg-duo .tg-pill { border-radius: 8px 4px 4px 8px; }
-.tg-zoombtn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 4px 8px 8px 4px; cursor: pointer;
-  color: var(--text-secondary); background: rgba(120, 120, 128, 0.12); transition: background 0.2s, color 0.2s, transform 0.15s; }
-.tg-zoombtn:hover { background: rgba(120, 120, 128, 0.2); color: var(--text-primary); }
-.tg-zoombtn:active { transform: scale(0.92); }
 @media (max-width: 760px) {
   .zo-head { grid-template-columns: 1fr auto; } .zo-head > span { display: none; }
   .zo-chips { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .zo-chip { flex: none; }
