@@ -1,5 +1,6 @@
 import type { PaprPlanSummary } from "../../src/core/types/paprBilling";
 import { hasActivePaprSubscription } from "../../src/core/utils/paprPlanLimits";
+import { paprCreditsAvailable } from "../../src/core/utils/paprCreditsPlanSummary";
 import { gateway } from "../src/lib/gateway";
 import { useCloudMemoryStatusStore } from "../stores/cloudMemoryStatusStore";
 import { resetPaprQuotaForWorkspaceSwitch } from "../stores/paprQuotaStore";
@@ -53,7 +54,9 @@ export async function refreshPaprBillingStatus(options?: {
         if (mayResume) {
           lastResumeCloudAttemptMs = now;
           try {
-            await gateway.send("papr:resume-cloud", {});
+            await gateway.send("papr:resume-cloud", {
+              creditsAvailable: paprCreditsAvailable(summary),
+            });
           } catch (error) {
             console.warn("[Billing] Failed to resume Papr Cloud:", error);
           }
