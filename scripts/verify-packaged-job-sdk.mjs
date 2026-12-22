@@ -53,6 +53,10 @@ const REQUIRED_JOB_SDK_FILES = [
   "papr_animation/__init__.py",
   "papr_animation/drawing.py",
   "papr_animation/encoder.py",
+  "papr_animation/layers.py",
+  "papr_animation/studio.py",
+  "papr_animation/solid.py",
+  "papr_animation/solid_light.py",
 ];
 
 const appPath = process.argv[2];

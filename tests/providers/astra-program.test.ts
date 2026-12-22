@@ -130,3 +130,53 @@ describe("Astra motion program transport", () => {
     expect(generate).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("v2 Studio isolation", () => {
+  const call = (overrides = {}, headers: Record<string, string> = {}) =>
+    fetch(url.replace("astra-program", "astra-studio"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Papr-Program": "2",
+        ...headers,
+      },
+      body: JSON.stringify({
+        ...input,
+        protocol: 2,
+        kind: "scene",
+        route: "sign-in",
+        level: "max",
+        ...overrides,
+      }),
+    });
+  it("forwards the requested effort in the final payload and never enables tools", async () => {
+    expect(await (await call()).json()).toMatchObject({
+      model,
+      level: "max",
+      route: "sign-in",
+      protocol: 2,
+    });
+    const [, context, opts] = generate.mock.calls[0];
+    expect(context.tools).toBeUndefined();
+    expect(
+      await opts.onPayload({ model, reasoning: { effort: "high" } }, {}),
+    ).toMatchObject({ model, reasoning: { effort: "max" } });
+  });
+  it("fails closed on mismatched capabilities and browser calls", async () => {
+    for (const bad of [
+      { level: "persistent" },
+      { level: "pro" },
+      { route: "papr-proxy" },
+      { kind: "review" },
+      { protocol: 1 },
+      { model: "gpt-6-astra" },
+    ])
+      expect((await call(bad)).status).toBe(400);
+    expect((await call({}, { Origin: "https://example.invalid" })).status).toBe(
+      403,
+    );
+    expect((await call({}, { "X-Papr-Program": "1" })).status).toBe(403);
+    expect(login).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+});
