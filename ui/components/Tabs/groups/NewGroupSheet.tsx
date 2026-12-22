@@ -23,20 +23,32 @@ export function NewGroupSheet({ tabs, activeId, ideas, onFill, onCreate, onClose
   const ask = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
-  const first = useRef(new Set(picked)).current;
-  const list = [...tabs.filter((t) => first.has(t.id)), ...tabs.filter((t) => !first.has(t.id))];
+  // Tabs a suggestion (or Pen's match) picked sit on top, in the order they were picked. Ticking a row by hand
+  // doesn't move it, so the list never jumps under the pointer.
+  const [top, setTop] = useState<string[]>(picked);
+  const listRef = useRef<HTMLDivElement>(null);
+  const pin = (ids: string[]) => { setTop(ids); listRef.current?.scrollTo?.({ top: 0 }); };
+  const onTop = new Set(top);
+  const list = [...top.map((id) => tabs.find((t) => t.id === id)).filter((t): t is Tab => !!t), ...tabs.filter((t) => !onTop.has(t.id))];
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const create = () => onCreate(name, picked);
   const use = (g: DraftGroup) => {
-    if (idea === g.key) { ask.current++; setFilling(false); setIdea(""); setName(""); setPicked(activeId ? [activeId] : []); return; }
+    if (idea === g.key) { ask.current++; setFilling(false); setIdea(""); setName(""); const back = activeId ? [activeId] : []; setPicked(back); pin(back); return; }
     setIdea(g.key);
     setName(g.name);
-    setPicked(g.tabIds.filter((id) => tabs.some((t) => t.id === id)));
+    const seeds = g.tabIds.filter((id) => tabs.some((t) => t.id === id));
+    setPicked(seeds);
+    pin(seeds);
     if (!onFill) return;
     const n = ++ask.current;
     setFilling(true);
     onFill(g)
-      .then((ids) => { if (ask.current === n) setPicked(ids.filter((id) => tabs.some((t) => t.id === id))); })
+      .then((ids) => {
+        if (ask.current !== n) return;
+        const got = ids.filter((id) => tabs.some((t) => t.id === id));
+        setPicked(got);
+        pin(got);
+      })
       .catch(() => undefined)
       .finally(() => { if (ask.current === n) setFilling(false); });
   };
@@ -62,7 +74,7 @@ export function NewGroupSheet({ tabs, activeId, ideas, onFill, onCreate, onClose
         ) : null}
         {ideas?.find((g) => g.key === idea)?.why ? <p className="tg-why"><SparkIcon /> {ideas.find((g) => g.key === idea)!.why}</p> : null}
         <h4>Bring tabs <small>{filling ? "Pen is matching your tabs…" : picked.length ? `${picked.length} picked` : "or start empty"}</small></h4>
-        <div className="tg-list">
+        <div className="tg-list" ref={listRef}>
           {list.map((t) => (
             <button key={t.id} className={`tg-pickrow${picked.includes(t.id) ? " is-on" : ""}`} onClick={() => toggle(t.id)}>
               <i className="tg-check" /><span className="tg-pickrow__ic"><TabGlyph tab={t} /></span><span className="tg-pickrow__t">{t.title}</span>
