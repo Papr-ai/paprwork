@@ -146,3 +146,16 @@ describe("streamWithTokenRetry reports the adopted token", () => {
     expect(none).toEqual([]);
   });
 });
+
+// Erik (Dec 20, 7:44–7:47 PM): three ChatGPT sends failed with sign-in errors
+// right after upgrading. They were not seen as token rejections, so the turn
+// never asked main to renew the token and he had to reconnect by hand.
+describe("ChatGPT sign-in expiry", () => {
+  it("counts as a token rejection so the turn renews and retries", () => {
+    expect(isOAuthTokenRejection(new Error("Provided authentication token is expired. Please try signing in again."))).toBe(true);
+    expect(isOAuthTokenRejection(new Error("Your authentication token has been invalidated. Please try signing in again."))).toBe(true);
+  });
+  it("still leaves a ChatGPT usage limit alone", () => {
+    expect(isOAuthTokenRejection(new Error("You have hit your ChatGPT usage limit (plus plan). Try again in ~212 min."))).toBe(false);
+  });
+});
