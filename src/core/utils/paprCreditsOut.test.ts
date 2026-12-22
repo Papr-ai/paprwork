@@ -31,3 +31,15 @@ describe("Papr credits-out flag", () => {
     expect(isPaprCreditsOut()).toBe(true);
   });
 });
+
+describe("paprCreditsAvailable", () => {
+  const you = (state: string) => ({ credits: { plan: "cloud_plus", period: "p", you: { grant: 1, used: 0, state, seat: true }, org: null } }) as never;
+  it("is false only when the server says this seat is blocked", async () => {
+    const { paprCreditsAvailable } = await import("./paprCreditsPlanSummary.js");
+    expect(paprCreditsAvailable(you("ok"))).toBe(true);
+    expect(paprCreditsAvailable(you("warn"))).toBe(true);
+    expect(paprCreditsAvailable(you("blocked"))).toBe(false);
+    expect(paprCreditsAvailable({} as never)).toBe(true); // not a credits org
+    expect(paprCreditsAvailable(null)).toBe(false); // unknown: don't guess
+  });
+});
