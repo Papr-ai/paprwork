@@ -101,6 +101,7 @@ export class CodeEmbedRuntime {
   private refreshedAt = new Map<string, number>();
   private roots = new Set<string>();
   private loop: NodeJS.Timeout | null = null;
+  private waitingForSync = false;
   private syncedAt = 0;
   /** Why background indexing is paused right now (battery, heat, memory), null when it runs. Search is never paused. */
   private paused: string | null = null;
@@ -567,9 +568,11 @@ export class CodeEmbedRuntime {
 
   /** Background: embed pending files a few at a time, then sync vectors to the cloud. One loop at a time. */
   private kick(now = false): void {
-    if (this.loop && !now) return;
+    if (this.loop && !now && !this.waitingForSync) return;
+    this.waitingForSync = false;
     if (this.loop) clearTimeout(this.loop);
     const tick = async () => {
+      this.waitingForSync = false;
       try {
         if (this.tier === "cloud") {
           // No model here: send the text of files the cloud lacks; the server embeds them (papr-embed-code-1-0.6b).
@@ -582,21 +585,26 @@ export class CodeEmbedRuntime {
         }
         const pids = () => [this.emb, this.base].map((e) => (e as { pid?: number } | null)?.pid).filter((p): p is number => !!p);
         const cpu = () => pids().reduce((s, p) => s + (cpuSeconds(p) ?? 0), 0);
-        const c0 = cpu(), w0 = Date.now(), chunks0 = this.store.stats().chunks;
+        const c0 = cpu(), w0 = Date.now(), chunks0 = this.store.chunkCount();
         const r = await this.indexer.embedPending(4);
         if (r.embedded > 0) {
-          const wall = (Date.now() - w0) / 1000, made = this.store.stats().chunks - chunks0;
+          const wall = (Date.now() - w0) / 1000, made = this.store.chunkCount() - chunks0;
           this.indexCpu.addBatch(cpu() - c0, wall);
           if (made > 0) this.chunkSamples.add((wall * 1000) / made);
         }
-        // Quarantined blobs are not pending on device: counting them would spin this loop forever.
-        const pending = this.tier === "local" ? this.indexer.localPending().length : this.store.pendingBlobs().length;
+        if (this.closed) { this.loop = null; return; }
         if ((this.tier as EmbedTier) === "cloud") {
           this.loop = setTimeout(tick, 0); // the local tier just turned off (crashes): carry on in the cloud
           return;
         }
-        if (r.embedded > 0) this.syncDirty = true;
-        if (r.embedded > 0 || (pending > 0 && r.skipped === null)) {
+        if (r.embedded > 0) {
+          this.syncDirty = true;
+          this.loop = setTimeout(tick, TICK_MS);
+          return;
+        }
+        // Do not spin on persisted, stale or empty sources. A refresh/write kicks us again.
+        const pending = this.tier === "local" ? this.indexer.runnableLocal().length : 0;
+        if (pending > 0 && r.skipped === null) {
           this.loop = setTimeout(tick, TICK_MS);
           return;
         }
@@ -616,6 +624,7 @@ export class CodeEmbedRuntime {
         } else if (pending === 0 && syncOn && this.syncDirty) {
           // New vectors, a failed sync, or deletes still queued: come back when the sync window opens, instead of
           // waiting for the next file change or grep to restart the loop.
+          this.waitingForSync = true;
           this.loop = setTimeout(tick, Math.max(1_000, SYNC_EVERY_MS - (Date.now() - this.syncedAt)));
           this.loop.unref?.();
         } else {
