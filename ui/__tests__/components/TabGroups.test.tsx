@@ -84,6 +84,18 @@ describe("NewGroupSheet", () => {
     expect(onCreate).toHaveBeenCalledWith("Ops alerts", ["b", "c"]);
   });
 
+  it("asks Pen which tabs belong when a suggestion is picked, and ticks them", async () => {
+    const onCreate = vi.fn();
+    const onFill = vi.fn(async () => ["b", "c", "d"]);
+    render(<NewGroupSheet tabs={tabs} activeId={null} onClose={() => {}} onCreate={onCreate} onFill={onFill}
+      ideas={[{ key: "ops", name: "Ops alerts", color: "#0161E0", tabIds: ["b", "c"] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Ops alerts/ }));
+    expect(onFill).toHaveBeenCalledWith(expect.objectContaining({ name: "Ops alerts" }));
+    expect(await screen.findByText("3 picked")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create group" }));
+    expect(onCreate).toHaveBeenCalledWith("Ops alerts", ["b", "c", "d"]);
+  });
+
   it("says Pen is looking while suggestions load, and shows none when there are none", () => {
     const { rerender } = render(<NewGroupSheet tabs={tabs} activeId={null} ideas={null} onClose={() => {}} onCreate={() => {}} />);
     expect(screen.getByText(/Pen is looking/)).toBeInTheDocument();

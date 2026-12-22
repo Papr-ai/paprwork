@@ -1,7 +1,7 @@
 /** Pen's suggested groups while you review them: pure moves, applied only on "Use these groups". */
 import { GROUP_COLORS, type TabGroup } from "../../../lib/tabGroups";
 
-export interface DraftGroup { key: string; name: string; color: string; goal?: string; tabIds: string[] }
+export interface DraftGroup { key: string; name: string; color: string; goal?: string; why?: string; tabIds: string[] }
 export interface Draft { groups: DraftGroup[]; unsure: string[] }
 
 /** Server suggestion → draft with colors, Focus goals first (server order). */

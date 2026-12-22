@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Tab } from "../../../types/tabs";
 import { useTabStore } from "../../../stores/tabStore";
 import { initTabGroups, useTabGroupStore } from "../../../stores/tabGroupStore";
-import { ALL, displayedTabs, groupOf, hiddenTabs, type TabGroup } from "../../../lib/tabGroups";
+import { ALL, displayedTabs, groupOf, hiddenTabs } from "../../../lib/tabGroups";
 import { useTabActivity } from "../../Chat/chatActivity";
 import { getGatewayHttpBase } from "../../../utils/gatewayHttpBase";
 import { GroupMenu } from "./GroupMenu";
@@ -14,17 +14,27 @@ import { NewGroupSheet } from "./NewGroupSheet";
 import { toDraft, type Draft } from "./sortDraft";
 import "./TabGroups.css";
 
-async function fetchSuggestion(tabs: Tab[], mine: TabGroup[]): Promise<Draft> {
-  const res = await fetch(`${getGatewayHttpBase()}/api/tab-groups/suggest`, {
+async function fetchIdeas(tabs: Tab[]): Promise<Draft["groups"]> {
+  const res = await fetch(`${getGatewayHttpBase()}/api/tab-groups/ideas`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      tabs: tabs.map((t) => ({ id: t.id, title: t.title, type: t.type })),
-      groups: mine.map((g) => ({ id: g.id, name: g.name, tabIds: g.tabIds })),
-    }),
+    body: JSON.stringify({ tabs: tabs.map((t) => ({ id: t.id, title: t.title, type: t.type })) }),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return toDraft(await res.json(), mine);
+  const j = (await res.json()) as { groups: Array<{ key: string; name: string; why?: string; tabIds: string[] }> };
+  return toDraft({ groups: j.groups.map((g) => ({ key: g.key, name: g.name, tabIds: g.tabIds })), unsure: [] }).groups
+    .map((g, i) => ({ ...g, why: j.groups[i]?.why }));
+}
+
+/** Jev picks which open tabs belong in the suggested group the person chose. */
+async function fetchFill(g: { name: string; why?: string; tabIds: string[] }, tabs: Tab[]): Promise<string[]> {
+  const res = await fetch(`${getGatewayHttpBase()}/api/tab-groups/fill`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: g.name, why: g.why, seeds: g.tabIds, tabs: tabs.map((t) => ({ id: t.id, title: t.title, type: t.type })) }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return ((await res.json()) as { tabIds: string[] }).tabIds;
 }
 
 export function useTabGroupsUi(visible: Tab[]) {
@@ -47,7 +57,7 @@ export function useTabGroupsUi(visible: Tab[]) {
   const rendered = s.out.length ? displayedTabs(visible, s.groups, ALL).filter((t) => shown.includes(t) || s.out.includes(t.id)) : shown;
 
   const go = useCallback((v: string) => { setMenu(false); void useTabGroupStore.getState().goTo(v, useTabStore.getState().getVisibleTabs()); }, []);
-  // New group: ask Pen for groups that fit the tabs you haven't grouped yet. No static name ideas.
+  // New group: Pen proposes project-level groups (with a reason) for the tabs you haven't grouped yet.
   const openNew = useCallback(() => {
     setMenu(false);
     setSheet("new");
@@ -55,9 +65,7 @@ export function useTabGroupsUi(visible: Tab[]) {
     const st = useTabGroupStore.getState();
     const loose = useTabStore.getState().getVisibleTabs().filter((t) => !groupOf(st.groups, t.id));
     if (loose.length < 2) { setIdeas([]); return; }
-    fetchSuggestion(loose, [])
-      .then((d) => setIdeas(d.groups.filter((g) => g.tabIds.length >= 2).slice(0, 4)))
-      .catch(() => setIdeas([]));
+    fetchIdeas(loose).then(setIdeas).catch(() => setIdeas([]));
   }, []);
 
   useEffect(() => {
@@ -80,7 +88,7 @@ export function useTabGroupsUi(visible: Tab[]) {
   );
 
   const layers = sheet === "new" ? (
-    <NewGroupSheet tabs={shown} activeId={activeTabId} ideas={ideas} onClose={() => setSheet("")}
+    <NewGroupSheet tabs={shown} activeId={activeTabId} ideas={ideas} onFill={(g) => fetchFill(g, shown)} onClose={() => setSheet("")}
       onCreate={(name, picked) => { setSheet(""); const id = s.createGroup(name, picked); go(id); }} />
   ) : null;
 
