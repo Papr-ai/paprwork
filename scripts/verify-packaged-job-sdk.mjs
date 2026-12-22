@@ -49,6 +49,10 @@ const REQUIRED_JOB_SDK_FILES = [
   "papr_platform_browser.py",
   "papr_db.py",
   "papr_files.py",
+  "papr_llm.py",
+  "papr_animation/__init__.py",
+  "papr_animation/drawing.py",
+  "papr_animation/encoder.py",
 ];
 
 const appPath = process.argv[2];
