@@ -8,15 +8,19 @@ import type { DraftGroup } from "./sortDraft";
 import { SparkIcon } from "./icons";
 import { TabGlyph } from "../Tab";
 
-export function NewGroupSheet({ tabs, activeId, ideas, onCreate, onClose }: {
+export function NewGroupSheet({ tabs, activeId, ideas, onFill, onCreate, onClose }: {
   tabs: Tab[]; activeId: string | null;
   /** Pen's suggested groups; null while loading, [] when there are none. */
   ideas: DraftGroup[] | null;
+  /** Picking an idea asks Pen (Jev) which of your tabs belong in it. Optional: without it the idea's own tabs are used. */
+  onFill?: (g: DraftGroup) => Promise<string[]>;
   onCreate: (name: string, tabIds: string[]) => void; onClose: () => void;
 }) {
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>(activeId ? [activeId] : []);
   const [idea, setIdea] = useState("");
+  const [filling, setFilling] = useState(false);
+  const ask = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   const first = useRef(new Set(picked)).current;
@@ -24,10 +28,17 @@ export function NewGroupSheet({ tabs, activeId, ideas, onCreate, onClose }: {
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const create = () => onCreate(name, picked);
   const use = (g: DraftGroup) => {
-    if (idea === g.key) { setIdea(""); setName(""); setPicked(activeId ? [activeId] : []); return; }
+    if (idea === g.key) { ask.current++; setFilling(false); setIdea(""); setName(""); setPicked(activeId ? [activeId] : []); return; }
     setIdea(g.key);
     setName(g.name);
     setPicked(g.tabIds.filter((id) => tabs.some((t) => t.id === id)));
+    if (!onFill) return;
+    const n = ++ask.current;
+    setFilling(true);
+    onFill(g)
+      .then((ids) => { if (ask.current === n) setPicked(ids.filter((id) => tabs.some((t) => t.id === id))); })
+      .catch(() => undefined)
+      .finally(() => { if (ask.current === n) setFilling(false); });
   };
 
   return (
@@ -43,13 +54,14 @@ export function NewGroupSheet({ tabs, activeId, ideas, onCreate, onClose }: {
           <div className="tg-sugg" aria-label="Suggested groups">
             <span>Suggested</span>
             {ideas.map((g) => (
-              <button key={g.key} className={`tg-chip${idea === g.key ? " is-on" : ""}`} onClick={() => use(g)} title={g.goal}>
+              <button key={g.key} className={`tg-chip${idea === g.key ? " is-on" : ""}`} onClick={() => use(g)} title={g.why}>
                 <SparkIcon /> {g.name} <em>{g.tabIds.length}</em>
               </button>
             ))}
           </div>
         ) : null}
-        <h4>Bring tabs <small>{picked.length ? `${picked.length} picked` : "or start empty"}</small></h4>
+        {ideas?.find((g) => g.key === idea)?.why ? <p className="tg-why"><SparkIcon /> {ideas.find((g) => g.key === idea)!.why}</p> : null}
+        <h4>Bring tabs <small>{filling ? "Pen is matching your tabs…" : picked.length ? `${picked.length} picked` : "or start empty"}</small></h4>
         <div className="tg-list">
           {list.map((t) => (
             <button key={t.id} className={`tg-pickrow${picked.includes(t.id) ? " is-on" : ""}`} onClick={() => toggle(t.id)}>
