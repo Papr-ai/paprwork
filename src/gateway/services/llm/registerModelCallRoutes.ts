@@ -72,6 +72,38 @@ async function handle(req: Request, res: Response, credentials?: ModelCallCreden
 }
 
 export function registerModelCallRoutes(app: Express): void {
+  // A separate URL is intentional: old gateways ignore unknown /complete flags
+  // and could silently take the normal fallback and paid-key path.
+  app.post("/api/llm/astra-program", async (req: Request, res: Response) => {
+    if (!isLoopbackRequest(req) || req.get("origin") || req.get("sec-fetch-site") ||
+        req.get("x-papr-program") !== "1" || !req.is("application/json") || process.env.GATEWAY_MODE === "cloud_agent") {
+      res.status(403).json({ error: "Desktop jobs only" });
+      return;
+    }
+    const { prompt, system, model, probe } = req.body ?? {};
+    const { astraProgramAuth, callAstraProgram, ASTRA_PROGRAM_MODEL } = await import("./modelCall.js");
+    if (model !== ASTRA_PROGRAM_MODEL || (probe !== true &&
+        (typeof prompt !== "string" || !prompt.trim() || prompt.length > 6000 ||
+         typeof system !== "string" || !system.trim() || system.length > 8000))) {
+      res.status(400).json({ error: "Invalid drawing program request" });
+      return;
+    }
+    const abort = new AbortController();
+    res.on("close", () => { if (!res.writableFinished) abort.abort(); });
+    try {
+      if (probe === true) {
+        await astraProgramAuth();
+        res.json({ model, route: "sign-in", protocol: 1 });
+        return;
+      }
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(150_000)]);
+      const result = await callAstraProgram(prompt, system, signal);
+      if (result.text.length > 64000) throw new Error("Drawing program too large");
+      res.json({ ...result, protocol: 1 });
+    } catch {
+      res.status(probe === true ? 401 : 502).json({ error: "Check ChatGPT sign-in and Astra access. No fallback used." });
+    }
+  });
   app.post("/api/llm/complete", async (req: Request, res: Response) => {
     if (!isLoopbackRequest(req)) {
       res.status(403).json({ error: "Model calls are only available to jobs and backend actions on this machine." });
