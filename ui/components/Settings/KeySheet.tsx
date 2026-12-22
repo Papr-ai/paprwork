@@ -68,6 +68,8 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
   const { keys, addKey, updateKey, deleteKey, getKeyValue, loadKeys } = useCustomKeys();
   const isNew = !keyItem;
   const shared = keyItem?.vaultOrigin === "shared";
+  // apps.papr.ai: keys live only in the cloud vault, so there's no local copy of a teammate's key to remove.
+  const cloudOnly = !!(window.electronAPI?.customKeys as { cloudOnly?: boolean } | undefined)?.cloudOnly;
   const owner = keyItem && shared ? ctx.ownerName(keyItem) : null;
 
   const [name, setName] = useState(keyItem?.name ?? "");
@@ -273,7 +275,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
         lock ? (
           <>
             <span className="cx-grow">Managed by {owner ?? "a teammate"}</span>
-            <Btn disabled={busy} onClick={() => void remove()}>Remove from this Mac</Btn>
+            {cloudOnly ? <Btn onClick={onClose}>Close</Btn> : <Btn disabled={busy} onClick={() => void remove()}>Remove from this Mac</Btn>}
           </>
         ) : (
           <>
