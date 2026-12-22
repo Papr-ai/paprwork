@@ -43,6 +43,7 @@ def main():
         "version": bpy.app.version_string,
         "samples": s.cycles.samples,
         "objects": len(s.objects),
+        "parented": sum(obj.parent is not None for obj in s.objects),
         "meshes": models,
         "denoiser": s.cycles.denoiser,
         "gpuDenoise": s.cycles.denoising_use_gpu,

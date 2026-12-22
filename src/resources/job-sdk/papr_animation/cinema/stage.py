@@ -99,10 +99,13 @@ def stage(scene, spec, count):
                 instances[signature] = data
             data = instances[signature]
         obj = actors[name] = attach(scene, data, name, at)
-        obj.parent = actors.get(parent)
         obj.rotation_euler = radians3(rot)
         if op == "light" and args[0] == "area":
             obj.rotation_euler = (Vector(args[1]) - Vector(at)).to_track_quat("-Z", "Y").to_euler()
+    # A JSON round trip can reorder objects. Bind only after every actor exists.
+    for name, (_, _, _, parent, _, _) in spec["objects"].items():
+        if parent:
+            actors[name].parent = actors[parent]
     for name, channel, keys in spec["tracks"]:
         actor = actors[name]
         if channel == "throw":

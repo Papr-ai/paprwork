@@ -160,8 +160,17 @@ class Cinema(unittest.TestCase):
     @unittest.skipUnless(os.getenv("CINEMA_SMOKE") == "1", "opt-in local Blender test")
     def test_native(self):
         with tempfile.TemporaryDirectory(prefix="Cinema proof ") as tmp:
-            take = cinema.render(tmp, SHOT, count=12, samples=4, cpu=os.getenv("CINEMA_CPU") == "1")
+            # Replaying a sorted JSON scene used to detach children listed before their parent.
+            reordered = json.loads(json.dumps(cinema.parse(SHOT), sort_keys=True))
+            names = list(reordered["objects"])
+            self.assertLess(names.index("handle"), names.index("lantern"))
+            with patch.object(cinema, "parse", return_value=reordered):
+                take = cinema.render(
+                    tmp, SHOT, count=12, samples=4, cpu=os.getenv("CINEMA_CPU") == "1"
+                )
             info = json.loads((take / "receipt.json").read_text())
+            expected = sum(bool(obj[3]) for obj in reordered["objects"].values())
+            self.assertEqual(info["cinema"]["parented"], expected)
             self.assertEqual(info["frames"], 12)
             self.assertEqual(info["video_sha256"], file_digest(take / "animation.mp4"))
             self.assertEqual(info["blend_sha256"], file_digest(take / "scene.blend"))
