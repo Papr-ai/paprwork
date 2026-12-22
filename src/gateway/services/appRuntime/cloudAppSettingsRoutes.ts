@@ -30,6 +30,7 @@ import { listConnectors, registerConnectorRoutes } from "./cloudAppConnectors.js
 import { runChatRpc } from "./cloudAppChatRpc.js";
 import { switchWebWorkspace, WorkspaceSwitchError } from "./cloudAppWorkspace.js";
 import { buildSessionCookie, readCloudAppSessionFromCookie } from "./cloudAppHostCookies.js";
+import { sameSite } from "./cloudAppChatRoutes.js";
 
 type Row = Record<string, unknown>;
 type Caller = { token: string; userId?: string };
@@ -148,6 +149,9 @@ export function registerSettingsRoutes(app: Express, session: DiscoverSessionRea
   r.use(express.json({ limit: "2mb" })); // a resized profile photo as a data URL
   r.use((req, res, next) => {
     res.setHeader("Cache-Control", "private, no-store");
+    // Writes only from this site's own pages: another site can't switch your workspace, save keys
+    // or start a connector sign-in with your cookie (CSRF). Same check as /chat-api.
+    if (req.method !== "GET" && req.method !== "HEAD" && !sameSite(req)) { res.status(403).json({ success: false, error: "Not allowed from another site" }); return; }
     const token = session.getSessionToken(req);
     if (!token) { res.status(401).json({ success: false, error: "Sign in to see Settings" }); return; }
     (req as Request & { caller: Caller }).caller = { token, userId: session.getExternalUserId(req) };
