@@ -45,6 +45,11 @@ def generate(root, direction, *, count, ratio='16:9', renderer='solid', route='s
     with separate native Platform approval. 'local' is text-only authoring.
     """
     _validate(ratio,count)
+    if renderer == 'cinema':
+        if route != 'sign-in' or footage is not None or level not in ('medium','high','max'):
+            raise ValueError('Cinema requires text-only sign-in with fixed effort')
+        from . import cinema
+        return cinema.generate(root,direction,count=count,ratio=ratio,level=level)
     if renderer not in ('solid','motion') or not isinstance(direction,str) or not 0<len(direction.strip())<=2400:
         raise ValueError('Bad scene')
     if renderer == 'solid':
