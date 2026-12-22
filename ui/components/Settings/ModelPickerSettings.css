@@ -205,3 +205,35 @@
   color: var(--text-secondary);
   line-height: 1.4;
 }
+
+/* Papr credits backup: Ask / Use Papr credits / Stop. */
+.papr-credits-backup__seg {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--hover-bg);
+}
+
+.papr-credits-backup__seg button {
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.papr-credits-backup__seg button.is-on {
+  background: var(--glass-bg);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+@media (max-width: 560px) {
+  .papr-credits-backup { flex-wrap: wrap; }
+}

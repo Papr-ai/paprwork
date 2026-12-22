@@ -19,6 +19,7 @@ export type StreamChunkType =
   | "wrap-up-start" // Post-tool text summary in progress
   | "concurrency-queued" // Waiting for an agent stream slot
   | "concurrency-acquired" // Slot acquired — model work starting
+  | "payer" // Who pays changed mid-turn (e.g. now on Papr credits after a limit)
   | "error"
   | "done";
 
@@ -97,6 +98,15 @@ export interface ErrorPayload {
   error: string;
   code?: string;
   details?: unknown;
+  /** Chat only: Papr credits could carry this turn, and the chat should ask first. */
+  credits?: { ask: true; why: "limit" | "plan"; resetsAt?: string };
+}
+
+/** "payer" chunk: this turn now runs on Papr credits. */
+export interface PayerPayload {
+  payer: "credits";
+  why: "limit" | "plan";
+  resetsAt?: string;
 }
 
 /**

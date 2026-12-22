@@ -16,14 +16,16 @@
 import { isProviderAuthRejection } from "./providerAuthRejection";
 import type { Provider } from "../../src/core/types/agents";
 
-export type ProviderNoticeTone = "warning" | "error";
+/** "credits": this chat runs on Papr credits (Papr mark instead of a dot). */
+export type ProviderNoticeTone = "warning" | "error" | "credits";
 
 /**
  * One action per notice, never two. A spent allowance and a refused key are
  * fixed in different places, and offering both choices at once is how the old
  * banner made every failure look equally ambiguous.
  */
-export type ProviderNoticeAction = "resume" | "settings" | "none";
+/** credits-go / credits-stop: answer "keep going on Papr credits?" for this chat. */
+export type ProviderNoticeAction = "resume" | "settings" | "none" | "credits-go" | "credits-stop";
 
 export interface ProviderNotice {
   /** Stable id so the chip can tell "same failure" from "new failure". */
@@ -39,6 +41,10 @@ export interface ProviderNotice {
   detail: string;
   /** Overrides the action button's text (default "Resume" / "Open settings"). */
   actionLabel?: string;
+  /** Opens the panel by itself: the chip is asking a question, not reporting. */
+  autoOpen?: boolean;
+  /** Shows "Don't ask again" beside the action (credits-go only). */
+  offerAlways?: boolean;
 }
 
 /** What users call these companies, rather than what our config calls them. */
@@ -223,6 +229,69 @@ export function connectionRecoveryNotice(): ProviderNotice {
     guidance:
       "The connection came back after dropping mid-reply. Resume to finish the response.",
     action: "resume",
+    detail: "",
+  };
+}
+
+// ── Papr credits in chat (gateway: agent/chatCreditsFallback.ts) ─────────────
+
+export interface CreditsNoticeInput {
+  /** "limit": the sign-in's allowance ran out. "plan": the plan doesn't include this model. */
+  why: "limit" | "plan";
+  provider?: Provider | string | null;
+  modelName?: string;
+  /** ISO instant the allowance comes back, when the provider said. */
+  resetsAt?: string;
+  now?: number;
+}
+
+const subscriptionName = (p?: Provider | string | null) => (p === "anthropic" ? "Claude" : "ChatGPT");
+
+/** "at 7:40 PM" today, "Dec 23 at 7:40 PM" later. Local time: it's when *you* can use it again. */
+export function resetPhrase(iso: string | undefined, now = Date.now()): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t) || t <= now) return null;
+  const d = new Date(t);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const sameDay = new Date(now).toDateString() === d.toDateString();
+  return sameDay ? `at ${time}` : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} at ${time}`;
+}
+
+/** Your sign-in can't take this turn. Asks before spending anything; opens by itself. */
+export function creditsAskNotice(input: CreditsNoticeInput): ProviderNotice {
+  const who = subscriptionName(input.provider);
+  const reset = resetPhrase(input.resetsAt, input.now);
+  const plan = input.why === "plan";
+  return {
+    kind: `credits-ask-${input.why}`,
+    tone: "warning",
+    headline: plan ? `Not in your ${who} plan` : `${who} limit reached`,
+    guidance: plan
+      ? `Your ${who} plan doesn't include ${input.modelName ?? "this model"}. Keep going on Papr credits?`
+      : `${reset ? `Resets ${reset}.` : `${who} hit its limit.`} Keep going on Papr credits?`,
+    action: "credits-go",
+    actionLabel: "Continue on Papr credits",
+    autoOpen: true,
+    offerAlways: true,
+    detail: "",
+  };
+}
+
+/** This chat now runs on Papr credits. Informational: stays closed until you look. */
+export function onCreditsNotice(input: CreditsNoticeInput): ProviderNotice {
+  const who = subscriptionName(input.provider);
+  const reset = resetPhrase(input.resetsAt, input.now);
+  return {
+    kind: "on-credits",
+    tone: "credits",
+    headline: "On Papr credits",
+    guidance: input.why === "plan"
+      ? `Your ${who} plan doesn't include ${input.modelName ?? "this model"}, so this chat runs on Papr credits.`
+      : reset
+        ? `${who} resets ${reset}. Pen switches back by itself.`
+        : `${who} hit its limit. Pen switches back by itself when it resets.`,
+    action: "credits-stop",
+    actionLabel: "Stop using credits",
     detail: "",
   };
 }

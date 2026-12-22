@@ -9,13 +9,18 @@
  *   allowed  you said yes: runs on credits quietly, no more notices.
  *   blocked  you said no, or ignored it: no proxy fallback. One Urgent notice with Allow.
  *
- * One choke point: resolveOAuthRateLimitRetryCredentials asks proxyFallbackAllowed() before handing
+ * Chat is different: you're there, so it asks first (the composer chip) instead of spending and
+ * telling you after. chatCreditsDecision() says whether this chat may run on credits now; a one-time
+ * yes lasts for that chat until the provider resets. If you leave the chat without answering, a
+ * Needs-you notice on the chat points back to it after ASK_AWAY_MS (noticeSources.noticeCreditsAsk).
+ *
+ * Jobs keep one choke point: resolveOAuthRateLimitRetryCredentials asks proxyFallbackAllowed() before handing
  * out proxy credentials, so chat, agent/sub-agent jobs, structured jobs, papr_llm (Python/Node) and
  * week in review all follow the same rule.
  */
 import { promises as fs, readFileSync } from "fs";
 import path from "path";
-import { tryNotify, tryResolve } from "./NoticeService.js";
+import { tryNotify, tryResolve, tryResolveGroup } from "./NoticeService.js";
 
 export type ProxyConsentStatus = "ask" | "allowed" | "blocked";
 export interface ProxyConsentState {
@@ -103,12 +108,87 @@ export async function proxyFallbackAllowed(why: string, now = Date.now()): Promi
 }
 
 /** The person answered (Focus button, Settings). Yes clears the notice for good; no blocks quietly. */
-export async function answerProxyConsent(answer: "allow" | "block"): Promise<ProxyConsentState> {
+export async function answerProxyConsent(answer: "allow" | "block" | "ask"): Promise<ProxyConsentState> {
   const s = await readProxyConsent();
+  if (answer === "ask") {
+    // Back to the default: ask in chat, tell-then-remind for jobs. Fresh reminder count.
+    const next: ProxyConsentState = { ...fresh(), answeredAt: new Date().toISOString() };
+    await write(next);
+    return next;
+  }
   const next: ProxyConsentState = { ...s, status: answer === "allow" ? "allowed" : "blocked", answeredAt: new Date().toISOString(),
     // A deliberate "no" doesn't need daily reminders.
     lastNotifiedAt: answer === "block" ? new Date(8.64e15).toISOString() : s.lastNotifiedAt };
   await write(next);
   tryResolve(PROXY_CONSENT_KEY);
+  tryResolveGroup(CHAT_ASK_GROUP);
   return next;
+}
+
+// ── Chat: ask first ────────────────────────────────────────────────────────────
+
+/** A chat left unanswered this long gets a Needs-you notice pointing back to it. */
+export const ASK_AWAY_MS = 2 * 60 * 1000;
+/** A one-time yes with no reset time from the provider lasts this long. */
+export const CHAT_YES_DEFAULT_MS = 5 * 60 * 60 * 1000;
+export const CHAT_ASK_GROUP = "credits.ask";
+export const chatAskKey = (chatId: string) => `credits.ask:${chatId}`;
+
+const chatYes = new Map<string, number>();
+const awayTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export type ChatCreditsDecision = "credits" | "ask" | "no";
+
+/** May this chat run on Papr credits right now? Never notifies: the chat asks in place. */
+export async function chatCreditsDecision(chatId: string, now = Date.now()): Promise<ChatCreditsDecision> {
+  const until = chatYes.get(chatId);
+  if (until !== undefined) {
+    if (until > now) return "credits";
+    chatYes.delete(chatId);
+  }
+  const s = await readProxyConsent();
+  if (s.status === "allowed") {
+    await write({ ...s, uses: s.uses + 1 }).catch(() => undefined);
+    return "credits";
+  }
+  return s.status === "blocked" ? "no" : "ask";
+}
+
+/** "Continue on Papr credits" for this chat only, until the provider resets. */
+export function allowChatOnce(chatId: string, until?: number, now = Date.now()): void {
+  chatYes.set(chatId, until && until > now ? until : now + CHAT_YES_DEFAULT_MS);
+  settleChatAsk(chatId);
+}
+
+/** "Stop using credits" in a chat: this chat's yes ends now. */
+export function stopChatCredits(chatId: string): void {
+  chatYes.delete(chatId);
+  settleChatAsk(chatId);
+}
+
+/** The chip is asking. If nobody answers and you're not looking at the chat, raise a notice on it. */
+export function askInChat(chatId: string, why: string): void {
+  const prev = awayTimers.get(chatId);
+  if (prev) clearTimeout(prev);
+  const t = setTimeout(() => {
+    awayTimers.delete(chatId);
+    void import("./noticeSources.js").then((m) => m.noticeCreditsAsk(chatId, why)).catch(() => undefined);
+  }, ASK_AWAY_MS);
+  (t as { unref?: () => void }).unref?.();
+  awayTimers.set(chatId, t);
+}
+
+/** Answered, or a new turn started: the chat no longer waits on you. */
+export function settleChatAsk(chatId: string): void {
+  const t = awayTimers.get(chatId);
+  if (t) clearTimeout(t);
+  awayTimers.delete(chatId);
+  tryResolve(chatAskKey(chatId));
+}
+
+/** Tests only. */
+export function resetChatConsentForTests(): void {
+  for (const t of awayTimers.values()) clearTimeout(t);
+  awayTimers.clear();
+  chatYes.clear();
 }
