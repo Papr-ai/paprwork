@@ -96,6 +96,20 @@ describe("NewGroupSheet", () => {
     expect(onCreate).toHaveBeenCalledWith("Ops alerts", ["b", "c", "d"]);
   });
 
+  it("lists the picked tabs first once a suggestion is chosen; ticking by hand doesn't reorder", async () => {
+    const order = () => [...document.querySelectorAll(".tg-pickrow__t")].map((e) => e.textContent);
+    const title = (id: string) => tabs.find((t) => t.id === id)!.title;
+    render(<NewGroupSheet tabs={tabs} activeId={null} onClose={() => {}} onCreate={() => {}} onFill={async () => ["d", "b"]}
+      ideas={[{ key: "ops", name: "Ops alerts", color: "#0161E0", tabIds: ["c"] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Ops alerts/ }));
+    expect(order()[0]).toBe(title("c"));
+    await screen.findByText("2 picked");
+    const after = order();
+    expect(after.slice(0, 2)).toEqual([title("d"), title("b")]);
+    fireEvent.click(document.querySelectorAll(".tg-pickrow")[after.length - 1]);
+    expect(order()).toEqual(after);
+  });
+
   it("says Pen is looking while suggestions load, and shows none when there are none", () => {
     const { rerender } = render(<NewGroupSheet tabs={tabs} activeId={null} ideas={null} onClose={() => {}} onCreate={() => {}} />);
     expect(screen.getByText(/Pen is looking/)).toBeInTheDocument();
