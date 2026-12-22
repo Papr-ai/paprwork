@@ -19,7 +19,7 @@
 .tg-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--c) 22%, transparent); }
 .tg-dot--big { width: 22px; height: 22px; }
 
-/* Grouped tabs get a light wash of their group's color (no underline). In All tabs, a small gap before each group. */
+/* Grouped tabs get a light wash of their group's color (no underline, no extra gap). */
 .tab.tab--grouped { background: color-mix(in srgb, var(--tg-c) 12%, rgba(236, 236, 236, 0.65)); }
 .tab.tab--grouped:hover { background: color-mix(in srgb, var(--tg-c) 18%, rgba(224, 224, 224, 0.75)); }
 .tab.tab--grouped.tab--active { background: color-mix(in srgb, var(--tg-c) 10%, rgba(255, 255, 255, 0.92)); }
@@ -27,7 +27,6 @@
   .tab.tab--grouped { background: color-mix(in srgb, var(--tg-c) 22%, rgba(44, 44, 46, 0.65)); }
   .tab.tab--grouped.tab--active { background: color-mix(in srgb, var(--tg-c) 18%, rgba(28, 28, 30, 0.88)); }
 }
-.tab--group-start { margin-left: 10px; }
 .tab--folding { animation: tg-out 0.38s cubic-bezier(0.5, 0, 0.75, 0) calc(min(var(--tg-o), 30) * 8ms) forwards; pointer-events: none; }
 @keyframes tg-out { to { opacity: 0; transform: translateX(-60px) scale(0.6); filter: blur(2px); } }
 .tab--unfolding { animation: tg-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) calc(min(var(--tg-k), 20) * 35ms) both; }
@@ -67,7 +66,7 @@
 .tg-sheet footer { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 .tg-input { width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px 12px; border: 0; border-radius: 10px; font: 15px var(--font-sans, -apple-system, sans-serif); color: var(--text-primary); background: rgba(120, 120, 128, 0.1); outline: none; }
 .tg-input:focus { box-shadow: inset 0 0 0 2px rgba(1, 97, 224, 0.5); }
-.tg-sugg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 10px; font-size: 12px; color: var(--text-secondary); }
+.tg-sugg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; color: var(--text-secondary); }
 .tg-sugg > span { font-weight: 600; margin-right: 2px; }
 .tg-sugg--wait { gap: 6px; }
 .tg-chip { display: inline-flex; align-items: center; gap: 5px; }
@@ -78,7 +77,8 @@
 .tg-list { display: grid; max-height: 240px; overflow: auto; border-radius: 12px; background: rgba(120, 120, 128, 0.06); }
 .tg-pickrow { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border: 0; background: none; color: var(--text-primary); font-size: 13px; text-align: left; cursor: pointer; }
 .tg-pickrow + .tg-pickrow { border-top: 1px solid var(--border-color); }
-.tg-pickrow__ic { display: grid; color: var(--text-secondary); }
+.tg-pickrow__ic { display: grid; place-items: center; width: 20px; height: 20px; flex: none; color: var(--text-secondary); }
+.tg-pickrow__ic .tab__glass-orb { width: 18px; height: 18px; }
 .tg-pickrow__t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tg-check { flex: none; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--text-tertiary); }
 .tg-pickrow.is-on .tg-check { background: #0161e0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2l2.3 2.3 4.7-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px no-repeat; box-shadow: none; }
