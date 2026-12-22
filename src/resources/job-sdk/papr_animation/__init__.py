@@ -48,7 +48,7 @@ def author(direction: str, *, count: int, ratio='16:9'):
                 route=reply['route'], usage=reply['usage'], direction_sha256=sha256(prompt.encode()).hexdigest()))
 
 
-def render(root, program, *, count: int, ratio='16:9', source=None):
+def render(root, program, *, count: int, ratio='16:9', source=None, background=None):
     """Render validated Motion/1, Solid/2 or replay a saved program offline into a new private directory.
 
     root is trusted job configuration, not a model parameter. Caller supplies provenance only for
@@ -58,6 +58,8 @@ def render(root, program, *, count: int, ratio='16:9', source=None):
     engine = drawing
     if isinstance(program,dict) and program.get('v') == 2:
         from . import solid as engine
+    if background is not None and engine is drawing:
+        raise ValueError('Local backgrounds require Solid/2')
     program = engine.parse(json.dumps(program, allow_nan=False))
     encoder.tools()
     root = Path(root).expanduser().resolve()
@@ -68,11 +70,16 @@ def render(root, program, *, count: int, ratio='16:9', source=None):
         (folder/'program.json').write_bytes(code)
         partial = folder/'partial.mp4'
         size = SIZES[ratio]
-        encoder.encode(partial, engine.frames(program, size, count), size, count)
+        from contextlib import closing
+        options = {} if background is None else {'background': background}
+        with closing(engine.frames(program, size, count, **options)) as frames:
+            encoder.encode(partial, frames, size, count)
         metrics = encoder.review(partial, size, count)
         receipt = dict(protocol=program['v'], source=source or {'model': None, 'route': 'local'},
                        program_sha256=sha256(code).hexdigest(), fps=FPS, frames=count, size=size,
                        review=metrics, video_sha256=file_digest(partial))
+        if background is not None:
+            receipt['background_sha256'] = sha256(background).hexdigest()
         partial.rename(folder/'animation.mp4')
         marker = folder/'receipt.tmp'
         marker.write_text(json.dumps(receipt, sort_keys=True), encoding='utf8')

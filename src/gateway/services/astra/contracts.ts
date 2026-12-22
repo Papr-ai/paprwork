@@ -1,3 +1,4 @@
+import { plateSpec } from "./plate.js";
 import { z } from "zod";
 export const MODEL = "gpt-6.3-astra";
 export const effort = z.enum([
@@ -32,6 +33,7 @@ export const request = z
       kind: z.literal("scene"),
       route: z.enum(["sign-in", "api-key"]),
       system: text,
+      plate: plateSpec.optional(),
       schema: schema.optional(),
     }),
     z.strictObject({
@@ -55,9 +57,11 @@ export const request = z
   .refine(
     (r) =>
       r.kind !== "scene" ||
-      (r.route === "sign-in"
-        ? r.level !== "persistent" && !r.schema
-        : !!r.schema),
+      ((r.plate?.mode !== "guided" ||
+        (r.route === "api-key" && r.level !== "persistent")) &&
+        (r.route === "sign-in"
+          ? r.level !== "persistent" && !r.schema
+          : !!r.schema)),
   );
 export type Native = {
   prompt: string;
@@ -65,6 +69,7 @@ export type Native = {
   system?: string;
   schema?: Record<string, unknown>;
   video?: Buffer;
+  guidedPlate?: boolean;
   audio?: Buffer;
   image?: Buffer;
 };

@@ -40,7 +40,7 @@ def hit(p,v,item):
     return np.where((near<=far)&(near>.0001),near,np.inf)
 
 
-def image(p,w,h,t):
+def image(p,w,h,t,plate=None):
     f=t*t*(3-2*t)
     eye=np.array(p['eye'],np.float32)*(1-f)+np.array(p['eyeEnd'],np.float32)*f
     front=unit(np.array(p['target'],np.float32)-eye)
@@ -69,6 +69,16 @@ def image(p,w,h,t):
     spec=np.maximum(0,dot(normals,unit(light+view)))**55*shade
     rim=(1-np.maximum(0,dot(normals,view)))**4
     shaded=base*(.2+.12*normals[:,1]+.84*diffuse)[:,None]+(.36*spec+.09*rim)[:,None]
+    if plate is not None:
+        # Keep the real sky and floor. Ray hits, not a chroma key, mask the
+        # synthetic foreground. The virtual ground is a shadow catcher only.
+        pixels=np.asarray(plate,dtype=np.uint8).reshape(h*w,3).copy()
+        floor=(ids[valid]==-1) & (shade<1)
+        shadow=np.flatnonzero(valid)[floor]
+        pixels[shadow]=(pixels[shadow]*.66+.5).astype('uint8')
+        foreground=ids>=0
+        pixels[foreground]=(np.clip(shaded[foreground[valid]],0,1)**(1/2.2)*255+.5).astype('uint8')
+        return pixels.reshape(h,w,3)
     sky=rgb(p['sky']); background=sky*(1-.55*rays[:,1:2])
     mist=np.clip((z[valid,None]-10)/40,0,1)
     background[valid]=shaded*(1-mist)+sky*mist
