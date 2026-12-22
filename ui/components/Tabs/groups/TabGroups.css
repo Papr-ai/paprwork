@@ -1,14 +1,18 @@
 /* Tab groups: one button at the start of the tab bar. Liquid-glass menu, one blue; group colors only as dots + a hairline. */
 .tg-anchor { position: relative; flex: none; -webkit-app-region: no-drag; }
+.tg-anchor.is-in { display: inline-flex; align-items: center; border-radius: 8px; background: rgba(120, 120, 128, 0.12); }
 .tg-pill {
-  position: relative; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 9px 0 10px;
-  border: 0; border-radius: 8px; background: rgba(120, 120, 128, 0.12); color: var(--text-primary);
+  position: relative; display: inline-flex; align-items: center; gap: 7px; height: 28px; min-width: 28px; padding: 0 7px;
+  border: 0; border-radius: 8px; background: none; color: var(--text-primary);
   font: 600 12.5px/1 var(--font-sans, -apple-system, sans-serif); cursor: pointer; transition: background 0.2s, transform 0.2s;
 }
 .tg-pill:hover, .tg-pill.is-on { background: rgba(120, 120, 128, 0.2); }
-.tg-pill b { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.tg-pill em { font-style: normal; font-weight: 500; font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.tg-pill__ic, .tg-pill__chev { display: grid; color: var(--text-secondary); }
+.tg-pill b { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.tg-pill .tg-dot { width: 8px; height: 8px; box-shadow: none; }
+.tg-pill__ic { display: grid; color: var(--text-secondary); }
+.tg-pill:hover .tg-pill__ic, .tg-pill.is-on .tg-pill__ic { color: var(--text-primary); }
+.tg-clear { display: grid; place-items: center; width: 22px; height: 22px; margin-right: 3px; border: 0; border-radius: 6px; background: none; color: var(--text-secondary); cursor: pointer; }
+.tg-clear:hover { background: rgba(120, 120, 128, 0.2); color: var(--text-primary); }
 .tg-pill.is-gulp { animation: tg-gulp 0.55s cubic-bezier(0.3, 1.6, 0.5, 1); }
 @keyframes tg-gulp { 40% { transform: scale(1.08); } }
 .tg-warn { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: #f0a742; box-shadow: 0 0 0 2px var(--glass-bg-active, #fff); }
