@@ -45,10 +45,15 @@ def parse(text):
     return p
 
 
-def frames(program,size,count):
+def frames(program,size,count,*,background=None):
     w,h=size
     scale=min(1,720/max(size))
-    for n in range(count):
-        raw=image(program,round(w*scale),round(h*scale),n/(count-1))
-        pic=Image.fromarray(raw)
-        yield pic.resize(size,Image.Resampling.LANCZOS) if scale<1 else pic
+    from contextlib import nullcontext
+    from . import plate
+    working=(round(w*scale),round(h*scale))
+    stream=plate.frames(background,working,count) if background is not None else nullcontext()
+    with stream as read:
+        for n in range(count):
+            raw=image(program,*working,n/(count-1),plate=read() if read else None)
+            pic=Image.fromarray(raw)
+            yield pic.resize(size,Image.Resampling.LANCZOS) if scale<1 else pic

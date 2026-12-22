@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { conformPlate, type Plate } from "./plate.js";
 import { z } from "zod";
 const exec = promisify(execFile);
 const pixel = z.number().int().min(0).max(1920);
@@ -189,6 +190,19 @@ export async function openClip(bytes: Buffer, signal: AbortSignal) {
     return {
       metadata,
       close,
+      plate: async (spec: Plate) => {
+        try {
+          return await conformPlate(
+            spec,
+            duration_seconds,
+            dir,
+            decoder,
+            signal,
+          );
+        } catch {
+          throw new Error("Cannot prepare this background");
+        }
+      },
       read: async (raw: Record<string, unknown>) => {
         try {
           return await read(raw);
