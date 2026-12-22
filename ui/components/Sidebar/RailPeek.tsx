@@ -1,8 +1,10 @@
 /**
- * RailPeek — flyout body for Chats / Apps / Docs: Pinned (favorites) + Recent, one-line titles
+ * RailPeek — flyout body for Chats / Apps / Docs: Pinned (favorites) + the rest, one-line titles
  * (full title on hover), the shared chat status mark, and one "See all" action.
+ * The ⋯ top-right organizes the list by date (default), group, or person.
  */
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { organizePeek, PEEK_SORTS, usePeekSort } from "./peekSort";
 import { RailIcons } from "./railIcons";
 import { ChatStatusMark } from "../Chat/ChatStatusMark";
 import type { ChatActivity } from "../Chat/chatActivity";
@@ -18,11 +20,17 @@ export interface PeekRow {
   onOpen: () => void;
   /** Present for favorites — shows an unpin control on hover. */
   onRemove?: () => void;
+  /** For "Organize by": last activity (ISO), the tab group it's in, and the people on it. */
+  at?: string;
+  group?: { name: string; color: string };
+  people?: string[];
 }
 
 export interface PeekGroup {
   title: string;
   pinned?: boolean;
+  /** Group color, shown as a dot before the heading when organized by group. */
+  color?: string;
   rows: PeekRow[];
 }
 
@@ -65,22 +73,59 @@ export function PeekRowView({ row }: { row: PeekRow }) {
   );
 }
 
+function OrganizeMenu() {
+  const { sort, setSort } = usePeekSort();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className={`rail-peek__organize${open ? " is-open" : ""}`} ref={ref}>
+      <button type="button" className="rail-peek__more" onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu" aria-expanded={open} aria-label="Organize by" title="Organize by">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3" /><circle cx="8" cy="8" r="1.3" /><circle cx="12.5" cy="8" r="1.3" /></svg>
+      </button>
+      {open ? (
+        <div className="rail-peek__menu" role="menu" aria-label="Organize by">
+          <h6>Organize by</h6>
+          {PEEK_SORTS.map((o) => (
+            <button key={o.id} type="button" role="menuitemradio" aria-checked={sort === o.id}
+              onClick={() => { setSort(o.id); setOpen(false); }}>
+              {o.label}
+              {sort === o.id ? <span className="rail-peek__check" aria-hidden="true">✓</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export function RailPeek({ title, groups, empty, footer }: RailPeekProps) {
-  const visible = groups.filter((g) => g.rows.length > 0);
+  const sort = usePeekSort((s) => s.sort);
+  const visible = organizePeek(groups, sort).filter((g) => g.rows.length > 0);
   return (
     <>
       <header className="rail-peek__header">
         <b>{title}</b>
+        <OrganizeMenu />
       </header>
       {visible.length === 0 && empty ? <p className="rail-peek__empty">{empty}</p> : null}
       {visible.map((g) => (
         <div className="rail-peek__group" key={g.title}>
           <h6>
             {g.pinned ? <RailIcons.pin /> : null}
+            {g.color ? <i className="rail-peek__gdot" style={{ background: g.color }} aria-hidden="true" /> : null}
             {g.title}
           </h6>
           {g.rows.map((r) => (
-            <PeekRowView key={r.id} row={r} />
+            <PeekRowView key={`${g.title}:${r.id}`} row={r} />
           ))}
         </div>
       ))}

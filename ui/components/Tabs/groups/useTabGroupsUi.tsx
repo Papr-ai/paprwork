@@ -82,8 +82,8 @@ export function useTabGroupsUi(visible: Tab[]) {
   }, [go]);
 
   const control = (
-    <GroupMenu groups={s.groups} view={s.view} shownCount={shown.length} allCount={visible.length} hidden={hidden} needs={needs}
-      open={menu} pulse={s.pulse} onToggle={() => setMenu((m) => !m)} onGo={go}
+    <GroupMenu groups={s.groups} view={s.view} allCount={visible.length} hidden={hidden} needs={needs}
+      open={menu} pulse={s.pulse} onToggle={() => setMenu((m) => !m)} onGo={go} onClear={() => go(ALL)}
       onNew={() => { setMenu(false); setSheet("new"); }} onSort={openSort} />
   );
 

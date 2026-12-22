@@ -1,13 +1,15 @@
-/** The group button at the start of the tab bar, and its menu: All tabs, your groups, New group, Sort with Pen. */
+/**
+ * The tabs button at the start of the tab bar, and its menu: All tabs, your groups, New group, Sort with Pen.
+ * In a group the button also names it (dot + name) with an × back to All tabs, so the bar needs no separate group chip.
+ */
 import React from "react";
 import type { Tab } from "../../../types/tabs";
 import { ALL, type TabGroup } from "../../../lib/tabGroups";
-import { ChevIcon, Dot, PlusIcon, SparkIcon, StackIcon, TargetIcon } from "./icons";
+import { CloseIcon, Dot, PlusIcon, SparkIcon, StackIcon, TargetIcon } from "./icons";
 
 interface Props {
   groups: TabGroup[];
   view: string;
-  shownCount: number;
   allCount: number;
   hidden: Tab[];
   needs: (t: Tab) => boolean;
@@ -15,11 +17,12 @@ interface Props {
   pulse: boolean;
   onToggle: () => void;
   onGo: (view: string) => void;
+  onClear: () => void;
   onNew: () => void;
   onSort: () => void;
 }
 
-export function GroupMenu({ groups, view, shownCount, allCount, hidden, needs, open, pulse, onToggle, onGo, onNew, onSort }: Props) {
+export function GroupMenu({ groups, view, allCount, hidden, needs, open, pulse, onToggle, onGo, onClear, onNew, onSort }: Props) {
   const current = groups.find((g) => g.id === view);
   const hiddenNeeds = hidden.filter(needs);
   const needsIn = (id: string) =>
@@ -36,20 +39,22 @@ export function GroupMenu({ groups, view, shownCount, allCount, hidden, needs, o
   );
 
   return (
-    <div className="tg-anchor">
+    <div className={`tg-anchor${current ? " is-in" : ""}`}>
       <button
         className={`tg-pill${open ? " is-on" : ""}${pulse ? " is-gulp" : ""}`}
         onClick={onToggle}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Tab groups"
+        aria-label={current ? `Tabs: ${current.name}` : "Tabs: All tabs"}
+        title="Tabs and groups"
       >
-        {current ? <Dot color={current.color} /> : <span className="tg-pill__ic"><StackIcon /></span>}
-        <b>{current ? current.name : "All tabs"}</b>
-        <em>{shownCount}</em>
+        <span className="tg-pill__ic"><StackIcon /></span>
+        {current ? <><Dot color={current.color} /><b>{current.name}</b></> : null}
         {hiddenNeeds.length ? <i className="tg-warn" aria-label="A hidden tab needs you" /> : null}
-        <span className="tg-pill__chev"><ChevIcon /></span>
       </button>
+      {current ? (
+        <button className="tg-clear" onClick={onClear} aria-label="Show all tabs" title="Show all tabs"><CloseIcon /></button>
+      ) : null}
       {open ? (
         <>
           <div className="tg-scrim" onClick={onToggle} />

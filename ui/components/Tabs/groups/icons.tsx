@@ -6,6 +6,7 @@ const S = ({ d, size = 14 }: { d: React.ReactNode; size?: number }) => (
 );
 
 export const StackIcon = () => <S d={<><rect x="2.5" y="5.5" width="11" height="8" rx="2" /><path d="M4.5 3.5h7" /></>} />;
+export const CloseIcon = () => <S size={11} d={<path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />} />;
 export const ChevIcon = () => <S size={12} d={<path d="M5 6.5l3 3 3-3" />} />;
 export const PlusIcon = () => <S d={<path d="M8 3.5v9M3.5 8h9" />} />;
 export const SparkIcon = () => <S d={<path d="M8 2.5l1.3 3.6 3.7 1.4-3.7 1.4L8 12.5 6.7 8.9 3 7.5l3.7-1.4z" />} />;

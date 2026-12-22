@@ -27,10 +27,13 @@ beforeEach(() => {
 describe("GroupMenu", () => {
   it("names the group you're in, flags a hidden tab that needs you, and switches", () => {
     const onGo = vi.fn();
-    render(<GroupMenu groups={groups} view="fund" shownCount={1} allCount={4} hidden={[tabs[1], tabs[2], tabs[3]]}
-      needs={(t) => t.id === "c"} open pulse={false} onToggle={() => {}} onGo={onGo} onNew={() => {}} onSort={() => {}} />);
-    const pill = screen.getByRole("button", { name: /Fundraising/ });
-    expect(pill).toHaveTextContent("1");
+    const onClear = vi.fn();
+    render(<GroupMenu groups={groups} view="fund" allCount={4} hidden={[tabs[1], tabs[2], tabs[3]]}
+      needs={(t) => t.id === "c"} open pulse={false} onToggle={() => {}} onGo={onGo} onClear={onClear} onNew={() => {}} onSort={() => {}} />);
+    const pill = screen.getByRole("button", { name: "Tabs: Fundraising" });
+    expect(pill).toHaveTextContent("Fundraising");
+    fireEvent.click(screen.getByRole("button", { name: "Show all tabs" }));
+    expect(onClear).toHaveBeenCalled();
     expect(screen.getByLabelText("A hidden tab needs you")).toBeInTheDocument();
     const menu = screen.getByRole("menu");
     const product = within(menu).getByRole("menuitem", { name: /Product/ });
@@ -42,9 +45,11 @@ describe("GroupMenu", () => {
   });
 
   it("shows All tabs and Sort with Pen before any group exists", () => {
-    render(<GroupMenu groups={[]} view="all" shownCount={4} allCount={4} hidden={[]} needs={() => false}
-      open pulse={false} onToggle={() => {}} onGo={() => {}} onNew={() => {}} onSort={() => {}} />);
-    expect(screen.getByRole("button", { name: /All tabs/ })).toBeInTheDocument();
+    render(<GroupMenu groups={[]} view="all" allCount={4} hidden={[]} needs={() => false}
+      open pulse={false} onToggle={() => {}} onGo={() => {}} onClear={() => {}} onNew={() => {}} onSort={() => {}} />);
+    // All tabs: just the icon on the bar, no name and no ×.
+    expect(screen.getByRole("button", { name: "Tabs: All tabs" })).not.toHaveTextContent("All tabs");
+    expect(screen.queryByRole("button", { name: "Show all tabs" })).toBeNull();
     expect(screen.getByText("Sort with Pen")).toBeInTheDocument();
     expect(screen.queryByLabelText("A hidden tab needs you")).toBeNull();
   });
