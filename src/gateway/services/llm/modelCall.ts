@@ -20,6 +20,8 @@ import type { Provider } from "../../../core/types/index.js";
 
 export interface ModelCallInput {
   prompt: string;
+  /** Only set by the model-pinned desktop route. */
+  studioEffort?: "low" | "medium" | "high" | "xhigh" | "max";
   /** Fixed instructions; cached. */
   system?: string;
   /** Fixed reference material placed before the prompt; cached. */
@@ -150,9 +152,9 @@ export async function astraProgramAuth(): Promise<Auth> {
   return { provider: "openai", model: ASTRA_PROGRAM_MODEL, authType: "oauth", apiKey: login.token };
 }
 
-export async function callAstraProgram(prompt: string, system: string, signal: AbortSignal): Promise<ModelCallResult> {
+export async function callAstraProgram(prompt: string, system: string, signal: AbortSignal, studioEffort?: ModelCallInput["studioEffort"]): Promise<ModelCallResult> {
   const auth = await astraProgramAuth();
-  const result = await callOnce({ prompt, system, signal, cache: false, maxTokens: 6000 }, auth, true);
+  const result = await callOnce({ prompt, system, signal, studioEffort, cache: false, maxTokens: 6000 }, auth, true);
   if (result.model !== ASTRA_PROGRAM_MODEL || result.route !== "sign-in" || result.provider !== "openai") {
     throw new Error("Unexpected animation model");
   }
@@ -261,6 +263,12 @@ async function callPiAi(input: ModelCallInput, auth: Auth, pinned: boolean): Pro
   };
   if (isOpenAI) {
     const { augmentPiAiCodexStreamOptions } = await import("../providers/piAiCodexResponsesLite.js");
+    if (pinned && modelId === ASTRA_PROGRAM_MODEL && input.studioEffort) {
+      const effort = input.studioEffort;
+      // The library may reuse an older model card and clamp xhigh. Set it on the final payload.
+      opts.reasoning = effort;
+      opts.onPayload = (body: Record<string, unknown>) => ({ ...body, reasoning: { effort, summary: "detailed" } });
+    }
     opts = augmentPiAiCodexStreamOptions(modelId, opts as any) as any;
   } else {
     const { augmentPiAiAnthropicStreamOptions } = await import("../providers/piAiAnthropicAdaptiveThinking.js");

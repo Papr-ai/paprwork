@@ -49,13 +49,16 @@ def author(direction: str, *, count: int, ratio='16:9'):
 
 
 def render(root, program, *, count: int, ratio='16:9', source=None):
-    """Render validated Motion/1 or replay a saved program offline into a new private directory.
+    """Render validated Motion/1, Solid/2 or replay a saved program offline into a new private directory.
 
     root is trusted job configuration, not a model parameter. Caller supplies provenance only for
     a verified author() result. Read receipt.json as the commit marker, never a partial video.
     """
     _validate(ratio, count)
-    program = drawing.parse(json.dumps(program, allow_nan=False))
+    engine = drawing
+    if isinstance(program,dict) and program.get('v') == 2:
+        from . import solid as engine
+    program = engine.parse(json.dumps(program, allow_nan=False))
     encoder.tools()
     root = Path(root).expanduser().resolve()
     root.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -65,9 +68,9 @@ def render(root, program, *, count: int, ratio='16:9', source=None):
         (folder/'program.json').write_bytes(code)
         partial = folder/'partial.mp4'
         size = SIZES[ratio]
-        encoder.encode(partial, drawing.frames(program, size, count), size, count)
+        encoder.encode(partial, engine.frames(program, size, count), size, count)
         metrics = encoder.review(partial, size, count)
-        receipt = dict(protocol=PROTOCOL, source=source or {'model': None, 'route': 'local'},
+        receipt = dict(protocol=program['v'], source=source or {'model': None, 'route': 'local'},
                        program_sha256=sha256(code).hexdigest(), fps=FPS, frames=count, size=size,
                        review=metrics, video_sha256=file_digest(partial))
         partial.rename(folder/'animation.mp4')

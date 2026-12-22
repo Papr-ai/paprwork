@@ -1866,6 +1866,15 @@ export class AgentService {
           )
         : {};
 
+      // Isolated, user-approved Platform reviews. Never expand a restricted tool list or affect other models.
+      if (runtime.tools && !options?.allowedToolIds && process.platform === "darwin" &&
+          (config.model === "gpt-6-3-astra" || config.model === "gpt-6.3-astra")) {
+        const { studioEnabled, studioTool } = await import("../../core/tools/astraReview.js");
+        if (studioEnabled(config.provider, config.model, process.platform, process.env.GATEWAY_MODE)) {
+          Object.assign(registryTools, { astra_review: studioTool(abortController.signal) });
+        }
+      }
+
       // Which schemas ride in the request. Decided once, here, and never
       // revised mid-turn: the tool block sits in the cached prefix, so one
       // change costs more in cache writes than the whole turn's deferral

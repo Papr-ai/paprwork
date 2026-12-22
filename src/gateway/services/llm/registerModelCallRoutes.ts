@@ -9,6 +9,7 @@
  */
 
 import type { Express, Request, RequestHandler, Response } from "express";
+import { registerAstraStudio } from "../astra/route.js";
 import { isLoopbackRequest } from "../../utils/isLoopbackRequest.js";
 import type { ModelCallCredential, ModelCallInput } from "./modelCall.js";
 
@@ -72,6 +73,7 @@ async function handle(req: Request, res: Response, credentials?: ModelCallCreden
 }
 
 export function registerModelCallRoutes(app: Express): void {
+  registerAstraStudio(app);
   // A separate URL is intentional: old gateways ignore unknown /complete flags
   // and could silently take the normal fallback and paid-key path.
   app.post("/api/llm/astra-program", async (req: Request, res: Response) => {
