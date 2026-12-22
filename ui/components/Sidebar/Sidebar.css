@@ -519,3 +519,27 @@
     color: #071321;
   }
 }
+
+/* Peek "Organize by" (⋯ top-right). While its menu is open the peek stays up even if the pointer drifts. */
+.rail-peek__header { align-items: center; }
+.rail-peek__organize { position: relative; margin-left: auto; }
+.rail-peek__more {
+  display: grid; place-items: center; width: 26px; height: 22px; border: none; border-radius: 6px;
+  background: transparent; color: var(--rail-soft); cursor: pointer;
+}
+.rail-peek__more:hover, .rail-peek__organize.is-open .rail-peek__more { background: var(--rail-hover); color: var(--rail-ink); }
+.rail-peek__menu {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 3; width: 160px; padding: 4px; border-radius: 10px;
+  background: var(--rail-card-solid); box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.rail-peek__menu h6 { margin: 4px 8px; font-size: 11px; font-weight: 600; color: var(--rail-soft); }
+.rail-peek__menu button {
+  display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 6px 8px; border: none;
+  border-radius: 6px; background: transparent; color: var(--rail-ink); font-size: 13px; text-align: left; cursor: pointer;
+}
+.rail-peek__menu button:hover { background: var(--rail-hover); }
+.rail-peek__check { color: var(--primary-color, #0161e0); }
+.rail-peek__gdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.rail-item--has-peek:has(.rail-peek__organize.is-open) .rail-peek {
+  opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: none;
+}
