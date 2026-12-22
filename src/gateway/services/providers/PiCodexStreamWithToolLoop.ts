@@ -515,6 +515,7 @@ export async function* createPiCodexStreamWithToolLoop(
   /** Bounds plus `maxTokens` — the model-aware budget this turn must stay inside. */
   historyTrimBounds?: MidTurnTrimOpts,
   toolContext?: {
+    onAstraUsage?: (usage: import("./piAiUsage.js").PiAiBillingUsage, model: string) => void;
     chatId: string;
     activeAppId?: string;
     jobEnv?: Record<string, string>;
@@ -962,6 +963,7 @@ export async function* createPiCodexStreamWithToolLoop(
                 );
               }
               if (stepUsage) {
+                toolContext?.onAstraUsage?.(stepUsage, event.message.model);
                 cumulativeTokens = getPiAiContextTokensFromStep(stepUsage);
                 recordObservedContext(
                   toolContext?.turnMetrics,

@@ -386,9 +386,9 @@ describe("max effort", () => {
       const source = stripComments(
         readFileSync(join(__dirname, "../..", rel), "utf8"),
       );
-      // Skip the `const { toOpenAIReasoningEffort } = await import(...)`
+      // Skip the `const { openAIReasoningOptions } = await import(...)`
       // destructures, which are not calls.
-      const calls = source.match(/toOpenAIReasoningEffort\(([\s\S]*?)\)/g) ?? [];
+      const calls = source.match(/(?:openAIReasoningOptions|toOpenAIReasoningEffort)\(([\s\S]*?)\)/g) ?? [];
       for (const call of calls) {
         callSites += 1;
         expect(call).toContain("config.model");
