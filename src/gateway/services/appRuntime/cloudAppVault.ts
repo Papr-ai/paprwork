@@ -103,7 +103,12 @@ export async function runVault(c: VaultCaller, type: string, p: Row): Promise<un
     if (!NAME.test(name)) throw new VaultError("Unknown key.", "invalid_name");
     const shareScope = AUDIENCES.has(s(p.vaultAudience)) ? s(p.vaultAudience) : undefined;
     const target = s(p.organizationId);
-    await vault(c, "/delete", "POST", { keys: [{ name, ...(shareScope ? { shareScope } : {}), ...(target ? { targetOrgId: target } : {}) }] });
+    const out = await vault(c, "/delete", "POST", { keys: [{ name, ...(shareScope ? { shareScope } : {}), ...(target ? { targetOrgId: target } : {}) }] });
+    // Memory leaves a key it refused (someone else owns it) out of both lists; gone already is fine.
+    const has = (k: unknown) => Array.isArray(out[k as string]) && (out[k as string] as unknown[]).map(s).map((n) => n.toUpperCase()).includes(name);
+    if (!has("deleted") && !has("not_found") && !has("notFound")) {
+      throw new VaultError(`Only the teammate who shared ${name} can delete it.`, "not_owner");
+    }
     return { success: true };
   }
   if (type === "vault:name-check") {

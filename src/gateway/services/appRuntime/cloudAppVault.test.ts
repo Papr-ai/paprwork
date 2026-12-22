@@ -72,3 +72,13 @@ it("delete sends the key's sharing so the right copy goes", async () => {
   await runVault(me, "vault:delete", { name: "MY_KEY", vaultAudience: "namespace" });
   expect(JSON.parse(runtimeFetch.mock.calls[0][1].body)).toEqual({ keys: [{ name: "MY_KEY", shareScope: "namespace" }] });
 });
+
+it("a key someone else owns is not deleted, and says so", async () => {
+  runtimeFetch.mockResolvedValue(ok({ deleted: [], not_found: [] }));
+  await expect(runVault(me, "vault:delete", { name: "THEIR_KEY", vaultAudience: "namespace" })).rejects.toMatchObject({ code: "not_owner" });
+});
+
+it("a key that is already gone counts as deleted", async () => {
+  runtimeFetch.mockResolvedValue(ok({ deleted: [], not_found: ["OLD_KEY"] }));
+  await expect(runVault(me, "vault:delete", { name: "old_key" })).resolves.toEqual({ success: true });
+});
