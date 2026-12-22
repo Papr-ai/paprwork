@@ -108,31 +108,42 @@ export const FILL_ACCEPT = 0.6;
 const FILL_BATCH = 20;
 
 /**
- * The person picked a suggested group: Jev reads every open tab title and says which belong to it.
- * The model's own picks (seeds) stay ticked unless Jev is clearly against them. Without Jev, the seeds are returned.
+ * The person picked a suggested group: Jev reads every open tab title and picks which of the suggested groups
+ * (or none) each tab belongs to. Giving Jev all the suggestions to choose between, plus "none", is what keeps it
+ * precise: asked "is this tab part of X?" on its own, it says yes to almost anything nearby.
+ * A tab is ticked when Jev picks this group at >= FILL_ACCEPT. The model's own picks (seeds) stay ticked unless
+ * Jev confidently puts them in another group or none. Without Jev (or if it fails) the seeds are returned.
  */
-export async function fillGroup(group: { name: string; why?: string; seeds?: string[] }, tabsIn: IdeaTab[], jev: JevFn | null): Promise<{ tabIds: string[]; via: "jev" | "seeds" }> {
+export async function fillGroup(
+  group: { name: string; why?: string; seeds?: string[] },
+  tabsIn: IdeaTab[],
+  jev: JevFn | null,
+  others: Array<{ name: string; why?: string }> = [],
+): Promise<{ tabIds: string[]; via: "jev" | "seeds" }> {
   const tabs = tabsIn.filter((t) => t && typeof t.id === "string" && typeof t.title === "string").slice(0, MAX_TABS);
   const seeds = (group.seeds ?? []).filter((id) => tabs.some((t) => t.id === id));
   if (!jev || !tabs.length) return { tabIds: seeds, via: "seeds" };
-  const about = `${group.name}${group.why ? ` (${group.why})` : ""}`;
-  const criteria = {
-    IN: `Clearly part of "${about}": the same project, incident, customer or feature`,
-    OUT: "A different project or topic, a test or scratch chat, or too vague to tell from the title",
-  };
+  const describe = (g: { name: string; why?: string }) => `${g.name}${g.why ? `: ${g.why}` : ""}`;
+  const criteria: Record<string, string> = { PICKED: describe(group) };
+  others.filter((o) => o && typeof o.name === "string" && o.name.trim() && o.name !== group.name).slice(0, 6)
+    .forEach((o, i) => { criteria[`OTHER_${i + 1}`] = describe(o); });
+  criteria.NONE = "None of these: a different topic, a test or scratch chat, or unclear from the title";
   const picked: string[] = [];
   try {
     for (let i = 0; i < tabs.length; i += FILL_BATCH) {
       const batch = tabs.slice(i, i + FILL_BATCH);
-      const state = `Group: ${about}\nOpen tabs:\n` + batch.map((t, n) => `#${n + 1} [${t.type ?? "tab"}] ${t.title.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
+      const state = "Open tabs:\n" + batch.map((t, n) => `#${n + 1} [${t.type ?? "tab"}] ${t.title.replace(/\s+/g, " ").slice(0, 200)}`).join("\n");
       const questions = Object.fromEntries(batch.map((_, n) => [`tab_${n + 1}`, {
-        type: "choice" as const, instructions: `Does open tab #${n + 1} belong in the group "${group.name}"?`, criteria }]));
+        type: "choice" as const,
+        instructions: `Which group does open tab #${n + 1} belong to? Pick NONE unless the title clearly names that project.`,
+        criteria }]));
       const answers = await jev(state, questions);
       batch.forEach((t, n) => {
         const a = answers[`tab_${n + 1}`];
-        const pIn = a?.probabilities?.IN ?? (a?.choice === "IN" ? a.confidence ?? 0 : 0);
-        const pOut = a?.probabilities?.OUT ?? (a?.choice === "OUT" ? a.confidence ?? 0 : 0);
-        if (pIn >= FILL_ACCEPT || (seeds.includes(t.id) && pOut < FILL_ACCEPT)) picked.push(t.id);
+        const probs = a?.probabilities ?? (a?.choice ? { [a.choice]: a.confidence ?? 0 } : {});
+        const pIn = probs.PICKED ?? 0;
+        const elsewhere = Math.max(0, ...Object.entries(probs).filter(([k]) => k !== "PICKED").map(([, v]) => v ?? 0));
+        if (pIn >= FILL_ACCEPT || (seeds.includes(t.id) && elsewhere < FILL_ACCEPT)) picked.push(t.id);
       });
     }
   } catch {
