@@ -43,12 +43,13 @@ export function NewGroupSheet({ tabs, activeId, ideas, onCreate, onClose }: {
           <div className="tg-sugg" aria-label="Suggested groups">
             <span>Suggested</span>
             {ideas.map((g) => (
-              <button key={g.key} className={`tg-chip${idea === g.key ? " is-on" : ""}`} onClick={() => use(g)} title={g.goal}>
+              <button key={g.key} className={`tg-chip${idea === g.key ? " is-on" : ""}`} onClick={() => use(g)} title={g.why}>
                 <SparkIcon /> {g.name} <em>{g.tabIds.length}</em>
               </button>
             ))}
           </div>
         ) : null}
+        {ideas?.find((g) => g.key === idea)?.why ? <p className="tg-why"><SparkIcon /> {ideas.find((g) => g.key === idea)!.why}</p> : null}
         <h4>Bring tabs <small>{picked.length ? `${picked.length} picked` : "or start empty"}</small></h4>
         <div className="tg-list">
           {list.map((t) => (

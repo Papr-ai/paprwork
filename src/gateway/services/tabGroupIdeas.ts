@@ -1,0 +1,102 @@
+/**
+ * New group ideas: Pen reads the titles of your ungrouped tabs and proposes groups at the level of a
+ * project or workstream ("Scout app", "Security incident response", "Team Data 680"), never a broad
+ * category ("Product", "Marketing", "Operations"). Each idea has a short reason. Without a model,
+ * tabs that share a distinctive phrase in their titles are grouped under that phrase.
+ */
+export interface IdeaTab { id: string; title: string; type?: string }
+export interface GroupIdea { key: string; name: string; why: string; tabIds: string[] }
+export type TextFn = (system: string, user: string) => Promise<string | null>;
+
+const MAX_TABS = 120;
+const MAX_IDEAS = 4;
+/** Department-level names: too broad to be a useful group. */
+const GENERIC = new Set(["product", "products", "marketing", "sales", "engineering", "operations", "ops", "finance", "legal", "hr",
+  "design", "admin", "misc", "miscellaneous", "other", "general", "work", "research", "development", "dev", "chats", "apps", "docs",
+  "documents", "business", "company", "team", "personal", "projects", "tasks", "ideas", "notes"]);
+const STOP = new Set(["the", "and", "for", "with", "from", "your", "new", "chat", "to", "of", "in", "on", "a", "an", "my", "is", "at",
+  "by", "vs", "or", "how", "what", "why", "about", "papr", "app", "status", "update", "review", "draft", "fix", "test", "setup", "issue", "issues"]);
+
+export const isGeneric = (name: string) => GENERIC.has(name.trim().toLowerCase());
+
+const toks = (s: string) => s.toLowerCase().split(/[^a-z0-9#_]+/).filter(Boolean);
+/** The phrase as it's written in the first matching title ("MCP", "Team Data"), not lowercased. */
+const asWritten = (k: string, titles: string[]) => {
+  const re = new RegExp(k.split(" ").map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[^a-z0-9#_]+"), "i");
+  for (const t of titles) { const m = t.match(re); if (m) return m[0].replace(/\b[a-z]/g, (c) => c.toUpperCase()); }
+  return k;
+};
+
+/** Fallback: group tabs that share a distinctive word or two-word phrase; prefer the more specific phrase. */
+export function ideasByTitles(tabs: IdeaTab[]): GroupIdea[] {
+  const by = new Map<string, Set<string>>();
+  const add = (k: string, id: string) => { if (!by.has(k)) by.set(k, new Set()); by.get(k)!.add(id); };
+  for (const t of tabs) {
+    const w = toks(t.title);
+    const seen = new Set<string>();
+    w.forEach((x, i) => {
+      if (x.length > 2 && !STOP.has(x) && !/^\d+$/.test(x)) seen.add(x);
+      const y = w[i + 1];
+      if (y && !(STOP.has(x) && STOP.has(y)) && !STOP.has(y) && !STOP.has(x)) seen.add(`${x} ${y}`);
+    });
+    seen.forEach((k) => add(k, t.id));
+  }
+  const cands = [...by.entries()].filter(([k, s]) => s.size >= 2 && s.size < Math.max(3, tabs.length * 0.6) && !isGeneric(k))
+    .sort((a, b) => (b[0].includes(" ") ? 1 : 0) - (a[0].includes(" ") ? 1 : 0) || b[1].size - a[1].size);
+  const used = new Set<string>();
+  const out: GroupIdea[] = [];
+  for (const [k, s] of cands) {
+    const ids = [...s].filter((id) => !used.has(id));
+    if (ids.length < 2) continue;
+    ids.forEach((id) => used.add(id));
+    out.push({ key: `idea-${k.replace(/\s+/g, "-")}`, name: asWritten(k, ids.map((id) => tabs.find((t) => t.id === id)!.title)), why: `${ids.length} tabs mention “${k}”`, tabIds: ids });
+    if (out.length >= MAX_IDEAS) break;
+  }
+  return out;
+}
+
+const SYSTEM = `You group someone's open workspace tabs (chats, apps, documents) into groups they would actually work in.
+Each group must be ONE specific project, workstream, incident, customer, deal or feature, named the way a teammate would say it
+(e.g. "Scout app", "Security incident response", "Team Data 680", "Pre-seed raise", "Node 26 upgrade").
+Never use broad categories like Product, Marketing, Engineering, Operations, Finance, Research, Misc.
+A group needs at least 2 tabs that clearly belong to the same project. Leave out tabs that don't fit; don't force them.
+At most ${MAX_IDEAS} groups. Names: 1-4 words. "why": one short plain sentence naming what the tabs share.
+Reply with JSON only: {"groups":[{"name":"...","why":"...","tabs":[1,2]}]} using the tab numbers given.`;
+
+function parse(raw: string | null, tabs: IdeaTab[]): GroupIdea[] | null {
+  if (!raw) return null;
+  const m = raw.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  let j: { groups?: Array<{ name?: unknown; why?: unknown; tabs?: unknown }> };
+  try { j = JSON.parse(m[0]); } catch { return null; }
+  if (!Array.isArray(j.groups)) return null;
+  const used = new Set<string>();
+  const out: GroupIdea[] = [];
+  for (const g of j.groups) {
+    const name = typeof g.name === "string" ? g.name.trim().slice(0, 40) : "";
+    if (!name || isGeneric(name) || !Array.isArray(g.tabs)) continue;
+    const ids = g.tabs.map((n) => tabs[Number(n) - 1]?.id).filter((id): id is string => !!id && !used.has(id));
+    if (ids.length < 2) continue;
+    ids.forEach((id) => used.add(id));
+    out.push({ key: `idea-${out.length}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, name,
+      why: typeof g.why === "string" ? g.why.trim().slice(0, 140) : "", tabIds: ids });
+    if (out.length >= MAX_IDEAS) break;
+  }
+  return out;
+}
+
+export async function suggestGroupIdeas(tabsIn: IdeaTab[], text: TextFn | null): Promise<{ groups: GroupIdea[]; via: "model" | "titles" }> {
+  const tabs = tabsIn.filter((t) => t && typeof t.id === "string" && typeof t.title === "string" && t.title.trim()).slice(0, MAX_TABS);
+  if (tabs.length < 2) return { groups: [], via: "titles" };
+  if (text) {
+    const list = tabs.map((t, i) => `${i + 1}. [${t.type ?? "tab"}] ${t.title.replace(/\s+/g, " ").slice(0, 120)}`).join("\n");
+    const got = parse(await text(SYSTEM, `Open tabs:\n${list}`).catch(() => null), tabs);
+    if (got) return { groups: got, via: "model" };
+  }
+  return { groups: ideasByTitles(tabs), via: "titles" };
+}
+
+export async function defaultIdeasText(): Promise<TextFn> {
+  const { generateSimpleText } = await import("../utils/simpleTextGeneration.js");
+  return (system, user) => generateSimpleText(system, user, 600, "[TabGroupIdeas]");
+}
