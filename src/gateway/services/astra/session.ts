@@ -131,6 +131,7 @@ async function loop(
         "Unavailable. Request a shorter range, fewer frames or smaller dimensions.";
       try {
         const sample = await clip.read(call);
+        if (x.guidedPlate && sample.audio) throw Error("frames only");
         const size = Buffer.byteLength(JSON.stringify(sample));
         if (
           bytes + size <= 12 * 1048576 &&

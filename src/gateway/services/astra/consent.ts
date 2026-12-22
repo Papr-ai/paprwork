@@ -26,6 +26,7 @@ function guard() {
 export async function select(
   kind: "video" | "audio" | "image",
   signal: AbortSignal,
+  plate?: import("./plate.js").Plate,
 ) {
   guard();
   const [suffix, limit] = (
@@ -36,9 +37,11 @@ export async function select(
     [
       "-e",
       choose,
-      "Choose one local " +
-        suffix +
-        " for Astra review. Nothing is sent until you approve.",
+      plate
+        ? `Choose a local MP4 for this animation. Give the requesting local job the first ${Number((plate.frames / 24).toFixed(3))}s, center-cropped and silent. ${plate.mode === "guided" ? "Sharing frames with OpenAI requires separate approval." : "No frames sent to Astra for creation."}`
+        : "Choose one local " +
+          suffix +
+          " for Astra review. Nothing is sent until you approve.",
       suffix,
     ],
     { timeout: 125000, signal },
@@ -82,9 +85,11 @@ export async function approve(x: Native, signal: AbortSignal) {
     x.level === "persistent"
       ? "Persistent beta: provider background processing with temporary storage, 24h deadline. Papr stops waiting after 10 min and tries to cancel. Usage may continue if disconnected."
       : "",
-    x.video
-      ? "Send requested frames and any requested sound from the selected clip, not the original MP4. Replays can resend samples."
-      : "",
+    x.guidedPlate
+      ? "Use background frames to direct this shot. Send requested frames from the trimmed silent copy to OpenAI. No original MP4 or audio. Samples can be sent again during replay."
+      : x.video
+        ? "Send requested frames and any requested sound from the selected clip, not the original MP4. Replays can resend samples."
+        : "",
     x.audio ? "Send the entire selected WAV." : "",
     x.image ? "Send the entire selected PNG." : "",
     x.schema ? "Includes output schema and instructions." : "",
