@@ -1,30 +1,53 @@
-/** New group: a name and, optionally, tabs. The tab you're on is pre-picked and listed first. Any group, not only goals. */
+/**
+ * New group: a name and, optionally, tabs. The tab you're on is pre-picked and listed first.
+ * Above the name, Pen suggests groups that fit your ungrouped tabs; picking one fills the name and its tabs.
+ */
 import { useEffect, useRef, useState } from "react";
 import type { Tab } from "../../../types/tabs";
-import { kindIcon } from "./icons";
+import type { DraftGroup } from "./sortDraft";
+import { kindIcon, SparkIcon } from "./icons";
 
-const IDEAS = ["Board prep", "Hiring", "Launch week"];
-
-export function NewGroupSheet({ tabs, activeId, onCreate, onClose }: {
-  tabs: Tab[]; activeId: string | null; onCreate: (name: string, tabIds: string[]) => void; onClose: () => void;
+export function NewGroupSheet({ tabs, activeId, ideas, onCreate, onClose }: {
+  tabs: Tab[]; activeId: string | null;
+  /** Pen's suggested groups; null while loading, [] when there are none. */
+  ideas: DraftGroup[] | null;
+  onCreate: (name: string, tabIds: string[]) => void; onClose: () => void;
 }) {
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<string[]>(activeId ? [activeId] : []);
+  const [idea, setIdea] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   const first = useRef(new Set(picked)).current;
   const list = [...tabs.filter((t) => first.has(t.id)), ...tabs.filter((t) => !first.has(t.id))];
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const create = () => onCreate(name, picked);
+  const use = (g: DraftGroup) => {
+    if (idea === g.key) { setIdea(""); setName(""); setPicked(activeId ? [activeId] : []); return; }
+    setIdea(g.key);
+    setName(g.name);
+    setPicked(g.tabIds.filter((id) => tabs.some((t) => t.id === id)));
+  };
 
   return (
     <>
       <div className="tg-veil" onClick={onClose} />
       <div className="tg-sheet" role="dialog" aria-label="New group" onKeyDown={(e) => e.key === "Escape" && onClose()}>
         <h3>New group</h3>
+        {ideas === null ? (
+          <p className="tg-sugg tg-sugg--wait"><SparkIcon /> Pen is looking for groups in your tabs…</p>
+        ) : ideas.length ? (
+          <div className="tg-sugg" aria-label="Suggested groups">
+            <span>Suggested</span>
+            {ideas.map((g) => (
+              <button key={g.key} className={`tg-chip${idea === g.key ? " is-on" : ""}`} onClick={() => use(g)} title={g.goal}>
+                <SparkIcon /> {g.name} <em>{g.tabIds.length}</em>
+              </button>
+            ))}
+          </div>
+        ) : null}
         <input ref={input} className="tg-input" placeholder="Name it" value={name} autoComplete="off"
           onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} />
-        <div className="tg-ideas">{IDEAS.map((s) => <button key={s} className="tg-chip" onClick={() => setName(s)}>{s}</button>)}</div>
         <h4>Bring tabs <small>{picked.length ? `${picked.length} picked` : "or start empty"}</small></h4>
         <div className="tg-list">
           {list.map((t) => (
