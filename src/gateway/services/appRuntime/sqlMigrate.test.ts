@@ -29,7 +29,12 @@ describe("assertMigrateSql", () => {
 describe("canMigrateSchema", () => {
   it("publisher and writing team yes; contributors propose; viewer and anonymous links no", () => {
     expect(canMigrateSchema({ mode: "owner", canWrite: true })).toBe(true);
-    expect(canMigrateSchema({ mode: "team", canWrite: true })).toBe(true);
+    for (const role of [undefined, "viewer", "contributor"]) {
+      expect(canMigrateSchema({ mode: "team", canWrite: true, role })).toBe(false);
+    }
+    for (const role of ["maintainer", "admin"]) {
+      expect(canMigrateSchema({ mode: "team", canWrite: true, role })).toBe(true);
+    }
     expect(canMigrateSchema({ mode: "team", canWrite: false })).toBe(false);
     expect(canMigrateSchema({ mode: "link_read_write", role: "contributor", canWrite: true })).toBe(false);
     expect(canMigrateSchema({ mode: "link_read_write", role: "viewer", canWrite: true })).toBe(false);
@@ -41,7 +46,12 @@ describe("canMigrateSchema", () => {
 describe("canAuthorJobs", () => {
   it("owner and writing teammates only; never contributors or links", () => {
     expect(canAuthorJobs({ mode: "owner", canWrite: true })).toBe(true);
-    expect(canAuthorJobs({ mode: "team", canWrite: true })).toBe(true);
+    for (const role of [undefined, "viewer", "contributor"]) {
+      expect(canAuthorJobs({ mode: "team", canWrite: true, role })).toBe(false);
+    }
+    for (const role of ["maintainer", "admin"]) {
+      expect(canAuthorJobs({ mode: "team", canWrite: true, role })).toBe(true);
+    }
     expect(canAuthorJobs({ mode: "team", canWrite: false })).toBe(false);
     for (const mode of ["link_read_write", "public_read", "people"]) expect(canAuthorJobs({ mode, canWrite: true })).toBe(false);
   });
