@@ -220,6 +220,16 @@ export const CHAT_MODELS: AIModel[] = [
 
   // OpenRouter — via Papr proxy (opt-in under Settings → AI Models → Models in chat)
   {
+    id: "meta/muse-glimmer-1.5",
+    name: "Muse Glimmer 1.5",
+    provider: "openrouter",
+    description: "Meta open model for coding and agents — 1M context, vision, low cost",
+    group: "OpenRouter (via Papr)",
+    supportsThinking: true,
+    maxTokens: 65536,
+    requiresApiKey: "PAPR_API_KEY",
+  },
+  {
     id: "thinkingmachines/inkling-2-mini",
     name: "Inkling 2 Mini",
     provider: "openrouter",
@@ -771,6 +781,17 @@ export const CHAT_MODELS: AIModel[] = [
     requiresApiKey: "NONE",
   },
 
+  // Muse Glimmer 1.5 (On-Device) — Meta open-weight model for coding and agents (Apache 2.0, ollama.com/library/muse-glimmer-1.5)
+  {
+    id: "muse-glimmer-1.5:latest",
+    name: "Muse Glimmer 1.5",
+    provider: "ollama",
+    description: "Meta • 32GB+ RAM • 30B • 1M context • vision • coding & agents • Apache 2.0",
+    group: "Ollama (On-Device)",
+    supportsThinking: true,
+    maxTokens: 16384,
+    requiresApiKey: "NONE",
+  },
   // Inkling 2 Mini (On-Device) — Thinking Machines open-weight looped MoE (Apache 2.0, ollama.com/library/inkling-2-mini)
   {
     id: "inkling-2-mini:latest",

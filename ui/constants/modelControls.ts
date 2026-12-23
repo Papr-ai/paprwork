@@ -244,6 +244,7 @@ export const MODEL_CONTEXT_WINDOWS: Readonly<Record<string, number>> = {
   "inkling-2-mini:26b-a5b": 1_048_576,
   "openai/gpt-oss-120b": 131_072,
   "kimi-k3": 1_048_576,
+  "meta/muse-glimmer-1.5": 1_048_576,
   "thinkingmachines/inkling-2-mini": 1_048_576,
   "thinkingmachines/inkling-2-small": 1_048_576,
   "thinkingmachines/inkling": 1_048_576,
