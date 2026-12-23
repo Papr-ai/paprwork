@@ -15,6 +15,7 @@ import type { ResolvedModelSettings } from "../../utils/buildAgentConfig";
 import { getUnavailableModelMessage } from "../../utils/modelAvailabilityMessage";
 import { ModelSettingsPopover } from "./ModelSettingsPopover";
 import { PayerMark, type ChatPayer } from "./ChatPayer";
+import { PaprLogoMark } from "../common/PaprLogoMark";
 import { useDismissOnOutsideClick } from "../../hooks/useDismissOnOutsideClick";
 
 interface ModelSettingsButtonProps {
@@ -22,6 +23,8 @@ interface ModelSettingsButtonProps {
   resolved: ResolvedModelSettings;
   authType?: "oauth" | "apiKey";
   payer?: ChatPayer;
+  /** This chat switched to Papr credits after a limit: the pill carries the Papr mark until it switches back. */
+  switchedToCredits?: boolean;
   onChangeSettings: (patch: ChatModelSettings) => void;
   pickerModels: AIModel[];
   isModelAvailable?: (model: AIModel) => boolean;
@@ -41,6 +44,7 @@ export function ModelSettingsButton({
   resolved,
   authType,
   payer = null,
+  switchedToCredits = false,
   onChangeSettings,
   pickerModels,
   isModelAvailable,
@@ -92,7 +96,13 @@ export function ModelSettingsButton({
             <path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
           </svg>
         )}
-        {payer === "anthropic" || payer === "openai" ? <PayerMark brand={payer} /> : null}
+        {switchedToCredits ? (
+          <span title="Runs on Papr credits" aria-label="Runs on Papr credits" role="img">
+            <PaprLogoMark size={11} />
+          </span>
+        ) : payer === "anthropic" || payer === "openai" ? (
+          <PayerMark brand={payer} />
+        ) : null}
         <span>{model.name}</span>
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
           <path
