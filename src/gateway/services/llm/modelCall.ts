@@ -21,6 +21,8 @@ import type { Provider } from "../../../core/types/index.js";
 export interface ModelCallInput {
   prompt: string;
   /** Only set by the model-pinned desktop route. */
+  /** Only honored inside the OAuth-pinned Studio path. Already decoded & sanitized. */
+  studioJpeg?: string;
   studioEffort?: "low" | "medium" | "high" | "xhigh" | "max";
   /** Fixed instructions; cached. */
   system?: string;
@@ -152,9 +154,9 @@ export async function astraProgramAuth(): Promise<Auth> {
   return { provider: "openai", model: ASTRA_PROGRAM_MODEL, authType: "oauth", apiKey: login.token };
 }
 
-export async function callAstraProgram(prompt: string, system: string, signal: AbortSignal, studioEffort?: ModelCallInput["studioEffort"]): Promise<ModelCallResult> {
+export async function callAstraProgram(prompt: string, system: string, signal: AbortSignal, studioEffort?: ModelCallInput["studioEffort"], studioJpeg?: string): Promise<ModelCallResult> {
   const auth = await astraProgramAuth();
-  const result = await callOnce({ prompt, system, signal, studioEffort, cache: false, maxTokens: 6000 }, auth, true);
+  const result = await callOnce({ prompt, system, signal, studioEffort, studioJpeg, cache: false, maxTokens: 6000 }, auth, true);
   if (result.model !== ASTRA_PROGRAM_MODEL || result.route !== "sign-in" || result.provider !== "openai") {
     throw new Error("Unexpected animation model");
   }
@@ -293,6 +295,21 @@ async function callPiAi(input: ModelCallInput, auth: Auth, pinned: boolean): Pro
     opts = withPiAiNativeWebSearch(piProvider, opts as any);
   }
 
+  const jpeg = pinned && isOpenAI && modelId === ASTRA_PROGRAM_MODEL ? input.studioJpeg : undefined;
+  if (jpeg) {
+    if (!model.input?.includes("image")) throw Error("This sign-in route has no image support");
+    // The transport may transform or filter images after assembling the user message.
+    const original = opts.onPayload;
+    opts.onPayload = async (payload: unknown, m: unknown) => {
+      const wire = (await original?.(payload, m)) ?? payload;
+      const images = wire.input?.flatMap((row: { content?: unknown }) =>
+        Array.isArray(row.content) ? row.content.filter(c => c.type === "input_image") : []);
+      if (images?.length !== 1 || images[0].image_url !== `data:image/jpeg;base64,${jpeg}`) {
+        throw Error("Studio contact sheet missing on wire");
+      }
+      return wire;
+    };
+  }
   const content = [input.context, input.prompt]
     .filter((t): t is string => !!t)
     .map((text) => ({ type: "text" as const, text }));
@@ -300,7 +317,9 @@ async function callPiAi(input: ModelCallInput, auth: Auth, pinned: boolean): Pro
     model,
     {
       systemPrompt: input.system || undefined,
-      messages: [{ role: "user", content, timestamp: Date.now() }],
+      messages: [{ role: "user", timestamp: Date.now(), content: jpeg
+        ? [...content, { type: "image" as const, data: jpeg, mimeType: "image/jpeg" }]
+        : content }],
     },
     opts as any,
   );

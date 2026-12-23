@@ -30,6 +30,16 @@ export const request = z
   .discriminatedUnion("kind", [
     z.strictObject({
       ...shared,
+      kind: z.literal("dailies"),
+      route: z.literal("sign-in"),
+      consent: z.literal("rendered-stills/v1"),
+      level: z.enum(["medium", "high", "max"]),
+      prompt: z.string().trim().min(1).max(72000),
+      system: text,
+      sheet: z.string().min(128).max(699052).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+    }),
+    z.strictObject({
+      ...shared,
       kind: z.literal("scene"),
       route: z.enum(["sign-in", "api-key"]),
       system: text,

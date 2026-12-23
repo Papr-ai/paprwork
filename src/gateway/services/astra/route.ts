@@ -49,6 +49,12 @@ export function registerAstraStudio(app: Express) {
     });
     try {
       const { prompt, level } = parsed;
+      if (parsed.kind === "dailies") {
+        const { inspectSheet } = await import("./dailies.js");
+        const reply = await inspectSheet(parsed, abort.signal);
+        res.json({ ...reply, protocol: 2, level });
+        return;
+      }
       const spec = parsed.kind === "scene" ? parsed.plate : undefined;
       // Pick, validate, trim and discard the source before any model/auth work.
       const background = spec
