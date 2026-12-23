@@ -39,6 +39,10 @@ import { getPaprApiKey } from "../utils/keyResolver.js";
 import { waitForGatewayRoutesReady } from "./gatewayReadiness.js";
 import { mapWithConcurrency } from "../utils/mapWithConcurrency.js";
 import { VAULT_KEY_READ_CONCURRENCY } from "./vaultKeyReadConcurrency.js";
+import {
+  isRetryableVaultPushError,
+  vaultPushRetryDelayMs,
+} from "./vaultPushRetry.js";
 
 interface VaultSyncRouteOpts {
   /** Caller already waited on gateway routes (full sync). */
@@ -135,6 +139,9 @@ export class VaultSyncService {
   private pushDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pushInFlight: Promise<VaultSyncResponse | null> | null = null;
   private pushPendingAfterInflight = false;
+  /** Retry after a push failed for a transient reason (see vaultPushRetry.ts). */
+  private pushRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pushRetryAttempt = 0;
   private fullSyncInFlight: Promise<VaultSyncResponse | null> | null = null;
   private workspaceController = new AbortController();
   private workspacePaused = false;
@@ -151,6 +158,7 @@ export class VaultSyncService {
     this.workspaceController = new AbortController();
     if (this.pushDebounceTimer) clearTimeout(this.pushDebounceTimer);
     this.pushDebounceTimer = null;
+    this.clearPushRetry();
     this.pushPendingAfterInflight = false;
     this.pushInFlight = null;
     this.fullSyncInFlight = null;
@@ -516,6 +524,7 @@ export class VaultSyncService {
         toPush.filter((entry) => !refused.has(entry.name.trim().toUpperCase())),
       );
       await traceDiagnosticPhase("vault:apply-push-result", () => this.applyForWorkspace(signal, () => this.applyVaultPushResultFromBackground(result)));
+      this.clearPushRetry();
       return result;
     } catch (err) {
       const msg = (err as Error).message;
@@ -530,8 +539,35 @@ export class VaultSyncService {
       this.state.status = "error";
       this.state.lastError = msg;
       console.error("[VaultSync] Push failed:", msg);
+      this.schedulePushRetry(err, msg, signal);
       return null;
     }
+  }
+
+  private clearPushRetry(): void {
+    if (this.pushRetryTimer) clearTimeout(this.pushRetryTimer);
+    this.pushRetryTimer = null;
+    this.pushRetryAttempt = 0;
+  }
+
+  /** Push again on a backoff when the failure can clear on its own (5xx, 429, network). */
+  private schedulePushRetry(err: unknown, msg: string, signal: AbortSignal): void {
+    if (!isRetryableVaultPushError(err, msg)) {
+      this.clearPushRetry();
+      return;
+    }
+    if (this.pushRetryTimer) return;
+    const delayMs = vaultPushRetryDelayMs(this.pushRetryAttempt);
+    this.pushRetryAttempt += 1;
+    console.warn(
+      `[VaultSync] Will retry vault push in ${Math.round(delayMs / 1000)}s (attempt ${this.pushRetryAttempt})`,
+    );
+    this.pushRetryTimer = setTimeout(() => {
+      this.pushRetryTimer = null;
+      if (!this.isCurrent(signal) || this.workspacePaused) return;
+      void this.enqueuePush();
+    }, delayMs);
+    this.pushRetryTimer.unref?.();
   }
 
   /**
