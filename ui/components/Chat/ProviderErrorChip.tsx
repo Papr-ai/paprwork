@@ -16,6 +16,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ensureSettingsTab } from "../../lib/ensureSettingsTab";
+import { PaprLogoMark } from "../common/PaprLogoMark";
 import type { ProviderNotice } from "../../utils/providerErrorPresentation";
 import "./ProviderErrorChip.css";
 
@@ -26,6 +27,10 @@ interface ProviderErrorChipProps {
   onDismiss?: () => void;
   /** Where "Open settings" goes. Desktop default: the Settings tab (AI Models). */
   onOpenSettings?: () => void;
+  /** "Continue on Papr credits"; always = "Don't ask again" was ticked. */
+  onCreditsGo?: (always: boolean) => void;
+  /** "Stop using credits" for this chat. */
+  onCreditsStop?: () => void;
 }
 
 export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
@@ -34,9 +39,18 @@ export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
   onResume,
   onDismiss,
   onOpenSettings,
+  onCreditsGo,
+  onCreditsStop,
 }) => {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(notice.autoOpen));
   const [showDetail, setShowDetail] = useState(false);
+  const [always, setAlways] = useState(false);
+
+  // A question opens itself once per new ask; a report waits to be clicked.
+  useEffect(() => {
+    if (notice.autoOpen) setOpen(true);
+    setAlways(false);
+  }, [notice.kind, notice.autoOpen]);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // A new failure must not inherit the previous one's disclosure state: the
@@ -67,12 +81,22 @@ export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
       setOpen(false);
       return;
     }
+    if (notice.action === "credits-go") {
+      onCreditsGo?.(always);
+      setOpen(false);
+      return;
+    }
+    if (notice.action === "credits-stop") {
+      onCreditsStop?.();
+      setOpen(false);
+      return;
+    }
     if (notice.action === "settings") {
       if (onOpenSettings) onOpenSettings();
       else ensureSettingsTab({ section: "models" });
       setOpen(false);
     }
-  }, [notice.action, onResume, onOpenSettings]);
+  }, [notice.action, onResume, onOpenSettings, onCreditsGo, onCreditsStop, always]);
 
   const actionLabel =
     notice.action === "resume"
@@ -91,7 +115,11 @@ export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
         aria-label={`${notice.headline}. ${notice.guidance}`}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="provider-notice__dot" aria-hidden="true" />
+        {notice.tone === "credits" ? (
+          <PaprLogoMark size={11} className="provider-notice__mark" />
+        ) : (
+          <span className="provider-notice__dot" aria-hidden="true" />
+        )}
         <span className="provider-notice__headline">{notice.headline}</span>
       </button>
 
@@ -102,10 +130,14 @@ export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
           data-testid="provider-notice-panel"
         >
           <div className="provider-notice__panel-head">
-            <span
-              className={`provider-notice__dot provider-notice__dot--${notice.tone}`}
-              aria-hidden="true"
-            />
+            {notice.tone === "credits" ? (
+              <PaprLogoMark size={12} className="provider-notice__mark" />
+            ) : (
+              <span
+                className={`provider-notice__dot provider-notice__dot--${notice.tone}`}
+                aria-hidden="true"
+              />
+            )}
             <h3 className="provider-notice__title">{notice.headline}</h3>
             <button
               type="button"
@@ -132,6 +164,17 @@ export const ProviderErrorChip: React.FC<ProviderErrorChipProps> = ({
             >
               {actionLabel}
             </button>
+          )}
+
+          {notice.offerAlways && (
+            <label className="provider-notice__always">
+              <input
+                type="checkbox"
+                checked={always}
+                onChange={(e) => setAlways(e.currentTarget.checked)}
+              />
+              Don't ask again
+            </label>
           )}
 
           {notice.detail && (

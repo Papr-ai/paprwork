@@ -14,6 +14,7 @@ import type {
   SequenceItem,
   StreamRecoveryReason,
   LastTurnOutcome,
+  ChatCredits,
   MessageAttachment,
 } from "../types/chat";
 import type { MemoryAudience } from "../constants/memoryScope";
@@ -98,6 +99,7 @@ interface ChatStore {
     chatId: string,
     outcome: LastTurnOutcome | undefined,
   ) => void;
+  setChatCredits: (chatId: string, credits: ChatCredits | undefined) => void;
   setError: (error: string | null) => void;
 
   // Parallel chat state management
@@ -685,6 +687,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
       const newChatStates = new Map(state.chatStates);
       newChatStates.set(chatId, { ...chatState, lastTurnOutcome: outcome });
 
+      return { chatStates: newChatStates };
+    }),
+
+  setChatCredits: (chatId, credits) =>
+    set((state) => {
+      const chatState = state.chatStates.get(chatId);
+      if (!chatState) return state;
+      const newChatStates = new Map(state.chatStates);
+      newChatStates.set(chatId, { ...chatState, credits });
       return { chatStates: newChatStates };
     }),
 

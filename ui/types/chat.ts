@@ -78,6 +78,18 @@ export type StreamRecoveryReason = "connection" | "rateLimit";
  */
 export type LastTurnOutcome = "providerRefused" | "userStopped";
 
+/**
+ * Papr credits in this chat, after your Claude/ChatGPT sign-in couldn't take a turn.
+ *   ask      the composer chip is asking "Continue on Papr credits?" (nothing spent yet)
+ *   running  this chat now runs on Papr credits, until resetsAt when known
+ */
+export interface ChatCredits {
+  state: "ask" | "running";
+  why: "limit" | "plan";
+  /** ISO instant the sign-in's allowance comes back, when the provider said. */
+  resetsAt?: string;
+}
+
 export interface ChatState {
   messages: ChatMessage[];
   isLoading: boolean;
@@ -107,6 +119,8 @@ export interface ChatState {
    * retry is never something the app decided on the user's behalf.
    */
   lastTurnOutcome?: LastTurnOutcome;
+  /** Papr credits ask / in use for this chat (composer chip + model pill). */
+  credits?: ChatCredits;
   hasUnread: boolean;
   draftMessage?: string; // Persisted draft message for this chat
   lastSelectedModelId?: string; // Last model user chose for this chat

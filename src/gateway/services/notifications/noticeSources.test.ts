@@ -50,6 +50,22 @@ describe("noticeSources", () => {
     expect(getNoticeService().listOpen()).toHaveLength(0);
   });
 
+  it("a chat waiting on Papr credits raises a blue Needs-you on that chat, unless you're looking at it", async () => {
+    const src = await import("./noticeSources.js");
+    const { getNoticeService } = await import("./NoticeService.js");
+    getNoticeService().setViewing({ owners: [{ kind: "chat", id: "here" }], foreground: true });
+    await src.noticeCreditsAsk("here", "ChatGPT hit its limit.");
+    await src.noticeCreditsAsk("job:1:2", "ChatGPT hit its limit.");
+    await src.noticeCreditsAsk("away", "ChatGPT hit its limit.");
+    const open = getNoticeService().listOpen();
+    expect(open.map((n) => [n.key, n.mark, n.owner.kind, n.title])).toEqual([
+      ["credits.ask:away", "blue", "chat", "Use Papr credits in Chat away?"],
+    ]);
+    const { answerProxyConsent } = await import("./proxyConsent.js");
+    await answerProxyConsent("allow");
+    expect(getNoticeService().listOpen()).toHaveLength(0);
+  });
+
   it("deleting a chat clears its notices", async () => {
     const src = await import("./noticeSources.js");
     const { getNoticeService } = await import("./NoticeService.js");
@@ -81,4 +97,5 @@ describe("chatName", () => {
     expect(chatName("da910b65-8ec5-4fd0-88a0-f38b27ba74c2", id)).toBe("Chat");
     expect(chatName("Launch plan", id)).toBe("Launch plan");
   });
+
 });

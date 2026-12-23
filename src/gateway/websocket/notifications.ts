@@ -61,9 +61,17 @@ export async function setupNotificationHandlers(ws: WebSocket, message: WSMessag
         return;
       }
       case "notifications:proxy-consent": {
-        if (p.answer !== "allow" && p.answer !== "block") throw new Error("answer must be allow or block");
-        const { answerProxyConsent } = await import("../services/notifications/proxyConsent.js");
-        sendResponse(ws, { id: message.id, success: true, data: await answerProxyConsent(p.answer) });
+        const consent = await import("../services/notifications/proxyConsent.js");
+        // From a chat's composer chip: yes for this chat only, or stop this chat's credits.
+        if (typeof p.chatId === "string" && p.chatId && (p.answer === "once" || p.answer === "stop")) {
+          const until = typeof p.until === "string" ? Date.parse(p.until) : NaN;
+          if (p.answer === "once") consent.allowChatOnce(p.chatId, Number.isNaN(until) ? undefined : until);
+          else consent.stopChatCredits(p.chatId);
+          sendResponse(ws, { id: message.id, success: true, data: await consent.readProxyConsent() });
+          return;
+        }
+        if (p.answer !== "allow" && p.answer !== "block" && p.answer !== "ask") throw new Error("answer must be allow, block or ask");
+        sendResponse(ws, { id: message.id, success: true, data: await consent.answerProxyConsent(p.answer) });
         return;
       }
       case "notifications:close":
