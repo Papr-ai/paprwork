@@ -22,6 +22,7 @@ export function isOpenRouterModelId(modelId: string | undefined | null): boolean
 
 /** Every OpenRouter model Paprwork offers — must match the memory server allowlist. */
 export const OPENROUTER_MODEL_IDS: ReadonlySet<string> = new Set([
+  "meta/muse-glimmer-1.5",
   "thinkingmachines/inkling-2-mini",
   "thinkingmachines/inkling-2-small",
   "thinkingmachines/inkling",

@@ -762,6 +762,8 @@ const createJobSchemaCore = z
       // Ollama - Recursive Flint
       "flint:latest",
       "flint:40b",
+      // Ollama - Meta Muse Glimmer 1.5
+      "muse-glimmer-1.5:latest",
       // Ollama - Thinking Machines Inkling 2 Mini (looped)
       "inkling-2-mini:latest",
       "inkling-2-mini:26b-a5b",
@@ -2241,6 +2243,8 @@ const updateJobSchema = z.object({
       // Ollama - Recursive Flint
       "flint:latest",
       "flint:40b",
+      // Ollama - Meta Muse Glimmer 1.5
+      "muse-glimmer-1.5:latest",
       // Ollama - Thinking Machines Inkling 2 Mini (looped)
       "inkling-2-mini:latest",
       "inkling-2-mini:26b-a5b",

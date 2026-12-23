@@ -145,6 +145,7 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   "qwen3.5:27b": { input: 0, output: 0 },
   "flint:latest": { input: 0, output: 0 },
   "flint:40b": { input: 0, output: 0 },
+  "muse-glimmer-1.5:latest": { input: 0, output: 0 },
   "inkling-2-mini:latest": { input: 0, output: 0 },
   "inkling-2-mini:26b-a5b": { input: 0, output: 0 },
   "gemma4:e2b": { input: 0, output: 0 },
@@ -172,6 +173,7 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   "kimi-3": { input: 3.0, output: 15.0 },
 
   // OpenRouter (via Papr proxy — openrouter.ai list prices per 1M tokens)
+  "meta/muse-glimmer-1.5": { input: 0.3, output: 1.2 },
   "thinkingmachines/inkling-2-mini": { input: 0.075, output: 0.3 },
   "thinkingmachines/inkling-2-small": { input: 0.3, output: 1.0 },
   "thinkingmachines/inkling": { input: 1.0, output: 4.05 },
