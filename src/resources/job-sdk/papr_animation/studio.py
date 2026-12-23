@@ -12,7 +12,7 @@ def _send(kind, prompt, route, level, **extra):
             os.getenv('PAPR_LLM_PROXY_URL') or os.getenv('PAPR_FILES_PROXY_URL')):
         raise ValueError('Studio is desktop only')
     if (route not in ('sign-in', 'api-key') or level not in ('low','medium','high','xhigh','max','persistent')
-            or (route == 'sign-in' and (level == 'persistent' or kind != 'scene'))):
+            or (route == 'sign-in' and (level == 'persistent' or kind not in ('scene','dailies')))):
         raise ValueError('Unsupported Astra request')
     body = dict(protocol=2, model=MODEL, kind=kind, route=route, prompt=prompt, level=level, **extra)
     request = urllib.request.Request(url.geturl()+'/api/llm/astra-studio', json.dumps(body,allow_nan=False).encode(),
@@ -38,13 +38,19 @@ def _send(kind, prompt, route, level, **extra):
     return out
 
 
-def generate(root, direction, *, count, ratio='16:9', renderer='solid', route='sign-in', level='high', footage=None):
+def generate(root, direction, *, count, ratio='16:9', renderer='solid', route='sign-in', level='high', footage=None, visual=None):
     """One confirmed shot. Optional native background, never an arbitrary path.
 
     Only footage='guided' allows samples in the authoring request, and only
     with separate native Platform approval. 'local' is text-only authoring.
     """
     _validate(ratio,count)
+    if visual is not None:
+        if (visual != 'stills' or renderer != 'cinema' or route != 'sign-in'
+                or footage is not None or level not in ('medium','high','max')):
+            raise ValueError('Visual direction requires Cinema and fixed sign-in effort')
+        from .cinema.director import generate
+        return generate(root, direction, count=count, ratio=ratio, level=level)
     if renderer == 'cinema':
         if route != 'sign-in' or footage is not None or level not in ('medium','high','max'):
             raise ValueError('Cinema requires text-only sign-in with fixed effort')
