@@ -1,3 +1,4 @@
+import { sanitizeError } from "../../../core/tools/security.js";
 import { DiagnosticOperation } from "../../../core/utils/performanceDiagnostics.js";
 /**
  * Pi Codex Stream with Tool Loop - Multi-turn tool execution for pi-ai openai-codex
@@ -247,6 +248,7 @@ export async function executeToolCall(
     jobEnv?: Record<string, string>;
     delegationJobId?: string;
     turnMetrics?: TurnMetrics;
+    assistantMessageId?: string;
     jevTrim?: JevTrimRegistry;
     userMessage?: string;
   },
@@ -272,6 +274,10 @@ export async function executeToolCall(
         jobEnv: toolContext.jobEnv,
         delegationJobId: toolContext.delegationJobId,
         turnMetrics: toolContext.turnMetrics,
+        // The tool scope replaces, rather than extends, the outer async context.
+        // Retain the same retrieval intent as the SDK path, never a sibling chat's.
+        assistantMessageId: toolContext.assistantMessageId,
+        userMessage: toolContext.userMessage && sanitizeError(toolContext.userMessage, apiKeys),
       },
     );
 
@@ -312,16 +318,11 @@ export async function executeToolCall(
     const result = sanitizeToolOutput(rawResult, apiKeys);
 
 
-    import("../gatewayTelemetry.js").then(({ getGatewayTelemetry }) => {
-      void import("../../../core/telemetry/toolCallTelemetry.js").then(({ toolFailureTelemetry }) => {
-        const r = result as Record<string, unknown> | null;
-        const failed = !!r && typeof r === "object" && ("error" in r || r.success === false);
-        getGatewayTelemetry().trackFireAndForget("paprwork_tool_called", {
-          tool_name: toolCall.toolName,
-          success: !failed,
-          ...toolFailureTelemetry(toolCall.toolName, result),
-        });
-      });
+    import("../../../core/telemetry/toolCallTelemetry.js").then(async ({ toolCalledEvent }) => {
+      const ev = toolCalledEvent(toolCall.toolName, result);
+      if (!ev) return;
+      const { getGatewayTelemetry } = await import("../gatewayTelemetry.js");
+      getGatewayTelemetry().trackFireAndForget("paprwork_tool_called", ev);
     }).catch(() => {});
 
     return {
@@ -346,6 +347,24 @@ export async function executeToolCall(
       result: { error: errorMsg },
     };
   }
+}
+
+/** Remove tool calls that were cut off before they finished (no toolcall_end, so no result). */
+export function dropUnfinishedToolCalls(
+  message: { content: unknown[] },
+  ran: Array<{ toolCallId: string }>,
+): number {
+  const ids = new Set(ran.map((t) => t.toolCallId));
+  const before = message.content.length;
+  message.content = message.content.filter((part) => {
+    const p = part as { type?: string; id?: string } | null;
+    return !(p && p.type === "toolCall" && !ids.has(truncateToolCallId(String(p.id ?? ""))));
+  });
+  const dropped = before - message.content.length;
+  if (dropped > 0) {
+    console.warn(`[PiCodexToolLoop] Dropped ${dropped} tool call(s) cut off mid-write by the output cap`);
+  }
+  return dropped;
 }
 
 /**
@@ -496,11 +515,13 @@ export async function* createPiCodexStreamWithToolLoop(
   /** Bounds plus `maxTokens` — the model-aware budget this turn must stay inside. */
   historyTrimBounds?: MidTurnTrimOpts,
   toolContext?: {
+    onAstraUsage?: (usage: import("./piAiUsage.js").PiAiBillingUsage, model: string) => void;
     chatId: string;
     activeAppId?: string;
     jobEnv?: Record<string, string>;
     delegationJobId?: string;
     turnMetrics?: TurnMetrics;
+    assistantMessageId?: string;
     /** JEV_TOOL_TRIM experiment registry for this turn (see jevToolResultTrim.ts). */
     jevTrim?: JevTrimRegistry;
     /** The user's message, for the Jev trim goal. */
@@ -942,6 +963,7 @@ export async function* createPiCodexStreamWithToolLoop(
                 );
               }
               if (stepUsage) {
+                toolContext?.onAstraUsage?.(stepUsage, event.message.model);
                 cumulativeTokens = getPiAiContextTokensFromStep(stepUsage);
                 recordObservedContext(
                   toolContext?.turnMetrics,
@@ -1452,6 +1474,11 @@ export async function* createPiCodexStreamWithToolLoop(
         }
       } else {
         // Orphan drain — tools ran after stop/length; continue so the model sees results.
+        // A "length" stop can cut a tool call mid-write: it sits in the message with no
+        // toolcall_end, so it never ran and has no result. Anthropic rejects the next request
+        // ("tool_use ids were found without tool_result blocks") and the turn ended there,
+        // 4 plan steps short. Keep only the calls that ran.
+        dropUnfinishedToolCalls(doneMessage, toolCallsThisTurn);
         appendToolTurnToContext(context, doneMessage, toolResults, cumulativeTokens, {
           registry: toolContext?.jevTrim,
           userMessage: toolContext?.userMessage,
@@ -1500,9 +1527,10 @@ export async function* createPiCodexStreamWithToolLoop(
       // pending steps this is usually a stop mid-work, not a finished turn —
       // resume the loop (tools intact) instead of ending. Bounded by
       // MAX_PLAN_CONTINUATIONS_PER_TURN in the resolver.
+      // A "length" stop counts too: the model ran out of output mid-work, which is
+      // exactly a stop with plan steps left. Same bound as any other continuation.
       if (
         resolveModelStop &&
-        lastFinishReason !== "length" &&
         !textOnlyWrapUpStepUsed &&
         !streamOptions.signal?.aborted &&
         finalMessage != null

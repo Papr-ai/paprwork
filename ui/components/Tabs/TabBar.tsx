@@ -9,7 +9,7 @@ import { useChat } from "../../hooks/useChat";
 import { useChatStore } from "../../stores/chatStore";
 import { useDismissOnOutsideClick } from "../../hooks/useDismissOnOutsideClick";
 import { Tab } from "./Tab";
-import { TabOverview } from "./TabOverview";
+import { ZoomOut } from "./groups/ZoomOut";
 import { useTabGroupsUi } from "./groups/useTabGroupsUi";
 import { ChatHistoryDropdown } from "../Chat/ChatHistoryDropdown";
 import "./TabBar.css";
@@ -297,10 +297,9 @@ export function TabBar() {
       {groupsUi.control}
 
       <div
-        className={`tab-bar__tabs${groupsUi.inGroup ? " tab-bar__tabs--group" : ""}`}
+        className="tab-bar__tabs"
         id="header-tabs"
         ref={tabBarRef}
-        style={groupsUi.inGroup ? ({ "--tg-group": groupsUi.inGroup.color } as React.CSSProperties) : undefined}
       >
         {groupsUi.rendered.map((tab, visibleIndex) => {
           // Only show standalone and parent tabs (children are hidden)
@@ -408,7 +407,7 @@ export function TabBar() {
         )}
         </div>
       </div>
-      {showOverview ? <TabOverview onClose={() => setShowOverview(false)} /> : null}
+      {showOverview ? <ZoomOut onClose={() => setShowOverview(false)} /> : null}
       {groupsUi.layers}
     </div>
   );

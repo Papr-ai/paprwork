@@ -4,6 +4,7 @@
  * gateway to categorize whatever is on screen. Never blocks the grid.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getGatewayHttpBase } from "../utils/gatewayHttpBase";
 
 export interface AppCategory {
   name: string;
@@ -24,10 +25,6 @@ export interface CategorizeItem {
   tags?: string[];
 }
 
-const GATEWAY =
-  typeof import.meta !== "undefined" && import.meta.env?.VITE_GATEWAY_PORT
-    ? `http://${import.meta.env.VITE_GATEWAY_HOST || "localhost"}:${import.meta.env.VITE_GATEWAY_PORT || "18789"}`
-    : "http://localhost:18789";
 
 const EMPTY: CategoriesSnapshot = { categories: [], byKey: {}, version: 0 };
 
@@ -43,7 +40,7 @@ function publish(next: CategoriesSnapshot): void {
 
 async function post(path: string, body: unknown): Promise<CategoriesSnapshot | null> {
   try {
-    const res = await fetch(`${GATEWAY}${path}`, {
+    const res = await fetch(`${getGatewayHttpBase()}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
@@ -69,7 +66,7 @@ export function useAppCategories(): {
   useEffect(() => {
     listeners.add(setSnapshot);
     if (shared === EMPTY) {
-      void fetch(`${GATEWAY}/api/apps/categories`)
+      void fetch(`${getGatewayHttpBase()}/api/apps/categories`)
         .then((r) => (r.ok ? r.json() : null))
         .then((s: CategoriesSnapshot | null) => s && publish(s))
         .catch(() => undefined);

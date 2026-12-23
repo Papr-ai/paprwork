@@ -39,6 +39,10 @@ import { getPaprApiKey } from "../utils/keyResolver.js";
 import { waitForGatewayRoutesReady } from "./gatewayReadiness.js";
 import { mapWithConcurrency } from "../utils/mapWithConcurrency.js";
 import { VAULT_KEY_READ_CONCURRENCY } from "./vaultKeyReadConcurrency.js";
+import {
+  isRetryableVaultPushError,
+  vaultPushRetryDelayMs,
+} from "./vaultPushRetry.js";
 
 interface VaultSyncRouteOpts {
   /** Caller already waited on gateway routes (full sync). */
@@ -118,6 +122,8 @@ interface VaultState {
   lastSyncAt: string | null;
   lastError: string | null;
   keyCount: number;
+  /** Other workspaces that refused the last "all workspaces" key push. */
+  workspaceFanOutFailures?: import("./vaultWorkspaceFanOut.js").FanOutFailure[];
 }
 
 const VAULT_PUSH_DEBOUNCE_MS = 2_000;
@@ -133,10 +139,17 @@ export class VaultSyncService {
   private pushDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pushInFlight: Promise<VaultSyncResponse | null> | null = null;
   private pushPendingAfterInflight = false;
+  /** Retry after a push failed for a transient reason (see vaultPushRetry.ts). */
+  private pushRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pushRetryAttempt = 0;
   private fullSyncInFlight: Promise<VaultSyncResponse | null> | null = null;
   private workspaceController = new AbortController();
   private workspacePaused = false;
   private readonly localWrites = new Set<Promise<unknown>>();
+  /** Keys set to "all workspaces" in the last build (orgs/_shared). */
+  private allWorkspaceKeyNames = new Set<string>();
+  private fanOutInFlight: Promise<void> | null = null;
+  private fanOutPending: { entries: CloudVaultKeyEntry[]; signal: AbortSignal } | null = null;
 
   /** Fence outgoing work before workspace paths or credentials change. */
   async beginWorkspaceSwitch(): Promise<void> {
@@ -145,6 +158,7 @@ export class VaultSyncService {
     this.workspaceController = new AbortController();
     if (this.pushDebounceTimer) clearTimeout(this.pushDebounceTimer);
     this.pushDebounceTimer = null;
+    this.clearPushRetry();
     this.pushPendingAfterInflight = false;
     this.pushInFlight = null;
     this.fullSyncInFlight = null;
@@ -342,6 +356,9 @@ export class VaultSyncService {
     const eligible = keyList.filter(
       (meta) => meta.scope !== "global" && shouldPushKeyToCloud(meta),
     );
+    this.allWorkspaceKeyNames = new Set(
+      eligible.filter((meta) => meta.scope === "shared").map((meta) => meta.name),
+    );
 
     const mapped = await mapWithConcurrency(
       eligible,
@@ -453,6 +470,7 @@ export class VaultSyncService {
       await import("../utils/vaultPushStateStore.js");
     if (!this.isCurrent(signal)) return null;
     const { toPush, skippedNames } = filterVaultEntriesNeedingPush(vaultEntries);
+    this.startWorkspaceFanOut(vaultEntries, signal);
     if (skippedNames.length > 0) {
       console.log(
         `[VaultSync] Skipping ${skippedNames.length} unchanged key(s) locally (fingerprint match)`,
@@ -506,6 +524,7 @@ export class VaultSyncService {
         toPush.filter((entry) => !refused.has(entry.name.trim().toUpperCase())),
       );
       await traceDiagnosticPhase("vault:apply-push-result", () => this.applyForWorkspace(signal, () => this.applyVaultPushResultFromBackground(result)));
+      this.clearPushRetry();
       return result;
     } catch (err) {
       const msg = (err as Error).message;
@@ -520,7 +539,94 @@ export class VaultSyncService {
       this.state.status = "error";
       this.state.lastError = msg;
       console.error("[VaultSync] Push failed:", msg);
+      this.schedulePushRetry(err, msg, signal);
       return null;
+    }
+  }
+
+  private clearPushRetry(): void {
+    if (this.pushRetryTimer) clearTimeout(this.pushRetryTimer);
+    this.pushRetryTimer = null;
+    this.pushRetryAttempt = 0;
+  }
+
+  /** Push again on a backoff when the failure can clear on its own (5xx, 429, network). */
+  private schedulePushRetry(err: unknown, msg: string, signal: AbortSignal): void {
+    if (!isRetryableVaultPushError(err, msg)) {
+      this.clearPushRetry();
+      return;
+    }
+    if (this.pushRetryTimer) return;
+    const delayMs = vaultPushRetryDelayMs(this.pushRetryAttempt);
+    this.pushRetryAttempt += 1;
+    console.warn(
+      `[VaultSync] Will retry vault push in ${Math.round(delayMs / 1000)}s (attempt ${this.pushRetryAttempt})`,
+    );
+    this.pushRetryTimer = setTimeout(() => {
+      this.pushRetryTimer = null;
+      if (!this.isCurrent(signal) || this.workspacePaused) return;
+      void this.enqueuePush();
+    }, delayMs);
+    this.pushRetryTimer.unref?.();
+  }
+
+  /**
+   * "All workspaces" personal keys (Claude/ChatGPT sign-in) must reach every
+   * workspace's cloud vault, not just the open one — otherwise web runs elsewhere
+   * keep a stale, revoked copy. Runs in the background so the active workspace's
+   * push never waits on other orgs; one run at a time, the latest entries win.
+   */
+  private startWorkspaceFanOut(entries: CloudVaultKeyEntry[], signal: AbortSignal): void {
+    if (this.allWorkspaceKeyNames.size === 0) return;
+    if (this.fanOutInFlight) {
+      this.fanOutPending = { entries, signal };
+      return;
+    }
+    this.fanOutInFlight = this.fanOutToOtherWorkspaces(entries, signal).finally(() => {
+      this.fanOutInFlight = null;
+      const next = this.fanOutPending;
+      this.fanOutPending = null;
+      if (next && this.isCurrent(next.signal)) this.startWorkspaceFanOut(next.entries, next.signal);
+    });
+  }
+
+  private async fanOutToOtherWorkspaces(
+    entries: CloudVaultKeyEntry[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      const { fanOutPersonalKeysToWorkspaces, selectFanOutEntries } = await import(
+        "./vaultWorkspaceFanOut.js"
+      );
+      const personal = selectFanOutEntries(entries, this.allWorkspaceKeyNames);
+      if (personal.length === 0 || !this.isCurrent(signal)) return;
+      const { readActiveWorkspacePointer } = await import("../../core/utils/paprWorkspace.js");
+      const { getPaprUserId } = await import("../utils/paprUserId.js");
+      const { listMemberWorkspaceOrgIds } = await import("./vaultWorkspaceFanOut.js");
+      const orgIds = listMemberWorkspaceOrgIds({ userId: getPaprUserId() });
+      if (orgIds.length === 0) return;
+      const result = await fanOutPersonalKeysToWorkspaces({
+        gatewayPort: this.gatewayPort,
+        entries: personal,
+        activeOrgId: readActiveWorkspacePointer()?.organizationId,
+        orgIds,
+        signal,
+      });
+      if (!this.isCurrent(signal)) return;
+      this.state.workspaceFanOutFailures = result.failures;
+      if (result.pushed.length > 0) {
+        console.log(
+          `[VaultSync] Pushed ${personal.length} all-workspace key(s) to ${result.pushed.length} other workspace(s)`,
+        );
+      }
+      for (const f of result.failures) {
+        console.warn(
+          `[VaultSync] Workspace ${f.organizationId} refused all-workspace keys (${f.status}): ${f.error}`,
+        );
+      }
+    } catch (err) {
+      if (signal.aborted) return;
+      console.warn("[VaultSync] All-workspace key push failed:", (err as Error).message);
     }
   }
 

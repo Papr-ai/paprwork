@@ -1,13 +1,18 @@
 /** Pen's suggested groups while you review them: pure moves, applied only on "Use these groups". */
 import { GROUP_COLORS, type TabGroup } from "../../../lib/tabGroups";
 
-export interface DraftGroup { key: string; name: string; color: string; goal?: string; tabIds: string[] }
+export interface DraftGroup { key: string; name: string; color: string; goal?: string; why?: string; tabIds: string[] }
 export interface Draft { groups: DraftGroup[]; unsure: string[] }
 
 /** Server suggestion → draft with colors, Focus goals first (server order). */
-export function toDraft(s: { groups: Array<{ key: string; name: string; goal?: string; tabIds: string[] }>; unsure: string[] }): Draft {
+export function toDraft(s: { groups: Array<{ key: string; name: string; goal?: string; tabIds: string[] }>; unsure: string[] }, mine: TabGroup[] = []): Draft {
+  // Your groups keep their color; Pen's new ones take colors nobody uses yet.
+  const own = new Map(mine.map((g) => [g.id, g]));
+  const used = new Set(mine.map((g) => g.color));
+  const free = GROUP_COLORS.filter((c) => !used.has(c));
+  let n = 0;
   return {
-    groups: s.groups.map((g, i) => ({ ...g, color: GROUP_COLORS[i % GROUP_COLORS.length] })),
+    groups: s.groups.map((g) => ({ ...g, color: own.get(g.key)?.color ?? free[n++] ?? GROUP_COLORS[n % GROUP_COLORS.length] })),
     unsure: [...s.unsure],
   };
 }
@@ -30,8 +35,10 @@ export function moveDraft(d: Draft, tabId: string, to: string | null): { draft: 
 }
 
 /** Draft → saved groups (empty ones dropped; names trimmed). */
-export function fromDraft(d: Draft): TabGroup[] {
+export function fromDraft(d: Draft, mine: TabGroup[] = []): TabGroup[] {
+  const own = new Set(mine.map((g) => g.id));
   return d.groups
-    .filter((g) => g.tabIds.length)
-    .map((g, i) => ({ id: `g-${Date.now().toString(36)}-${i}`, name: g.name.trim() || "Untitled", color: g.color, tabIds: g.tabIds, ...(g.goal ? { goal: g.goal } : {}) }));
+    // Your own groups survive even if empty; Pen's empty suggestions are dropped.
+    .filter((g) => g.tabIds.length || own.has(g.key))
+    .map((g, i) => ({ id: own.has(g.key) ? g.key : `g-${Date.now().toString(36)}-${i}`, name: g.name.trim() || "Untitled", color: g.color, tabIds: g.tabIds, ...(g.goal ? { goal: g.goal } : {}) }));
 }

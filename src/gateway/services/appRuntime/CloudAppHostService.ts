@@ -3,6 +3,7 @@
  * Deploy standalone via cloud-app-host.ts (apps.papr.ai).
  */
 
+import { appExists, missingApp } from "./hostResponsePolicy.js";
 import { isPrivateAppPath } from "./privateAppPaths.js";
 import { randomUUID } from "node:crypto";
 import { proxyOAuthCallback } from "./oauthCallbackProxy.js";
@@ -3549,6 +3550,14 @@ export class CloudAppHostService {
       }
 
       const access = await this.resolveAccess(req);
+      const previewAsset = requestedPath === "opengraph-icon" ||
+        requestedPath === "opengraph-image" || requestedPath === CLOUD_APP_MANIFEST_PATH;
+      if (previewAsset && !access?.canRead &&
+          !(await appExists(runtimeAuth.namespaceId, runtimeAuth.slug))) {
+        missingApp(res);
+        return;
+      }
+      if (previewAsset) res.locals.responseKind = "app_preview";
       if (
         requestedPath === "opengraph-icon" ||
         requestedPath === "opengraph-image"
@@ -3622,7 +3631,7 @@ export class CloudAppHostService {
       await this.sendAppFile(req, res, runtimeAuth, requestedPath, access);
     } catch (err) {
       if (await respondIfSessionEnded(req, res, err, { html: isPublishedPageRequest(requestedPath) })) return;
-      res.status(500).send((err as Error).message);
+      res.status(500).send("Could not load app");
     }
   }
 
@@ -3640,6 +3649,12 @@ export class CloudAppHostService {
       runtimeAuth.slug,
       runtimeAuth.sessionToken,
     );
+    // Nothing published here at all (scanner paths like /_profiler/phpinfo/): 404.
+    // A private app the visitor can't resolve still gets its named sign-in page.
+    if (!published && !(await appExists(runtimeAuth.namespaceId, runtimeAuth.slug))) {
+      missingApp(res);
+      return;
+    }
     const meta = await resolveCloudAppPreviewMeta({
       runtimeAuth,
       publicBaseUrl,
@@ -3666,6 +3681,7 @@ export class CloudAppHostService {
     const brandTag = await getPublishedBrandStyleTag(
       runtimeAuth.namespaceId,
     ).catch(() => "");
+    res.locals.responseKind = "access_gate";
     res
       .status(200)
       .setHeader("Content-Type", "text/html; charset=utf-8")

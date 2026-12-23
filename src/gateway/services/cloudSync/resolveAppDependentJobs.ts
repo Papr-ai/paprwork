@@ -2,6 +2,7 @@
  * Resolve job folders that belong to a mini-app for cloud sync.
  */
 
+import * as fs from "fs";
 import * as path from "path";
 import { parseDataSourcesFile } from "../appDataSources.js";
 import { jobBelongsToApp, STANDALONE_APP_ID } from "../jobs/appIds.js";
@@ -71,6 +72,70 @@ function readDataSourceJobIds(paprDir: string, appId: string): readonly string[]
   );
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Job ids this computer deleted (data/.job-tombstones.json). */
+function readTombstonedJobIds(paprDir: string): ReadonlySet<string> {
+  return readDerivedFromFile<ReadonlySet<string>>(
+    path.join(paprDir, "data", ".job-tombstones.json"),
+    "jobTombstones",
+    (raw) => {
+      const ids = (JSON.parse(raw) as { removedJobIds?: unknown }).removedJobIds;
+      return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
+    },
+    new Set<string>(),
+  );
+}
+
+function isTrackCopy(paprDir: string, appId: string): boolean {
+  return readDerivedFromFile<boolean>(
+    path.join(paprDir, "apps", appId, "papr-cloud-lineage.json"),
+    "lineageIsTrack",
+    (raw) => (JSON.parse(raw) as { mode?: string }).mode === "track",
+    false,
+  );
+}
+
+const shippedDirCache = new Map<string, { signature: string; ids: readonly string[] }>();
+
+/**
+ * Jobs the app ships in its own jobs/ folder: jobs/{id}/job.json whose id is
+ * the folder name and whose appIds include the app. For a team copy this is
+ * what the publisher says belongs to the app, whatever the local job list says.
+ */
+export function readAppShippedJobIds(paprDir: string, appId: string): readonly string[] {
+  const dir = path.join(paprDir, "apps", appId, "jobs");
+  let signature: string;
+  try {
+    const st = fs.statSync(dir, { bigint: true });
+    signature = `${st.mtimeNs}:${st.ino}`;
+  } catch {
+    shippedDirCache.delete(dir);
+    return NO_JOB_IDS;
+  }
+  let entry = shippedDirCache.get(dir);
+  if (!entry || entry.signature !== signature) {
+    let names: string[] = [];
+    try {
+      names = fs.readdirSync(dir).filter((n) => UUID_RE.test(n));
+    } catch {
+      names = [];
+    }
+    entry = { signature, ids: Object.freeze(names.sort()) };
+    if (shippedDirCache.size > 2_000) shippedDirCache.clear();
+    shippedDirCache.set(dir, entry);
+  }
+  return entry.ids.filter((jobId) => {
+    const declared = readDerivedFromFile<{ id?: string; appIds?: string[] } | null>(
+      path.join(dir, jobId, "job.json"),
+      "shippedJobJson",
+      (raw) => JSON.parse(raw) as { id?: string; appIds?: string[] },
+      null,
+    );
+    return declared?.id === jobId && Array.isArray(declared.appIds) && declared.appIds.includes(appId);
+  });
+}
+
 /** Registry dbIds linked in app data-sources (require databases.json on web). */
 export function readDataSourceRegistryDbIds(paprDir: string, appId: string): string[] {
   const cached = readDerivedFromFile<readonly string[]>(
@@ -126,7 +191,13 @@ function expandJobPipeline(paprDir: string, seedJobIds: readonly string[]): stri
   return [...visited];
 }
 
-/** Job IDs linked to an app via data-sources, appIds, and dependency/runtime chains. */
+/**
+ * Job IDs linked to an app via data-sources, appIds, and dependency/runtime chains.
+ *
+ * A team copy (track) also owns every job its app ships in jobs/, and so does
+ * a publisher checkout (sourceAppId): the local job list is a cache that can
+ * miss them. Jobs this computer deleted are left out.
+ */
 export function resolveAppDependentJobIds(
   paprDir: string,
   appId: string,
@@ -134,6 +205,13 @@ export function resolveAppDependentJobIds(
 ): string[] {
   const resolveAppId = options?.sourceAppId ?? appId;
   const jobIds = new Set<string>(readDataSourceJobIds(paprDir, resolveAppId));
+
+  if (options?.sourceAppId || isTrackCopy(paprDir, resolveAppId)) {
+    const deleted = readTombstonedJobIds(paprDir);
+    for (const jobId of readAppShippedJobIds(paprDir, resolveAppId)) {
+      if (!deleted.has(jobId)) jobIds.add(jobId);
+    }
+  }
 
   const agentChatJobId = readAgentChatJobId(paprDir, resolveAppId);
   if (agentChatJobId) {

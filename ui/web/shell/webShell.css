@@ -1,0 +1,39 @@
+/* The Papr Work rail on apps.papr.ai pages: pinned to the left edge like the desktop window's,
+   the page beside it. No traffic lights to clear, so the first item sits near the top. */
+body.has-rail { padding-left: 96px; }
+.wrail { position: fixed; inset: 0 auto 0 0; height: 100vh; }
+.rail--web .rail__drag { height: 18px; -webkit-app-region: no-drag; }
+.rail--web button { font: inherit; }
+/* Before the bundle mounts, keep the empty rail the same color so nothing jumps. */
+.wrail:empty { background: #f6f7f9; }
+@media (prefers-color-scheme: dark) { .wrail:empty { background: #0c0f14; } }
+
+/* Apps (My apps / Discover): the sub-tabs header starts at the rail, not the window edge. */
+body.has-rail .top--rail { padding-left: clamp(16px, 4vw, 40px); }
+body.has-rail .top--rail .tabs { margin-left: 0; }
+/* Signed in there is no site footer: the rail is the navigation. */
+body.has-rail .foot { display: none; }
+
+/* Phones: the rail becomes a bar along the bottom, like a tab bar. */
+@media (max-width: 640px) {
+  body.has-rail { padding-left: 0; padding-bottom: 64px; }
+  .wrail { inset: auto 0 0 0; width: 100%; min-width: 0; max-width: none; height: 64px;
+    border-right: 0; border-top: 1px solid var(--sidebar-border); }
+  /* .wrail prefix: pages like /chat load the desktop Sidebar.css again after this file. */
+  .wrail .rail--web { flex-direction: row; justify-content: space-around; padding: 0 8px; }
+  .wrail .rail--web .rail__drag, .wrail .rail--web .rail__sep, .wrail .rail--web .rail__grow { display: none; }
+  .wrail .rail--web .rail-tip { display: none; }
+  .wrail .rail--web .rail-item--peek-bottom .rail-peek { left: auto; right: -8px; bottom: calc(100% + 8px); }
+}
+
+/* Phones: no hover, so the Chats peek is a sheet above the bar, opened by tapping Chats. */
+@media (max-width: 640px) {
+  .wrail .rail--web .rail-item--has-peek .rail-peek, .wrail .rail--web .rail-item--has-peek::after { display: none; }
+  .wrail .rail--web .rail-item--chats.is-open .rail-peek {
+    display: block; position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(72px + env(safe-area-inset-bottom));
+    width: auto; max-height: 60vh; opacity: 1; visibility: visible; pointer-events: auto; transform: none;
+  }
+}
+
+/* Focus and Settings have no site header under the rail, so they get the full height. */
+body.has-rail .fmain .fpage-shell { min-height: 100vh; }

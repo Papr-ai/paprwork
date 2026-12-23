@@ -261,6 +261,14 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
   ],
   zai: [
     {
+      id: "glm-5.4",
+      name: "GLM-5.4",
+      provider: "zai",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
+    },
+    {
       id: "glm-5.2",
       name: "GLM-5.2",
       provider: "zai",
@@ -307,6 +315,14 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
   ],
   openrouter: [
     {
+      id: "meta/muse-glimmer-1.5",
+      name: "Muse Glimmer 1.5",
+      provider: "openrouter",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
+    },
+    {
       id: "thinkingmachines/inkling-2-mini",
       name: "Inkling 2 Mini",
       provider: "openrouter",
@@ -347,14 +363,6 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
       supportsVision: true,
     },
     {
-      id: "qwen/qwen3.8-flash",
-      name: "Qwen3.8 Flash",
-      provider: "openrouter",
-      contextWindow: 1000000,
-      supportsThinking: true,
-      supportsVision: true,
-    },
-    {
       id: "minimax/minimax-m3",
       name: "MiniMax M3",
       provider: "openrouter",
@@ -377,6 +385,38 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
       contextWindow: 1048576,
       supportsThinking: true,
       supportsVision: false,
+    },
+    {
+      id: "qwen/qwen4-35b-a3b",
+      name: "Qwen4 35B",
+      provider: "openrouter",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
+    },
+    {
+      id: "minimax/minimax-m3.1-flash",
+      name: "MiniMax M3.1 Flash",
+      provider: "openrouter",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
+    },
+    {
+      id: "mistralai/mistral-5-flash",
+      name: "Mistral 5 Flash",
+      provider: "openrouter",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
+    },
+    {
+      id: "mistralai/mistral-5-nano",
+      name: "Mistral 5 Nano",
+      provider: "openrouter",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
     },
   ],
   moonshot: [
@@ -445,6 +485,14 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
       contextWindow: 262144,
       supportsThinking: false,
       supportsVision: false,
+    },
+    {
+      id: "muse-glimmer-1.5:latest",
+      name: "Muse Glimmer 1.5",
+      provider: "ollama",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
     },
     {
       id: "inkling-2-mini:latest",

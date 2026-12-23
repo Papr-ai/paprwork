@@ -53,6 +53,8 @@ export interface McpTracker {
   toolCalled(tool: string, ok: boolean, ms: number): void;
 }
 
+const mcpConnectedSeen = new Set<string>();
+
 export function mcpTracker(userId: string, client: McpClientName, connector: string, requestId?: string): McpTracker {
   const send = (event: string, props: Record<string, unknown>) => {
     if (process.env.MCP_TELEMETRY_ENABLED === "false") return;
@@ -62,9 +64,23 @@ export function mcpTracker(userId: string, client: McpClientName, connector: str
       /* telemetry never breaks a tool call */
     }
   };
+  const connectKey = `${userId}|${client}|${connector}`;
   return {
-    connected: () => send(TelemetryEvents.MCP_CONNECTED, {}),
-    toolCalled: (tool, ok, ms) =>
-      send(TelemetryEvents.MCP_TOOL_CALLED, { tool_name: mcpToolKind(tool) === "app_card" ? "app_card" : tool, tool_kind: mcpToolKind(tool), success: ok, duration_ms: Math.round(ms) }),
+    // Clients reconnect constantly; one connect per user/client/connector per process.
+    connected: () => {
+      if (mcpConnectedSeen.has(connectKey)) return;
+      if (mcpConnectedSeen.size > 10_000) mcpConnectedSeen.clear();
+      mcpConnectedSeen.add(connectKey);
+      send(TelemetryEvents.MCP_CONNECTED, {});
+    },
+    // Failures only: per-call success events were ~70K/month for 5 people.
+    toolCalled: (tool, ok, ms) => {
+      if (ok) return;
+      const kind = mcpToolKind(tool);
+      send(TelemetryEvents.MCP_TOOL_CALLED, {
+        tool_name: kind === "app_card" ? "app_card" : tool,
+        tool_kind: kind, success: false, duration_ms: Math.round(ms),
+      });
+    },
   };
 }

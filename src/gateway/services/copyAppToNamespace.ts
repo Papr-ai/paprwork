@@ -1265,8 +1265,15 @@ export async function syncAppJobsToTarget(
 
   const copiedJobIds: string[] = [];
   const skippedJobIds: string[] = [];
+  // Get updates keeps a job deleted here deleted: copying its folder back
+  // would make the deleted mark look stale. A fresh install lifts marks later.
+  const deletedHere =
+    input.syncScope === "jobs_and_code"
+      ? await (await import("./jobs/jobTombstones.js")).readJobTombstones(input.targetPaprHome)
+      : new Set<string>();
 
   for (const jobId of dependentJobIds) {
+    if (deletedHere.has(jobId)) continue;
     const sourceJobDir = await resolveSourceJobDirectory(
       input.sourcePaprHome,
       input.sourceAppId,

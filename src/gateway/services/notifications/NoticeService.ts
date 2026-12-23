@@ -321,6 +321,12 @@ export class NoticeService {
     return this.changedIf(r.changes);
   }
 
+  /** Clear a notice on this device only (never marked on the server): it landed in the wrong workspace. */
+  dropLocal(key: string): boolean {
+    return this.changedIf(this.db.prepare("UPDATE notices SET resolved_at=? WHERE key=? AND resolved_at IS NULL")
+      .run(new Date().toISOString(), key).changes);
+  }
+
   /** Clear every open notice in a group, e.g. all requests for one key name across chats. */
   resolveGroup(group: string): boolean {
     const keys = (this.db.prepare("SELECT key FROM notices WHERE resolve_group=? AND resolved_at IS NULL").all(group) as { key: string }[]).map((x) => x.key);
@@ -364,6 +370,11 @@ export class NoticeService {
 
   close(): void {
     this.db.close();
+  }
+
+  /** True while that thing is on screen with the window in front. */
+  isViewingOwner(kind: NoticeOwnerKind, id: string): boolean {
+    return this.isViewing(kind, id);
   }
 
   private isViewing(kind: NoticeOwnerKind, id: string): boolean {

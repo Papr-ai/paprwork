@@ -49,6 +49,23 @@ const REQUIRED_JOB_SDK_FILES = [
   "papr_platform_browser.py",
   "papr_db.py",
   "papr_files.py",
+  "papr_llm.py",
+  "papr_animation/__init__.py",
+  "papr_animation/drawing.py",
+  "papr_animation/encoder.py",
+  "papr_animation/layers.py",
+  "papr_animation/studio.py",
+  "papr_animation/plate.py",
+  "papr_animation/solid.py",
+  "papr_animation/solid_light.py",
+  "papr_animation/cinema/__init__.py",
+  "papr_animation/cinema/language.py",
+  "papr_animation/cinema/scene.py",
+  "papr_animation/cinema/runner.py",
+  "papr_animation/cinema/device.py",
+  "papr_animation/cinema/geometry.py",
+  "papr_animation/cinema/stage.py",
+  "papr_animation/cinema/worker.py",
 ];
 
 const appPath = process.argv[2];

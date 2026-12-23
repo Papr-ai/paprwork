@@ -43,9 +43,10 @@ function watchApp(sc) {
     w.busy = true;
     try {
       const v = (await request("tools/call", { name: "papr_app_version", arguments: ref }))?.structuredContent?.version;
-      if (watch !== w || v == null) return;
+      // A reply that lands while hidden is not a displayed version. Compare on resume.
+      if (watch !== w || document.hidden || v == null) return;
       const changed = w.v !== null && v !== w.v;
-      if (changed && !document.hidden) nest?.reload();
+      if (changed) nest?.reload();
       w.delay = changed || w.v === null ? 15000 : Math.min(w.delay * 2, 120000);
       w.v = v;
     } catch { w.delay = Math.min(w.delay * 2, 120000); }
@@ -60,7 +61,10 @@ function unwatch() { if (watch) { clearTimeout(watch.timer); watch = null; } }
 document.addEventListener("visibilitychange", () => {
   if (!watch) return;
   if (document.hidden) { clearTimeout(watch.timer); watch.hiddenAt = Date.now(); return; }
-  if (watch.hiddenAt && Date.now() - watch.hiddenAt > 30000) nest?.reload();
+  if (watch.hiddenAt && Date.now() - watch.hiddenAt > 30000) {
+    watch.v = null; // already reloading: the next check sets the baseline
+    nest?.reload();
+  }
   watch.hiddenAt = 0;
   watch.check();
 });
@@ -136,6 +140,11 @@ function collapse(sc, text) {
 }
 
 /** The app's own card, hosted here. Falls back to the generic frame if it doesn't start. */
+/** A nested app may only call tools for itself: any namespaceId/slug it sends must be its own. */
+function ownApp(params, app) {
+  const a = (params && params.arguments) || {};
+  return (a.namespaceId === undefined || a.namespaceId === app.namespaceId) && (a.slug === undefined || a.slug === app.slug);
+}
 async function nested(sc, text, opt = {}) {
   let html = "";
   try { html = (await request("tools/call", { name: "papr_card_html", arguments: { namespaceId: sc.namespaceId, slug: sc.slug, view: sc.card.view } }))?.structuredContent?.html || ""; } catch {}
@@ -160,6 +169,7 @@ async function nested(sc, text, opt = {}) {
       case "ui/request-display-mode": reply({ mode: opt.full ? "fullscreen" : "inline" }); return;
       case "ui/notifications/size-changed": if (opt.full) return; f.style.height = Math.ceil(m.params?.height || 0) + "px"; size(); return;
       default:
+        if (m.method === "tools/call" && !ownApp(m.params, sc)) { reply(null, "Not available here"); return; }
         if (m.id === undefined) { send({ method: m.method, params: m.params }); return; }
         try { reply(await request(m.method, m.params)); } catch (err) { reply(null, err?.message || err); }
     }

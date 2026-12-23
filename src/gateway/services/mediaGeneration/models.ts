@@ -1,7 +1,9 @@
+import { isOpenAICodexModel } from "../../utils/modelNormalizer.js";
 import type { MediaAuthContext } from "./mediaAuth.js";
 import { describeOpenAiMediaAuth } from "./mediaAuth.js";
 import type {
   ListMediaModelsResult,
+  MediaConstraints,
   MediaModelDefinition,
   ResolvedMediaModel,
 } from "./types.js";
@@ -127,14 +129,38 @@ function resolveOpenAiModel(
   return undefined;
 }
 
-export function resolveMediaModel(
+export function matchesMediaConstraints(
+  model: MediaModelDefinition,
+  { provider, kind }: MediaConstraints,
+): boolean {
+  return (
+    (provider === undefined || provider === model.provider) &&
+    (kind === undefined || kind === model.kind)
+  );
+}
+
+/** Resolve aliases and check the requested output before accessing credentials. */
+export function selectMediaModel(
   modelId: string,
-  ctx: MediaAuthContext,
-): { model?: ResolvedMediaModel; error?: string } {
+  constraints: MediaConstraints = {},
+): { model: MediaModelDefinition } | { error: string } {
   const model = getMediaModelById(modelId);
   if (!model) {
+    if (isOpenAICodexModel(modelId)) {
+      return {
+        error: `"${modelId}" is a chat model, not a media generator. It can write code to edit existing footage, but cannot produce new footage through generate_media. Ask before switching models.`,
+      };
+    }
     return {
       error: `Unknown model "${modelId}". Call list_media_models to see supported models.`,
+    };
+  }
+  if (!matchesMediaConstraints(model, constraints)) {
+    const requested = [constraints.provider, constraints.kind]
+      .filter(Boolean)
+      .join(" ");
+    return {
+      error: `"${model.id}" (${model.provider} ${model.kind}) does not match the requested ${requested}. No generation started. Do not switch providers or output types without approval.`,
     };
   }
   if (!model.implemented) {
@@ -144,7 +170,22 @@ export function resolveMediaModel(
         `Model "${model.id}" is not available in generate_media yet.`,
     };
   }
+  return { model };
+}
 
+export function resolveMediaModel(
+  modelId: string,
+  ctx: MediaAuthContext,
+): { model?: ResolvedMediaModel; error?: string } {
+  const selected = selectMediaModel(modelId);
+  if ("error" in selected) return selected;
+  return resolveMediaAuth(selected.model, ctx);
+}
+
+export function resolveMediaAuth(
+  model: MediaModelDefinition,
+  ctx: MediaAuthContext,
+): { model?: ResolvedMediaModel; error?: string } {
   const resolved =
     model.provider === "google"
       ? resolveGoogleModel(model, ctx)
@@ -181,11 +222,15 @@ function authPathLabel(model: ResolvedMediaModel): string {
   }
 }
 
-export function listMediaModels(ctx: MediaAuthContext): ListMediaModelsResult {
+export function listMediaModels(
+  ctx: MediaAuthContext,
+  constraints: MediaConstraints = {},
+): ListMediaModelsResult {
   const available: ListMediaModelsResult["available"] = [];
   const unavailable: ListMediaModelsResult["unavailable"] = [];
 
   for (const model of MEDIA_MODELS) {
+    if (!matchesMediaConstraints(model, constraints)) continue;
     if (!model.implemented) {
       unavailable.push({
         id: model.id,
@@ -227,6 +272,18 @@ export function listMediaModels(ctx: MediaAuthContext): ListMediaModelsResult {
     });
   }
 
+  if (!available.length && !unavailable.length) {
+    const provider = { openai: "OpenAI", google: "Google" };
+    const target = [
+      constraints.provider && provider[constraints.provider],
+      constraints.kind,
+    ].filter(Boolean).join(" ");
+    return {
+      available,
+      unavailable,
+      unsupportedReason: `Papr Work has no ${target || "media"} generator registered. This is not a missing key. Ask before changing providers or output types.`,
+    };
+  }
   return { available, unavailable };
 }
 

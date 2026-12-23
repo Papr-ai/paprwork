@@ -41,6 +41,11 @@ export interface McpCaller {
   workspaceId?: string;
   /** What first sign-in created ("workspace", "organization", "namespace"), if anything. */
   provisioned?: string[];
+  /**
+   * Drop the cached session and ask memory again. Used once after memory answers 401 with this
+   * session: it was replaced or revoked, not the person's sign-in (2026-12-19).
+   */
+  refresh?: () => Promise<McpCaller>;
 }
 
 export function callerFromClaims(claims: JWTPayload): McpCaller {
@@ -78,7 +83,13 @@ export function createAuth0Verifier(cfg: McpEndpointConfig, exchange?: McpSessio
         throw invalidToken("Invalid or expired Papr token");
       }
       const subject = String(payload.sub ?? "");
-      const caller = exchange ? { ...(await exchange(token, payload.exp)), subject } : callerFromClaims(payload);
+      const caller: McpCaller = exchange ? { ...(await exchange(token, payload.exp)), subject } : callerFromClaims(payload);
+      if (exchange) {
+        caller.refresh = async () => {
+          exchange.forget?.(token);
+          return { ...(await exchange(token, payload.exp)), subject };
+        };
+      }
       const scope = typeof payload.scope === "string" ? payload.scope : "";
       return {
         token,

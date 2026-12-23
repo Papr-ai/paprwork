@@ -18,6 +18,7 @@ import { goalFor } from "./useNeedsUi";
 import { onePlan, pickPlan, unplanned } from "./asks";
 import { PlanRest, PlanTop } from "./PlanSection";
 import { ReadoutsDue } from "./Readouts";
+import { ClearDay } from "./ClearDay";
 import type { useBrief } from "./useBrief";
 import type { FocusData } from "./useFocusData";
 import type { FocusFeed } from "../focusBridge";
@@ -34,7 +35,7 @@ interface Props {
   week?: ReactNode;
 }
 
-export function TodayView({ b, d, feed, ui, onReview, openAsks, acts = [], week = null }: Props) {
+export function TodayView({ b, d, feed, ui, onReview, openAsks, openGoals, acts = [], week = null }: Props) {
   const menu = useMenu();
   const today = b.idx === 0;
   const brief = b.brief;
@@ -43,12 +44,14 @@ export function TodayView({ b, d, feed, ui, onReview, openAsks, acts = [], week 
   // Waiting on and Decisions live in All tasks (Waiting on / To do), not as brief sections.
   const { sections: noWait } = today ? pickWaiting(pickDecisions(brief?.sections ?? []).sections) : { sections: brief?.sections ?? [] };
   const { priorities, sections } = pickPlan(noWait);
-  const plan = onePlan(priorities, today ? feed.asks : [], brief?.date && !brief.stale ? brief.date : todayKey());
+  const plan = onePlan(priorities, today ? feed.todayAsks : [], brief?.date && !brief.stale ? brief.date : todayKey());
   // Pen can't go on until you act (an approval, a key): pinned above the plan.
   const blockers = today ? feed.needs.filter((n) => n.urgent) : [];
   // Notices that aren't asks (asks are ranked into the plan / All tasks) and aren't blockers.
   const updates = today ? feed.needs.filter((n) => !n.urgent && !n.mention) : [];
-  const more = today ? unplanned(feed.asks, plan) : [];
+  const more = today ? unplanned(feed.todayAsks, plan) : [];
+  // Today and nothing needs you: say so instead of leaving the page blank under the hero.
+  const clear = today && !b.isSample && !b.error && !blockers.length && !plan.length && !(more.length + updates.length + acts.length);
 
 
   return (
@@ -58,13 +61,14 @@ export function TodayView({ b, d, feed, ui, onReview, openAsks, acts = [], week 
         {b.error ? <LoadErrorBanner message={b.error} />
           : b.isSample ? <SampleBanner busy={b.generating} onGenerate={() => void b.generate()} />
           : brief?.stale && today ? <StaleBanner date={brief.date} busy={b.generating} onGenerate={() => void b.generate()} /> : null}
-        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.asks.length + feed.needs.filter((n) => !n.mention).length, waiting: splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0), later: feed.later.length } : null} /> : null}
+        {brief ? <BriefHero hero={brief.hero} live={today && !b.isSample ? { need: feed.count, waiting: splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0), later: feed.later.length } : null} /> : null}
       </header>
       {today && !b.isSample ? week : null}
       {today && !b.isSample ? <ReadoutsDue /> : null}
       {blockers.map((i) => <NeedHero key={i.key} i={i} feed={feed} ui={ui} goal={goalFor(i, d.three)} menu={menu} />)}
       {plan[0] ? <PlanTop top={plan[0]} feed={feed} ui={ui} menu={menu} onReview={onReview} /> : null}
       <PlanRest rest={plan.slice(1)} feed={feed} ui={ui} onReview={onReview} />
+      {clear ? <ClearDay waiting={splitWaiting(feed.waiting).live.length + (feed.theirTurn?.length ?? 0)} openGoals={openGoals} /> : null}
       {today && more.length + updates.length + acts.length ? (
         // Everything else that needs you, one line: asks from people not in today's plan, and items from apps and Papr.
         <button type="button" className="hneed-note hplan-more" onClick={openAsks}>

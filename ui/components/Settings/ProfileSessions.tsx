@@ -29,7 +29,9 @@ function detail(s: Session): string {
 // This app knows what it is, even when its sign-in predates device names on the server.
 const OS = typeof navigator === "undefined" ? "" : /Mac/i.test(navigator.platform || navigator.userAgent) ? "Mac"
   : /Win/i.test(navigator.platform || navigator.userAgent) ? "Windows" : "Linux";
-export const thisAppLabel = () => `Papr for ${OS || "desktop"}`;
+/** apps.papr.ai sets this: the session in use is this browser, not the desktop app. */
+export const sessionsEnv = { web: false };
+export const thisAppLabel = () => (sessionsEnv.web ? "This browser" : `Papr for ${OS || "desktop"}`);
 const labelOf = (s: Session) => (s.current ? thisAppLabel() : s.label);
 
 async function ask<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {

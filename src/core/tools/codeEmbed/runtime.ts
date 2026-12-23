@@ -101,6 +101,7 @@ export class CodeEmbedRuntime {
   private refreshedAt = new Map<string, number>();
   private roots = new Set<string>();
   private loop: NodeJS.Timeout | null = null;
+  private waitingForSync = false;
   private syncedAt = 0;
   /** Why background indexing is paused right now (battery, heat, memory), null when it runs. Search is never paused. */
   private paused: string | null = null;
@@ -567,9 +568,11 @@ export class CodeEmbedRuntime {
 
   /** Background: embed pending files a few at a time, then sync vectors to the cloud. One loop at a time. */
   private kick(now = false): void {
-    if (this.loop && !now) return;
+    if (this.loop && !now && !this.waitingForSync) return;
+    this.waitingForSync = false;
     if (this.loop) clearTimeout(this.loop);
     const tick = async () => {
+      this.waitingForSync = false;
       try {
         if (this.tier === "cloud") {
           // No model here: send the text of files the cloud lacks; the server embeds them (papr-embed-code-1-0.6b).
@@ -582,21 +585,26 @@ export class CodeEmbedRuntime {
         }
         const pids = () => [this.emb, this.base].map((e) => (e as { pid?: number } | null)?.pid).filter((p): p is number => !!p);
         const cpu = () => pids().reduce((s, p) => s + (cpuSeconds(p) ?? 0), 0);
-        const c0 = cpu(), w0 = Date.now(), chunks0 = this.store.stats().chunks;
+        const c0 = cpu(), w0 = Date.now(), chunks0 = this.store.chunkCount();
         const r = await this.indexer.embedPending(4);
         if (r.embedded > 0) {
-          const wall = (Date.now() - w0) / 1000, made = this.store.stats().chunks - chunks0;
+          const wall = (Date.now() - w0) / 1000, made = this.store.chunkCount() - chunks0;
           this.indexCpu.addBatch(cpu() - c0, wall);
           if (made > 0) this.chunkSamples.add((wall * 1000) / made);
         }
-        // Quarantined blobs are not pending on device: counting them would spin this loop forever.
-        const pending = this.tier === "local" ? this.indexer.localPending().length : this.store.pendingBlobs().length;
+        if (this.closed) { this.loop = null; return; }
         if ((this.tier as EmbedTier) === "cloud") {
           this.loop = setTimeout(tick, 0); // the local tier just turned off (crashes): carry on in the cloud
           return;
         }
-        if (r.embedded > 0) this.syncDirty = true;
-        if (r.embedded > 0 || (pending > 0 && r.skipped === null)) {
+        if (r.embedded > 0) {
+          this.syncDirty = true;
+          this.loop = setTimeout(tick, TICK_MS);
+          return;
+        }
+        // Do not spin on persisted, stale or empty sources. A refresh/write kicks us again.
+        const pending = this.tier === "local" ? this.indexer.runnableLocal().length : 0;
+        if (pending > 0 && r.skipped === null) {
           this.loop = setTimeout(tick, TICK_MS);
           return;
         }
@@ -616,6 +624,7 @@ export class CodeEmbedRuntime {
         } else if (pending === 0 && syncOn && this.syncDirty) {
           // New vectors, a failed sync, or deletes still queued: come back when the sync window opens, instead of
           // waiting for the next file change or grep to restart the loop.
+          this.waitingForSync = true;
           this.loop = setTimeout(tick, Math.max(1_000, SYNC_EVERY_MS - (Date.now() - this.syncedAt)));
           this.loop.unref?.();
         } else {
@@ -630,18 +639,40 @@ export class CodeEmbedRuntime {
   }
 
   /** On-device (or cloud-tier) semantic hits for a query in one root, within budgetMs. [] when not ready. */
-  async search(root: string, query: string, opts: { limit?: number; budgetMs?: number } = {}): Promise<{ tier: EmbedTier; hits: DeviceHit[] }> {
+  async search(root: string, query: string, opts: { limit?: number; budgetMs?: number; waitForReady?: boolean } = {}): Promise<{ tier: EmbedTier; hits: DeviceHit[]; pending?: "warming" | "timeout" | "unavailable" }> {
     this.touch(root);
+    const deadline = Date.now() + (opts.budgetMs ?? 2_000);
     if (this.tier === "local" && !this.emb) {
-      void this.embedder();
-      return { tier: "local", hits: [] };
+      const loading = this.embedder();
+      // Ordinary grep never waits. Explicit search reuses the in-flight load within its own budget.
+      if (!opts.waitForReady) return { tier: "local", hits: [], pending: "warming" };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const ready = await Promise.race([
+          loading,
+          new Promise<undefined>((resolve) => {
+            timer = setTimeout(() => resolve(undefined), Math.max(0, deadline - Date.now()));
+          }),
+        ]);
+        if (!ready) return { tier: this.tier, hits: [], pending: ready === undefined ? "warming" : "unavailable" };
+      } finally {
+        clearTimeout(timer);
+      }
     }
     if (this.tier === "off") return { tier: "off", hits: [] };
     const t0 = Date.now();
+    if (opts.waitForReady && t0 >= deadline) return { tier: this.tier, hits: [], pending: "timeout" };
     const work = this.indexer.search(query, { root, limit: opts.limit ?? 10 }).then((r) => { this.querySamples.add(Date.now() - t0); return r; });
-    const timeout = new Promise<null>((r) => setTimeout(() => r(null), opts.budgetMs ?? 2_000).unref?.());
-    const res = await Promise.race([work.catch(() => null), timeout]);
-    if (!res) return { tier: this.tier, hits: [] };
+    const timeout = new Promise<null>((r) => setTimeout(() => r(null), Math.max(0, deadline - t0)).unref?.());
+    const res = await Promise.race([work.catch(() => undefined), timeout]);
+    if (!res) {
+      return { tier: this.tier, hits: [], pending: res === null ? "timeout" : "unavailable" };
+    }
+    // When the model has loaded but the local manifest is still being embedded,
+    // an empty automatic search is not evidence that the query had no matches.
+    if (!opts.waitForReady && res.tier === "local" && !res.hits.length && this.store.hasPendingForRoot(root)) {
+      return { tier: "local", hits: [], pending: this.paused ? "unavailable" : "warming" };
+    }
     return { tier: res.tier, hits: res.hits.map((h) => ({ path: h.path, score: h.score, lineStart: h.lineStart, lineEnd: h.lineEnd })) };
   }
 
@@ -690,7 +721,7 @@ export function projectIdFromPath(p: string): string | undefined {
  * On-device hits for a grep inside one Papr app/job, as root-relative paths. Never throws; [] when the path names no
  * project, the runtime is off, or the model is not ready yet (it starts downloading/loading in the background).
  */
-export async function deviceHitsForGrep(grepPath: string, query: string, budgetMs = 2_000): Promise<{ tier: EmbedTier | "disabled"; backend: string; hits: DeviceHit[] }> {
+export async function deviceHitsForGrep(grepPath: string, query: string, budgetMs = 2_000): Promise<{ tier: EmbedTier | "disabled"; backend: string; hits: DeviceHit[]; pending?: "warming" | "timeout" | "unavailable" }> {
   const none = { tier: "disabled" as const, backend: "none", hits: [] };
   try {
     const roots = await import("../../utils/paprRoot.js");
@@ -698,13 +729,19 @@ export async function deviceHitsForGrep(grepPath: string, query: string, budgetM
     const ctx = contextEnabled() ? contextRootFor(grepPath, roots.getPaprRoot()) : undefined;
     const projectId = ctx ? undefined : projectIdFromPath(grepPath);
     if (!ctx && !projectId) return (await import("./repoGrep.js")).repoHitsForGrep(grepPath, query, budgetMs);
-    const root = ctx && fs.existsSync(ctx) ? ctx : projectId ? [roots.getPaprAppsRoot(), roots.getPaprJobsRoot()].map((r) => path.join(r, projectId)).find((r) => fs.existsSync(r)) : undefined;
+    const normalized = grepPath.replace(/\\/g, "/");
+    const projectRoots = /\/jobs\//i.test(normalized) ? [roots.getPaprJobsRoot()]
+      : /\/apps\//i.test(normalized) ? [roots.getPaprAppsRoot()]
+      : [roots.getPaprAppsRoot(), roots.getPaprJobsRoot()];
+    const root = ctx && fs.existsSync(ctx) ? ctx : projectId
+      ? projectRoots.map((r) => path.join(r, projectId)).find((r) => fs.existsSync(r))
+      : undefined;
     if (!root) return none;
     const rt = await getCodeEmbedRuntime();
     if (!rt) return none;
     // 20: the formula ranks the first 10, Jev reranks up to 20 (codeJevRerank.ts).
     const r = await rt.search(root, query, { limit: 20, budgetMs });
-    return { tier: r.tier, backend: rt.backend, hits: r.hits };
+    return { tier: r.tier, backend: rt.backend, hits: r.hits, ...(r.pending ? {pending:r.pending} : {}) };
   } catch {
     return none;
   }

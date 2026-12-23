@@ -42,3 +42,45 @@ describe("proxy consent", () => {
     expect(decide(s, t0 + 100 * REMIND_MS)).toMatchObject({ allow: true, notify: null });
   });
 });
+
+describe("chat asks before spending", () => {
+  const setup = async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const path = await import("node:path");
+    process.env.PAPR_HOME = mkdtempSync(path.join(tmpdir(), "proxy-chat-"));
+    const { vi } = await import("vitest");
+    vi.resetModules();
+    const m = await import("./proxyConsent.js");
+    m.resetChatConsentForTests();
+    return m;
+  };
+
+  it("asks until you answer; a one-time yes covers only that chat, until the reset", async () => {
+    const m = await setup();
+    expect(await m.chatCreditsDecision("c1", t0)).toBe("ask");
+    m.allowChatOnce("c1", t0 + 1000, t0);
+    expect(await m.chatCreditsDecision("c1", t0 + 1)).toBe("credits");
+    expect(await m.chatCreditsDecision("c2", t0 + 1)).toBe("ask");
+    expect(await m.chatCreditsDecision("c1", t0 + 1000)).toBe("ask");
+  });
+
+  it("a yes with no reset time lasts CHAT_YES_DEFAULT_MS; Stop ends it now", async () => {
+    const m = await setup();
+    m.allowChatOnce("c1", undefined, t0);
+    expect(await m.chatCreditsDecision("c1", t0 + m.CHAT_YES_DEFAULT_MS - 1)).toBe("credits");
+    m.stopChatCredits("c1");
+    expect(await m.chatCreditsDecision("c1", t0 + 1)).toBe("ask");
+  });
+
+  it("Settings wins: Use Papr credits runs, Stop refuses, Ask goes back to asking", async () => {
+    const m = await setup();
+    await m.answerProxyConsent("allow");
+    expect(await m.chatCreditsDecision("c1")).toBe("credits");
+    await m.answerProxyConsent("block");
+    expect(await m.chatCreditsDecision("c1")).toBe("no");
+    const s = await m.answerProxyConsent("ask");
+    expect(s).toMatchObject({ status: "ask", reminders: 0 });
+    expect(await m.chatCreditsDecision("c1")).toBe("ask");
+  });
+});

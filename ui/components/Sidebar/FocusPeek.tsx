@@ -8,7 +8,7 @@ import { openFocusAsks } from "../Focus/page/focusNav";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getGatewayHttpBase } from "../../utils/gatewayHttpBase";
 import { RailIcons } from "./railIcons";
-import { useNeedsYou } from "../../stores/useNeedsYou";
+import { useNeedsToday } from "../../stores/useNeedsYou";
 import { openNoticeOwner } from "../../stores/noticeOs";
 import { MentionPill } from "../common/mentionPill";
 import type { Notice } from "../../../src/core/types/notices";
@@ -108,25 +108,27 @@ interface FocusPeekProps {
 export function FocusPeek({ status, onOpen }: FocusPeekProps) {
   const { state, refresh } = useFocusState();
   const three = state?.three ?? [];
-  const { needs } = useNeedsYou();
+  // count = Pen's badge = Today's "N need you"; "more" is everything after the one shown.
+  const { needs, count } = useNeedsToday();
+  const shown = needs.length ? 1 : 0;
   return (
     <div className="focus-peek" onMouseEnter={() => void refresh()} onFocus={() => void refresh()}>
       <header className="rail-peek__header">
         <b>Focus</b>
         <span>{status}</span>
       </header>
-      {needs.length ? (
+      {count ? (
         <div className="focus-peek__needs">
           {/* One thing, not a truncated list: the top item, then the rest is one tap away in Focus. */}
-          <button type="button" role="menuitem" className="focus-peek__need" onClick={() => openNoticeOwner(needs[0].owner, needs[0].key)}
+          {needs[0] ? <button type="button" role="menuitem" className="focus-peek__need" onClick={() => openNoticeOwner(needs[0].owner, needs[0].key)}
             title={[needs[0].title, needs[0].body].filter(Boolean).join(" · ")}>
             <i aria-hidden="true" />
             <span className="focus-peek__title">{shortTitle(peekParts(needs[0]).title, 34)}</span>
             {peekParts(needs[0]).from ? <MentionPill name={peekParts(needs[0]).from!} /> : null}
-          </button>
-          {needs.length > 1 ? (
+          </button> : null}
+          {count > shown ? (
             <button type="button" role="menuitem" className="focus-peek__more" onClick={() => { onOpen(); openFocusAsks(); }}>
-              {needs.length - 1} more need you
+              {count - shown} more need you
             </button>
           ) : null}
         </div>

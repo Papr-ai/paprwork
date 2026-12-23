@@ -6,6 +6,7 @@
  * crawlable page (/discover/{ns}/{slug}), plus sitemap.xml and robots.txt.
  * Signed-in visitors also get a "My apps" tab (their publishes + apps shared with them).
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,8 @@ import { getMemoryServerBaseUrl } from "../../utils/cloudApiClient.js";
 import { getCloudAppHostKey, runtimeFetch } from "./memoryRuntimeClient.js";
 import { getCloudAppPublicBaseUrl } from "./CloudAppPreviewService.js";
 import { registerFocusRoutes } from "./cloudAppFocusRoutes.js";
+import { registerSettingsRoutes } from "./cloudAppSettingsRoutes.js";
+import { registerChatRoutes } from "./cloudAppChatRoutes.js";
 import { registerBuildRoutes } from "./cloudAppBuildPage.js";
 import { FAVICON_SVG, buildDiscoverHtml, buildRobotsTxt, buildSitemapXml, type DiscoverView } from "./cloudAppDiscoverHtml.js";
 
@@ -156,30 +159,57 @@ function loadAsset(file: string): Buffer | null {
   return buf;
 }
 
-/** The Focus bundle from scripts/build-focus-web.mjs. Read once; a missing bundle is a 404, not a crash. */
-function loadFocusAsset(file: string): Buffer | null {
-  const key = `focus-web/${file}`;
+/** The Focus / Settings bundles (scripts/build-*-web.mjs). Read once; a missing bundle is a 404, not a crash. */
+function loadWebAsset(dir: "focus-web" | "settings-web", file: string): Buffer | null {
+  const key = `${dir}/${file}`;
   if (assetCache.has(key)) return assetCache.get(key)!;
   const here = path.dirname(fileURLToPath(import.meta.url));
   let buf: Buffer | null = null;
-  for (const p of [path.join(here, "../../../resources/focus-web", file), path.join(process.cwd(), "dist/resources/focus-web", file)]) {
+  for (const p of [path.join(here, "../../../resources", dir, file), path.join(process.cwd(), "dist/resources", dir, file)]) {
     try { buf = fs.readFileSync(p); break; } catch { /* next */ }
   }
   assetCache.set(key, buf);
   return buf;
 }
 
+/** Short content hash for a bundle, so its URL changes with every build. */
+const assetHashes = new Map<string, string>();
+function assetHash(dir: "focus-web" | "settings-web", file: string): string | null {
+  const key = `${dir}/${file}`;
+  if (assetHashes.has(key)) return assetHashes.get(key)!;
+  const buf = loadWebAsset(dir, file);
+  const h = buf ? createHash("sha256").update(buf).digest("hex").slice(0, 12) : null;
+  if (h) assetHashes.set(key, h);
+  return h;
+}
+
+/**
+ * Stamp /focus/_, /settings/_ and /chat/_ bundle URLs with ?v=<content hash>. A deploy changes the
+ * URL, so an open tab picks up the new code on its next load instead of up to 5 minutes later.
+ */
+export function versionAssetUrls(html: string, hash: (dir: "focus-web" | "settings-web", file: string) => string | null = assetHash): string {
+  return html.replace(/(["'])\/(focus|settings|chat)\/_\/([a-z]+\.(?:js|css))\1/g, (all, q, route, file) => {
+    const h = hash(route === "focus" ? "focus-web" : "settings-web", file);
+    return h ? `${q}/${route}/_/${file}?v=${h}${q}` : all;
+  });
+}
+
+/** Stamped URL: never changes, cache for a year. Bare URL: check every time. */
+function assetCacheHeader(req: Request): string {
+  return typeof req.query.v === "string" && /^[a-f0-9]{12}$/.test(req.query.v) ? "public, max-age=31536000, immutable" : "no-cache";
+}
+
 export function registerDiscoverRoutes(app: Express, session: DiscoverSessionReader): void {
   const render = async (req: Request, res: Response, view: DiscoverView, focus?: { ns: string; slug: string }) => {
     try {
       const sessionToken = session.getSessionToken(req);
-      if ((view === "mine" || view === "focus") && !focus && !sessionToken) {
-        res.redirect(302, `/auth/login?returnTo=${encodeURIComponent(view === "mine" ? "/my-apps" : "/")}`);
+      if ((view === "mine" || view === "focus" || view === "settings" || view === "chat") && !focus && !sessionToken) {
+        res.redirect(302, `/auth/login?returnTo=${encodeURIComponent(view === "mine" ? "/my-apps" : view === "settings" ? "/settings" : view === "chat" ? "/chat" : "/")}`);
         return;
       }
       const [apps, mine, profile] = await Promise.all([
-        view === "focus" ? Promise.resolve([] as DiscoverEntry[]) : fetchDiscoverEntries(),
-        sessionToken && view !== "focus" ? fetchMyApps(sessionToken) : Promise.resolve(null),
+        view === "focus" || view === "settings" || view === "chat" ? Promise.resolve([] as DiscoverEntry[]) : fetchDiscoverEntries(),
+        sessionToken && view !== "focus" && view !== "settings" && view !== "chat" ? fetchMyApps(sessionToken) : Promise.resolve(null),
         sessionToken ? fetchDiscoverProfile(sessionToken) : Promise.resolve({} as DiscoverProfile),
       ]);
       let focused: DiscoverEntry | undefined;
@@ -197,7 +227,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
         "Cache-Control",
         sessionToken ? "private, no-store" : "public, max-age=60, stale-while-revalidate=300",
       );
-      res.send(
+      res.send(versionAssetUrls(
         buildDiscoverHtml({
           view,
           apps,
@@ -212,7 +242,7 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
           avatarUrl: profile.avatarUrl,
           publicBaseUrl: getCloudAppPublicBaseUrl(req),
         }),
-      );
+      ));
     } catch (err) {
       res.status(500).send((err as Error).message);
     }
@@ -223,13 +253,40 @@ export function registerDiscoverRoutes(app: Express, session: DiscoverSessionRea
   app.get("/focus", (_req, res) => res.redirect(302, "/"));
   app.get("/focus/_/:file", (req, res) => {
     const file = String(req.params.file ?? "");
-    const buf = /^focus\.(js|css)$/.test(file) ? loadFocusAsset(file) : null;
+    const buf = /^focus\.(js|css)$/.test(file) ? loadWebAsset("focus-web", file) : null;
     if (!buf) { res.status(404).end(); return; }
     res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
-    res.setHeader("Cache-Control", "public, max-age=300");
+    res.setHeader("Cache-Control", assetCacheHeader(req));
     res.send(buf);
   });
   registerFocusRoutes(app, session);
+  app.get("/settings", (req, res) => void render(req, res, "settings"));
+  app.get("/settings/_/:file", (req, res) => {
+    const file = String(req.params.file ?? "");
+    const buf = /^(settings|shell)\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
+    if (!buf) { res.status(404).end(); return; }
+    res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
+    res.setHeader("Cache-Control", assetCacheHeader(req));
+    res.send(buf);
+  });
+  registerSettingsRoutes(app, session);
+  app.get("/chat", (req, res) => void render(req, res, "chat"));
+  // Images the desktop chat CSS references (/images/light-drop1.png …): copied at build time.
+  app.get("/images/:file", (req, res) => {
+    const file = String(req.params.file);
+    const buf = /^[A-Za-z0-9._-]+\.(png|svg|jpe?g|webp)$/.test(file) ? loadWebAsset("settings-web", `images/${file}`) : null;
+    if (!buf) { res.status(404).end(); return; }
+    res.type(file.split(".").pop() as string).setHeader("Cache-Control", "public, max-age=3600").send(buf);
+  });
+  app.get("/chat/_/:file", (req, res) => {
+    const file = String(req.params.file ?? "");
+    const buf = /^chat\.(js|css)$/.test(file) ? loadWebAsset("settings-web", file) : null;
+    if (!buf) { res.status(404).end(); return; }
+    res.type(file.endsWith(".js") ? "text/javascript" : "text/css");
+    res.setHeader("Cache-Control", assetCacheHeader(req));
+    res.send(buf);
+  });
+  registerChatRoutes(app, session);
   registerBuildRoutes(app, session); // /build/:runId, before /:ns/:slug
   app.get("/discover", (req, res) => void render(req, res, "discover"));
   app.get("/my-apps", (req, res) => void render(req, res, "mine"));

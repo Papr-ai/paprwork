@@ -127,7 +127,8 @@ export function createFindToolsTool(deps: DeferredToolAccessDeps): UnknownTool {
         matches: scored.map((e) => toolWirePayload(e.id, e.tool)),
         message:
           `Execute any of these with run_deferred_tool({ tool_name, ` +
-          `arguments }). Their schemas are given in full above.`,
+          `arguments: { ... } }) — or put the fields directly beside ` +
+          `tool_name. Their schemas are given in full above.`,
       };
     },
   });
@@ -145,6 +146,29 @@ export function deferredToolNameFromExecuteInput(
   return typeof name === "string" && name.length > 0 ? name : undefined;
 }
 
+/**
+ * The deferred tool's own arguments, from either call shape.
+ *
+ * 1. `arguments` is an object → use it exactly as before. Every model that
+ *    works today sends this, so its path is unchanged.
+ * 2. Otherwise → every top-level field except `tool_name` and `arguments`.
+ *
+ * Validation against the real tool's schema runs after this either way.
+ */
+export function deferredToolArgsFromInput(
+  input: unknown,
+): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const { tool_name: _name, arguments: wrapped, ...rest } = input as Record<
+    string,
+    unknown
+  >;
+  if (wrapped && typeof wrapped === "object" && !Array.isArray(wrapped)) {
+    return wrapped as Record<string, unknown>;
+  }
+  return rest;
+}
+
 export function createRunDeferredTool(
   deps: DeferredToolAccessDeps,
 ): UnknownTool {
@@ -154,19 +178,43 @@ export function createRunDeferredTool(
       "Execute a tool whose schema was not included in this request. Use " +
       "find_tools first to read its argument schema. Do not use this for " +
       "tools you can already see — call those directly.",
-    inputSchema: z.object({
-      tool_name: z.string().min(1).describe("Exact tool name from find_tools."),
+    // Loose object: a model may put the tool's fields in `arguments` (the
+    // documented shape) or directly beside `tool_name`. Some OpenRouter models
+    // (Inkling) only produce the second shape reliably. See
+    // `deferredToolArgsFromInput`.
+    inputSchema: z.looseObject({
+      // Optional in the schema only so a call that forgets it reaches the
+      // check in execute (which names the deferred tools) instead of failing
+      // the SDK's validation with an error the model can't act on. Seen with
+      // Inkling, which sent `arguments` without `tool_name`.
+      tool_name: z
+        .string()
+        .optional()
+        .describe("Required. Exact tool name from find_tools."),
       arguments: z
         .record(z.string(), z.unknown())
-        .describe("Arguments object matching that tool's schema."),
+        .optional()
+        .describe(
+          "Arguments object matching that tool's schema. You may instead put " +
+            "the tool's fields directly beside tool_name.",
+        ),
     }),
     execute: async (inputData: UnknownTool) => {
       const args = (inputData?.context ?? inputData ?? {}) as {
         tool_name?: string;
-        arguments?: Record<string, unknown>;
       };
-      const name = String(args.tool_name ?? "");
-      const toolArgs = args.arguments ?? {};
+      const name = String(args.tool_name ?? "").trim();
+      const toolArgs = deferredToolArgsFromInput(args);
+      if (!name) {
+        const deferred = deps.listDeferredToolIds();
+        return {
+          success: false,
+          error:
+            `tool_name is missing. Call run_deferred_tool again with ` +
+            `tool_name set to the exact tool you want and the same arguments. ` +
+            `Deferred tools in this request: ${deferred.join(", ") || "(none)"}.`,
+        };
+      }
       const startedMs = performance.now();
       console.log(`[DeferredTool] ${name} starting`);
       try {

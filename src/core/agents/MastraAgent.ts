@@ -126,11 +126,11 @@ export class MastraAgent {
         // Configure provider options for reasoning models
         const providerOptions: Record<string, unknown> = {};
         if (config.provider === "openai" && config.reasoning?.effort) {
-          const { toOpenAIReasoningEffort } = await import(
+          const { openAIReasoningOptions } = await import(
             "../../gateway/utils/modelNormalizer.js"
           );
           providerOptions.openai = {
-            reasoningEffort: toOpenAIReasoningEffort(
+            ...openAIReasoningOptions(
               config.reasoning.effort,
               config.model,
             ),

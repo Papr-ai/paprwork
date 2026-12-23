@@ -142,6 +142,11 @@ import {
   type WrapUpOutcome,
   type WrapUpRetryResult,
 } from "./agent/finalReplyGuarantee.js";
+import { isUsageLimitError } from "./agent/providerErrorMessage.js";
+import {
+  MAX_IDENTICAL_FAILED_CALLS,
+  trailingFailedRepeat,
+} from "./agent/toolRepetitionKey.js";
 import { addTurnUsage } from "./agent/turnUsageAccounting.js";
 import { yieldOrReleaseLease } from "./agent/agentStreamConcurrency.js";
 import {
@@ -172,7 +177,7 @@ import {
   readFreshLiveTurn,
   updateLiveTurn,
 } from "./agent/liveTurn.js";
-import { RATE_LIMIT_EXHAUSTED_ERROR_CODE } from "../utils/providerRateLimitRetry.js";
+import { PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE, RATE_LIMIT_EXHAUSTED_ERROR_CODE } from "../utils/providerRateLimitRetry.js";
 import { streamCursorAgentTurn } from "./providers/cursorAgentStream.js";
 import {
   createAssistantStoredMessage,
@@ -189,6 +194,7 @@ import { getWorkspaceService } from "./WorkspaceService.js";
 import type { WorkspaceContextData } from "../../core/agents/SystemPrompt.js";
 import { getPaprWorkspacePathsForAgent } from "../../core/utils/paprAgentPaths.js";
 import type { TokenUsageForCost } from "./CostCalculation.js";
+import { astraTurnMeter } from "./agent/astraTurnMeter.js";
 import {
   consumeTurnStart,
   isYieldRequested,
@@ -882,6 +888,7 @@ export class AgentService {
      * to this rather than replacing what came before. See turnUsageAccounting.ts.
      */
     let committedUsage: StoredTokenUsage | undefined;
+    const astraCost = astraTurnMeter(config.model);
     let piAiContextTokens = 0; // For pi-ai: last step's actual context window size
     let cumulativePromptTokens = 0;
     /**
@@ -1171,9 +1178,10 @@ export class AgentService {
         // row this annotates.
         const storage = resolveStreamStorage();
         if (assistantMessageSaved && storage?.recordTurnMetrics) {
+          const { describeDecisions } = await import("../../core/tools/codeEmbed/searchTrace.js");
           await storage.recordTurnMetrics(
             assistantMessageId,
-            summary,
+            { ...summary, localSearchTrace: describeDecisions(turnMetrics, toolCalls) },
             durationMs,
           );
         }
@@ -1621,7 +1629,9 @@ export class AgentService {
       // (AI SDK path), so both paths can apply Jev excerpts.
       const jevTrimRegistry = createJevTrimRegistry(toolTrimArm, userMessage);
       const piToolContext = {
+        onAstraUsage: astraCost?.pi,
         chatId,
+        assistantMessageId,
         turnMetrics,
         shouldYield: () => isYieldRequested(chatId),
         jevTrim: jevTrimRegistry,
@@ -1643,6 +1653,7 @@ export class AgentService {
       const providerOptions: {
         openai?: {
           reasoningEffort: OpenAIReasoningEffort;
+          forceReasoning?: boolean;
           reasoningSummary: "detailed";
         };
         google?: {
@@ -1670,12 +1681,12 @@ export class AgentService {
         };
       } = {};
 
-      // For OpenAI GPT-5.x models with reasoning effort and summary
+      // Responses: the installed SDK needs explicit reasoning capability for Astra 6.3.
       if (config.provider === "openai" && config.reasoning?.effort) {
-        const { toOpenAIReasoningEffort } =
+        const { openAIReasoningOptions } =
           await import("../utils/modelNormalizer.js");
         providerOptions.openai = {
-          reasoningEffort: toOpenAIReasoningEffort(
+          ...openAIReasoningOptions(
             config.reasoning.effort,
             config.model,
           ),
@@ -1858,6 +1869,15 @@ export class AgentService {
             ),
           )
         : {};
+
+      // Isolated, user-approved Platform reviews. Never expand a restricted tool list or affect other models.
+      if (runtime.tools && !options?.allowedToolIds && process.platform === "darwin" &&
+          (config.model === "gpt-6-3-astra" || config.model === "gpt-6.3-astra")) {
+        const { studioEnabled, studioTool } = await import("../../core/tools/astraReview.js");
+        if (studioEnabled(config.provider, config.model, process.platform, process.env.GATEWAY_MODE)) {
+          Object.assign(registryTools, { astra_review: studioTool(abortController.signal) });
+        }
+      }
 
       // Which schemas ride in the request. Decided once, here, and never
       // revised mid-turn: the tool block sits in the cached prefix, so one
@@ -2075,6 +2095,23 @@ export class AgentService {
             return true;
           }
 
+          // Same call failing back to back with nothing changed: the model is
+          // not reading the error. End the turn; the wrap-up writes the reply.
+          const repeat = trailingFailedRepeat(stopOptions.steps);
+          if (repeat.count >= MAX_IDENTICAL_FAILED_CALLS) {
+            console.warn(
+              `[TurnEnd:ai-sdk] ${JSON.stringify({
+                ts: new Date().toISOString(),
+                chatId,
+                trigger: "repeated_failed_tool_call",
+                toolName: repeat.toolName,
+                repeats: repeat.count,
+                stepCount,
+              })}`,
+            );
+            return true;
+          }
+
           if (stepCount >= FORCE_STOP) {
             console.warn(
               `[AgentService] 🛑 Force stopping at step ${stepCount} (threshold: ${FORCE_STOP}/${maxSteps})`,
@@ -2228,6 +2265,7 @@ export class AgentService {
             return;
           }
 
+          astraCost?.sdk(step.usage);
           const { inputTokens, outputTokens } = step.usage;
 
           // Update token tracking for next prepareStep. Whether inputTokens
@@ -2409,6 +2447,7 @@ export class AgentService {
 
             // Create model object matching pi-ai's Model interface
             // Manual registry entry when pi-ai has not listed the id yet
+            const is63 = piModelId === "gpt-6.3-astra";
             const isMini = piModelId === "gpt-5.4-mini";
             const is56Luna = piModelId === "gpt-5.6-luna";
             const is56Terra = piModelId === "gpt-5.6-terra";
@@ -2457,19 +2496,19 @@ export class AgentService {
 
             finalModel = {
               id: piModelId,
-              name: displayName,
+              name: is63 ? "GPT-6.3 Astra" : displayName,
               api: piApiId,
               provider: piProvider,
               baseUrl: "https://chatgpt.com/backend-api",
               reasoning: true,
               input: ["text", "image"],
               cost: {
-                input: inputCost,
-                output: outputCost,
-                cacheRead: 0.25,
-                cacheWrite: 0,
+                input: is63 ? 8 : inputCost,
+                output: is63 ? 40 : outputCost,
+                cacheRead: is63 ? 0.4 : 0.25,
+                cacheWrite: is63 ? 10 : 0,
               },
-              contextWindow: 1000000, // 1M tokens
+              contextWindow: is63 ? 1050000 : 1000000,
               maxTokens: 128000,
             };
           } else {
@@ -3032,6 +3071,29 @@ export class AgentService {
           const errorText =
             typeof errorPayload?.error === "string" ? errorPayload.error : "";
           if (errorText) turnError = errorText.slice(0, 300);
+          // Your sign-in hit its limit: API key, or Papr credits once you've said yes (chatCreditsFallback).
+          if (
+            errorPayload?.code === PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE &&
+            !producedOutput &&
+            !options?._isAuthFallbackRetry &&
+            config.authType === "oauth"
+          ) {
+            const { chatCreditsFallback } = await import("./agent/chatCreditsFallback.js");
+            const fb = await chatCreditsFallback({ chatId, provider: config.provider, why: "limit", errorText });
+            if (fb?.kind === "retry") {
+              console.warn(`[AgentService] Sign-in limit — retrying on ${fb.usePaprProxy ? "Papr credits" : "API key"}. chatId=${chatId}`);
+              authFallbackConfig = {
+                ...config,
+                provider: config.provider === "openai-codex" ? "openai" : config.provider,
+                apiKey: fb.apiKey, authType: fb.authType, usePaprProxy: fb.usePaprProxy,
+              };
+              if (fb.usePaprProxy) yield payerChunk(chatId, "limit", fb.resetsAt);
+              break;
+            }
+            if (fb?.kind === "ask") {
+              next.value.payload = { ...errorPayload, credits: { ask: true, why: "limit", resetsAt: fb.resetsAt } } as ErrorPayload;
+            }
+          }
           if (errorPayload?.code === RATE_LIMIT_EXHAUSTED_ERROR_CODE) {
             rateLimitExhausted = true;
             yield next.value;
@@ -3054,13 +3116,14 @@ export class AgentService {
               "../utils/chatgptPlan.js"
             );
             if (isChatGptModelUnsupported(errorText)) {
-              const { resolveOAuthRateLimitRetryCredentials } = await import(
-                "../utils/resolveJobSessionAuth.js"
-              );
-              const retry = await resolveOAuthRateLimitRetryCredentials(
-                config.provider,
-                config.model,
-              );
+              // Chat asks before spending Papr credits (chatCreditsFallback), same as a limit.
+              const { chatCreditsFallback } = await import("./agent/chatCreditsFallback.js");
+              const fb = await chatCreditsFallback({ chatId, provider: config.provider, why: "plan", errorText });
+              if (fb?.kind === "ask") {
+                next.value.payload = { ...errorPayload, error: errorText, credits: { ask: true, why: "plan" } } as ErrorPayload;
+              }
+              const retry = fb?.kind === "retry" ? fb : null;
+              if (retry?.usePaprProxy) yield payerChunk(chatId, "plan");
               if (retry) {
                 console.warn(
                   `[AgentService] ChatGPT plan refused ${config.model} — retrying via ` +
@@ -3163,6 +3226,7 @@ export class AgentService {
             // per-step provider reports so it is one — so it supersedes the
             // previous reading from the *same* stream and adds to earlier ones.
             tokenUsage = addTurnUsage(committedUsage, streamUsage);
+            if (astraCost) tokenUsage.astraStepCostUsd = astraCost.total();
             // contextTokens = actual context window size from pi-ai (last step's
             // input + cacheRead + cacheWrite). Separate from billing totals.
             if (payload.usage.contextTokens) {
@@ -3676,8 +3740,12 @@ export class AgentService {
         !abortController.signal.aborted;
       turnMetrics.emptyCompletion = isEmpty;
 
+      // A usage limit is not an empty reply: retrying hits the same limit and
+      // hides the reason. Say so instead (finalReplyGuarantee: usage_limit).
+      const hitUsageLimit = isUsageLimitError({ message: turnError });
       if (
         isEmpty &&
+        !hitUsageLimit &&
         !options?._isSilentRetry &&
         !options?._isContextCompressRetry
       ) {
@@ -3743,13 +3811,18 @@ export class AgentService {
           wrapUp: wrapUpOutcome,
           toolCallCount: toolCalls.length,
           thinkingText,
+          providerError: turnError,
         });
         const { pendingSteps } = await this.loadPendingPlanState(chatId);
         const note = buildNoReplyFallback({
           reason,
           toolNames: toolCalls.map((call) => call.toolName),
           errorMessage:
-            wrapUpOutcome.kind === "error" ? wrapUpOutcome.message : undefined,
+            reason === "usage_limit"
+              ? turnError
+              : wrapUpOutcome.kind === "error"
+                ? wrapUpOutcome.message
+                : undefined,
           pendingPlanSteps: pendingSteps,
         });
         console.warn(
@@ -6302,4 +6375,14 @@ export async function initializeAgentService(config: {
   const service = getAgentService();
   await service.initialize(config);
   return service;
+}
+
+/** Tells the composer this turn now runs on Papr credits (model pill + chip). */
+function payerChunk(chatId: string, why: "limit" | "plan", resetsAt?: string): StreamChunk & { chatId: string } {
+  return {
+    type: "payer",
+    chatId,
+    payload: { payer: "credits", why, ...(resetsAt ? { resetsAt } : {}) },
+    timestamp: new Date().toISOString(),
+  } as StreamChunk & { chatId: string };
 }

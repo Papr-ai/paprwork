@@ -3,6 +3,7 @@
  *   chat.done:{chatId}       FYI event when a reply finishes; seeing the chat clears it.
  *   job.permission:{jobId}   Priority condition while a job waits for a key or schedule OK.
  *   key.request:{chatId}:{name} Priority condition while Pen waits for a key you haven't added.
+ *   credits.ask:{chatId}     Priority condition while a chat waits on "use Papr credits?" and you're elsewhere.
  * Everything here is best-effort: a notice failing must never break the turn or the job.
  */
 import type { JobRecord } from "../jobs/types.js";
@@ -117,4 +118,21 @@ export async function noticeKeyRequested(chatId: string | null, name: string, de
 /** The key now exists (added from the card, Settings or the vault): every request for it is answered. */
 export function noticeKeyAdded(name: string | undefined): void {
   if (name) tryResolveGroup(`key:${name}`);
+}
+
+/**
+ * A chat is waiting on "keep going on Papr credits?" and you're not looking at it. The question
+ * stays in the chat (the composer chip); this only points back to it. Skipped if you came back.
+ */
+export async function noticeCreditsAsk(chatId: string, why: string): Promise<void> {
+  if (!chatId || /^(temp-|job:|delegation:)/.test(chatId)) return;
+  if (getNoticeService().isViewingOwner("chat", chatId)) return;
+  const name = await chatTitle(chatId);
+  const { chatAskKey, CHAT_ASK_GROUP } = await import("./proxyConsent.js");
+  tryNotify({
+    key: chatAskKey(chatId), kind: "account.proxy", type: "condition", level: "priority",
+    title: `Use Papr credits in ${name}?`, body: `${why} Open the chat to keep going on Papr credits.`,
+    source: pen, owner: { kind: "chat", id: chatId, name }, resolveGroup: CHAT_ASK_GROUP,
+    actions: [{ label: "Open chat", intent: "open" }],
+  });
 }

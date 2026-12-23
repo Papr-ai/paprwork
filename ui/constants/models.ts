@@ -168,6 +168,18 @@ export const CHAT_MODELS: AIModel[] = [
 
   // Z.ai GLM — via Papr proxy (OpenAI-compatible API)
   {
+    id: "glm-5.4",
+    name: "GLM-5.4",
+    provider: "zai",
+    description:
+      "Z.ai frontier coding model — 1M context, strong agentic and long-horizon tasks",
+    group: "Z.ai (via Papr)",
+    supportsThinking: true,
+    reasoning: { effort: "high" },
+    maxTokens: 131072,
+    requiresApiKey: "PAPR_API_KEY",
+  },
+  {
     id: "glm-5.2",
     name: "GLM-5.2",
     provider: "zai",
@@ -207,6 +219,16 @@ export const CHAT_MODELS: AIModel[] = [
   },
 
   // OpenRouter — via Papr proxy (opt-in under Settings → AI Models → Models in chat)
+  {
+    id: "meta/muse-glimmer-1.5",
+    name: "Muse Glimmer 1.5",
+    provider: "openrouter",
+    description: "Meta open model for coding and agents — 1M context, vision, low cost",
+    group: "OpenRouter (via Papr)",
+    supportsThinking: true,
+    maxTokens: 65536,
+    requiresApiKey: "PAPR_API_KEY",
+  },
   {
     id: "thinkingmachines/inkling-2-mini",
     name: "Inkling 2 Mini",
@@ -263,17 +285,6 @@ export const CHAT_MODELS: AIModel[] = [
     requiresApiKey: "PAPR_API_KEY",
   },
   {
-    id: "qwen/qwen3.8-flash",
-    name: "Qwen3.8 Flash",
-    provider: "openrouter",
-    description: "Newest fast Qwen — 1M context, vision",
-    group: "OpenRouter (via Papr)",
-    supportsThinking: true,
-    reasoning: { effort: "medium" },
-    maxTokens: 131072,
-    requiresApiKey: "PAPR_API_KEY",
-  },
-  {
     id: "minimax/minimax-m3",
     name: "MiniMax M3",
     provider: "openrouter",
@@ -300,6 +311,50 @@ export const CHAT_MODELS: AIModel[] = [
     name: "Nemotron 3.5 Lightning",
     provider: "openrouter",
     description: "NVIDIA's fast reasoning model — 1M context, very low cost",
+    group: "OpenRouter (via Papr)",
+    supportsThinking: true,
+    reasoning: { effort: "medium" },
+    maxTokens: 131072,
+    requiresApiKey: "PAPR_API_KEY",
+  },
+  {
+    id: "qwen/qwen4-35b-a3b",
+    name: "Qwen4 35B",
+    provider: "openrouter",
+    description: "Newest fast Qwen — 1M context, vision",
+    group: "OpenRouter (via Papr)",
+    supportsThinking: true,
+    reasoning: { effort: "medium" },
+    maxTokens: 65536,
+    requiresApiKey: "PAPR_API_KEY",
+  },
+  {
+    id: "minimax/minimax-m3.1-flash",
+    name: "MiniMax M3.1 Flash",
+    provider: "openrouter",
+    description: "Fast, cheap MiniMax — 1M context, vision",
+    group: "OpenRouter (via Papr)",
+    supportsThinking: true,
+    reasoning: { effort: "medium" },
+    maxTokens: 131072,
+    requiresApiKey: "PAPR_API_KEY",
+  },
+  {
+    id: "mistralai/mistral-5-flash",
+    name: "Mistral 5 Flash",
+    provider: "openrouter",
+    description: "Newest fast Mistral — 1M context, vision",
+    group: "OpenRouter (via Papr)",
+    supportsThinking: true,
+    reasoning: { effort: "medium" },
+    maxTokens: 131072,
+    requiresApiKey: "PAPR_API_KEY",
+  },
+  {
+    id: "mistralai/mistral-5-nano",
+    name: "Mistral 5 Nano",
+    provider: "openrouter",
+    description: "Smallest, cheapest Mistral — 1M context, vision",
     group: "OpenRouter (via Papr)",
     supportsThinking: true,
     reasoning: { effort: "medium" },
@@ -726,6 +781,17 @@ export const CHAT_MODELS: AIModel[] = [
     requiresApiKey: "NONE",
   },
 
+  // Muse Glimmer 1.5 (On-Device) — Meta open-weight model for coding and agents (Apache 2.0, ollama.com/library/muse-glimmer-1.5)
+  {
+    id: "muse-glimmer-1.5:latest",
+    name: "Muse Glimmer 1.5",
+    provider: "ollama",
+    description: "Meta • 32GB+ RAM • 30B • 1M context • vision • coding & agents • Apache 2.0",
+    group: "Ollama (On-Device)",
+    supportsThinking: true,
+    maxTokens: 16384,
+    requiresApiKey: "NONE",
+  },
   // Inkling 2 Mini (On-Device) — Thinking Machines open-weight looped MoE (Apache 2.0, ollama.com/library/inkling-2-mini)
   {
     id: "inkling-2-mini:latest",

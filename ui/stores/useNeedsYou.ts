@@ -7,6 +7,8 @@ import { useNoticeStore } from "./noticeStore";
 import { gateway } from "../src/lib/gateway";
 import { focusReason, laterList, mutedSources, needsYou } from "../../src/core/notifications/needsYou";
 import { typeKey, type FocusMode } from "../../src/core/notifications/prefs";
+import { needsToday } from "../../src/core/notifications/needsToday";
+import { useAskStore } from "./askStore";
 
 export function useNeedsYou() {
   const notices = useNoticeStore((s) => s.notices);
@@ -23,8 +25,18 @@ export function useNeedsYou() {
   }, [notices, prefs, tick]);
 }
 
-/** The count on Pen: how many things are waiting on you right now. */
-export const useNeedsYouCount = () => useNeedsYou().needs.length;
+/**
+ * Needs you today, with asks reconciled against the server: Pen's badge and Today's "N need you".
+ * Asks count once by id; an ask answered elsewhere drops out even if its notice hasn't cleared yet.
+ */
+export function useNeedsToday() {
+  const base = useNeedsYou();
+  const asks = useAskStore((s) => s.asks);
+  return useMemo(() => ({ ...base, ...needsToday(base.needs, base.later, asks), allAsks: asks }), [base, asks]);
+}
+
+/** The count on Pen: the same number Today shows. */
+export const useNeedsYouCount = () => useNeedsToday().count;
 
 const send = (type: string, payload: Record<string, unknown>) =>
   gateway.send(type, payload).then((r) => (r.success ? (r.data as { until?: string | null }) : null)).catch(() => null);

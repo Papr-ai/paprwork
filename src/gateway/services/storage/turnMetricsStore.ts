@@ -7,7 +7,7 @@
  * `json_extract` route already needs a `json_valid()` guard here because a
  * fraction of stored payloads are malformed.
  *
- * Every column is a nullable INTEGER, so the migration is metadata-only and
+ * Every column is nullable, so the migration is metadata-only and
  * turns recorded before this shipped simply read NULL.
  */
 
@@ -15,6 +15,7 @@ import type Database from "better-sqlite3";
 import type { TurnMetricsSummary } from "../agent/turnMetrics.js";
 
 const TURN_METRIC_COLUMNS = [
+  { name: "turn_search_trace", sql: "TEXT" },
   { name: "turn_steps", sql: "INTEGER" },
   { name: "turn_tool_calls", sql: "INTEGER" },
   { name: "turn_compaction_runs", sql: "INTEGER" },
@@ -119,7 +120,8 @@ export function storeTurnMetrics(
          turn_auto_model = ?,
          turn_auto_effort = ?,
          turn_auto_applied = ?,
-         turn_auto_jev_ms = ?
+         turn_auto_jev_ms = ?,
+         turn_search_trace = ?
      WHERE id = ?`,
   ).run(
     summary.steps,
@@ -162,6 +164,7 @@ export function storeTurnMetrics(
     summary.autoEffort ?? null,
     summary.autoApplied ? 1 : 0,
     summary.autoJevMs ?? null,
+    summary.localSearchTrace ?? null,
     messageId,
   );
 }

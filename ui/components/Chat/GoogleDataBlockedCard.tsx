@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { ensureSettingsTab } from "../../lib/ensureSettingsTab";
 import "./GoogleDataBlockedCard.css";
+import { getGatewayHttpBase } from "../../utils/gatewayHttpBase";
 
 export interface GoogleDataBlockedData {
   type: "google_data_blocked";
@@ -52,7 +53,6 @@ const HOW_TO: Record<"claude" | "chatgpt", { url: string; steps: string[] }> = {
   },
 };
 
-const GATEWAY = `http://${import.meta.env.VITE_GATEWAY_HOST || "localhost"}:${import.meta.env.VITE_GATEWAY_PORT || "18789"}`;
 
 function openUrl(url: string) {
   const invoke = window.electronAPI?.system?.invoke;
@@ -100,7 +100,7 @@ export function GoogleDataBlockedCard({
   /** Forget the cached answer, then retry: a fresh check runs before Gmail/Drive is touched. */
   const recheck = async () => {
     setChecking(true);
-    await fetch(`${GATEWAY}/api/google-data/recheck`, { method: "POST" }).catch(() => {});
+    await fetch(`${getGatewayHttpBase()}/api/google-data/recheck`, { method: "POST" }).catch(() => {});
     if (onRetry) onRetry();
     else window.dispatchEvent(new CustomEvent("papr-onboarding-send", { detail: { chatId, message: "Recheck and try again." } }));
     setChecking(false);
