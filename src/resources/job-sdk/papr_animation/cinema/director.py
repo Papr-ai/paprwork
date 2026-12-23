@@ -60,6 +60,7 @@ def feedback(root, text, prompt, level, draw, validate, instruction=NOTES):
         decision, r = inspect(pairs, COMPARE, 'Left A, right B. '+prompt+'\nNotes: '+note[:700],
                               level, b, consent=CONSENT)
         selected, _, reason = decision.partition('\n')
+        selected = selected.strip()
         check()
         require(selected in ('A', 'B', 'HOLD') and reason.strip())
         records.append(r)
