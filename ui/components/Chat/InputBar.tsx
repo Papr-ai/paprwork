@@ -82,6 +82,8 @@ interface InputBarProps {
   billingMode?: "metered" | "subscription";
   /** Who pays: provider mark on the pill, word next to the context circle. */
   payer?: ChatPayer;
+  /** Switched to Papr credits after a limit (chatCredits running). */
+  switchedToCredits?: boolean;
   /** Whose subscription allowance the context panel should read. */
   planProvider?: PlanProvider | null;
   /** Fires after file context pills are added (e.g. drag-drop) so parent can clear drag-over UI */
@@ -148,6 +150,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
       authType,
       billingMode = "metered",
       payer = null,
+      switchedToCredits = false,
       planProvider = null,
       contextPanelSignal,
       onOpenContextInspector,
@@ -729,6 +732,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                   resolved={modelSettings}
                   authType={authType}
                   payer={payer}
+                  switchedToCredits={switchedToCredits}
                   onChangeSettings={onChangeModelSettings}
                   pickerModels={visiblePickerModels}
                   isModelAvailable={isModelAvailable}

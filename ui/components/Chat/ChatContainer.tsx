@@ -1503,6 +1503,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         billingMode={billingMode}
         planProvider={planProvider}
         payer={payer}
+        switchedToCredits={chatCredits?.state === "running"}
         providerNotice={providerNotice}
         isResumingStream={isResumingStream}
         onResumeStream={() => void handleResumeStream()}
