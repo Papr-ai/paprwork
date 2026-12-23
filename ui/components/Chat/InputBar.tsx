@@ -103,6 +103,8 @@ interface InputBarProps {
   isResumingStream?: boolean;
   onResumeStream?: () => void;
   onDismissProviderNotice?: () => void;
+  onCreditsGo?: (always: boolean) => void;
+  onCreditsStop?: () => void;
   /** Apps pill for the bottom left (once the chat has started; the new chat shows the full panel). */
   appsMenu?: React.ReactNode;
   /** Pill shown first among the context pills (a pending Get from Apps). */
@@ -153,6 +155,8 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
       isResumingStream = false,
       onResumeStream,
       onDismissProviderNotice,
+      onCreditsGo,
+      onCreditsStop,
       appsMenu,
       contextLead,
       contextNotice = null,
@@ -669,6 +673,8 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                 isResuming={isResumingStream}
                 onResume={onResumeStream}
                 onDismiss={onDismissProviderNotice}
+                onCreditsGo={onCreditsGo}
+                onCreditsStop={onCreditsStop}
                 onOpenSettings={onOpenSettings}
               />
             ) : null}

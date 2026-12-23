@@ -177,7 +177,7 @@ import {
   readFreshLiveTurn,
   updateLiveTurn,
 } from "./agent/liveTurn.js";
-import { RATE_LIMIT_EXHAUSTED_ERROR_CODE } from "../utils/providerRateLimitRetry.js";
+import { PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE, RATE_LIMIT_EXHAUSTED_ERROR_CODE } from "../utils/providerRateLimitRetry.js";
 import { streamCursorAgentTurn } from "./providers/cursorAgentStream.js";
 import {
   createAssistantStoredMessage,
@@ -3071,6 +3071,29 @@ export class AgentService {
           const errorText =
             typeof errorPayload?.error === "string" ? errorPayload.error : "";
           if (errorText) turnError = errorText.slice(0, 300);
+          // Your sign-in hit its limit: API key, or Papr credits once you've said yes (chatCreditsFallback).
+          if (
+            errorPayload?.code === PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE &&
+            !producedOutput &&
+            !options?._isAuthFallbackRetry &&
+            config.authType === "oauth"
+          ) {
+            const { chatCreditsFallback } = await import("./agent/chatCreditsFallback.js");
+            const fb = await chatCreditsFallback({ chatId, provider: config.provider, why: "limit", errorText });
+            if (fb?.kind === "retry") {
+              console.warn(`[AgentService] Sign-in limit — retrying on ${fb.usePaprProxy ? "Papr credits" : "API key"}. chatId=${chatId}`);
+              authFallbackConfig = {
+                ...config,
+                provider: config.provider === "openai-codex" ? "openai" : config.provider,
+                apiKey: fb.apiKey, authType: fb.authType, usePaprProxy: fb.usePaprProxy,
+              };
+              if (fb.usePaprProxy) yield payerChunk(chatId, "limit", fb.resetsAt);
+              break;
+            }
+            if (fb?.kind === "ask") {
+              next.value.payload = { ...errorPayload, credits: { ask: true, why: "limit", resetsAt: fb.resetsAt } } as ErrorPayload;
+            }
+          }
           if (errorPayload?.code === RATE_LIMIT_EXHAUSTED_ERROR_CODE) {
             rateLimitExhausted = true;
             yield next.value;
@@ -3093,13 +3116,14 @@ export class AgentService {
               "../utils/chatgptPlan.js"
             );
             if (isChatGptModelUnsupported(errorText)) {
-              const { resolveOAuthRateLimitRetryCredentials } = await import(
-                "../utils/resolveJobSessionAuth.js"
-              );
-              const retry = await resolveOAuthRateLimitRetryCredentials(
-                config.provider,
-                config.model,
-              );
+              // Chat asks before spending Papr credits (chatCreditsFallback), same as a limit.
+              const { chatCreditsFallback } = await import("./agent/chatCreditsFallback.js");
+              const fb = await chatCreditsFallback({ chatId, provider: config.provider, why: "plan", errorText });
+              if (fb?.kind === "ask") {
+                next.value.payload = { ...errorPayload, error: errorText, credits: { ask: true, why: "plan" } } as ErrorPayload;
+              }
+              const retry = fb?.kind === "retry" ? fb : null;
+              if (retry?.usePaprProxy) yield payerChunk(chatId, "plan");
               if (retry) {
                 console.warn(
                   `[AgentService] ChatGPT plan refused ${config.model} — retrying via ` +
@@ -6351,4 +6375,14 @@ export async function initializeAgentService(config: {
   const service = getAgentService();
   await service.initialize(config);
   return service;
+}
+
+/** Tells the composer this turn now runs on Papr credits (model pill + chip). */
+function payerChunk(chatId: string, why: "limit" | "plan", resetsAt?: string): StreamChunk & { chatId: string } {
+  return {
+    type: "payer",
+    chatId,
+    payload: { payer: "credits", why, ...(resetsAt ? { resetsAt } : {}) },
+    timestamp: new Date().toISOString(),
+  } as StreamChunk & { chatId: string };
 }

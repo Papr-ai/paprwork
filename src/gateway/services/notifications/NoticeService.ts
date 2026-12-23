@@ -372,6 +372,11 @@ export class NoticeService {
     this.db.close();
   }
 
+  /** True while that thing is on screen with the window in front. */
+  isViewingOwner(kind: NoticeOwnerKind, id: string): boolean {
+    return this.isViewing(kind, id);
+  }
+
   private isViewing(kind: NoticeOwnerKind, id: string): boolean {
     return this.viewing.foreground && this.viewing.owners.some((o) => o.kind === kind && o.id === id);
   }
