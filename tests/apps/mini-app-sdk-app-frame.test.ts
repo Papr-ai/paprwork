@@ -44,11 +44,69 @@ describe("papr-app-frame refresh", () => {
 });
 
 describe("Papr card auto-refresh", () => {
-  it("polls papr_app_version while the app is open and reloads when it moves or the card comes back into view", async () => {
-    const card = await import("node:fs").then((fs) => fs.readFileSync("src/gateway/services/mcp/spikeCard.ts", "utf8"));
-    expect(card).toContain('name: "papr_app_version"');
-    expect(card).toMatch(/v !== w\.v\) nest\?\.reload\(\)/);
-    expect(card).toContain("visibilitychange");
-    expect(card).toContain("watchApp(sc)");
+  it("checks versions, backs off, suspends out of view and stops after teardown", async () => {
+    const { renderSpikeCardHtml } = await import("../../src/gateway/services/mcp/spikeCard.js");
+    const { runInNewContext } = await import("node:vm");
+    const js = renderSpikeCardHtml().match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
+    if (!js) throw new Error("No card module");
+    const host = { postMessage: vi.fn() };
+    const reload = vi.fn();
+    const doc = { hidden: false, addEventListener: vi.fn(), documentElement: {} };
+    const win = { parent: host, addEventListener: vi.fn() };
+    vi.useFakeTimers();
+    try {
+      // Exercise the actual rendered module, with an in-memory host and no network.
+      const ctx = { window: win, document: doc, Date, setTimeout, clearTimeout, reload,
+        ResizeObserver: class { observe() {} } };
+      runInNewContext(js + '\nnest = { reload, toNest() {} }; watchApp({ namespaceId: "ns", slug: "demo" });', ctx);
+      const visible = doc.addEventListener.mock.calls.find(([name]) => name === "visibilitychange")![1];
+      const receive = win.addEventListener.mock.calls.find(([name]) => name === "message")![1];
+      const checks = () => host.postMessage.mock.calls.map(([message]) => message)
+        .filter((m) => m.params?.name === "papr_app_version");
+      const reply = async (version: string) => {
+        const { id } = checks().at(-1);
+        receive({ source: host, data: { jsonrpc: "2.0", id, result: { structuredContent: { version } } } });
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      expect(checks()).toHaveLength(1);
+      expect(checks()[0].params.arguments).toEqual({ namespaceId: "ns", slug: "demo" });
+      await reply("v1");
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(checks()).toHaveLength(2);
+      await reply("v1");
+      await vi.advanceTimersByTimeAsync(29999);
+      expect(checks()).toHaveLength(2);
+      expect(reload).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(checks()).toHaveLength(3);
+      doc.hidden = true;
+      visible();
+      await reply("v2"); // request started visible, completed hidden
+      expect(reload).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      doc.hidden = false;
+      visible();
+      await reply("v2");
+      expect(reload).toHaveBeenCalledOnce();
+      doc.hidden = true;
+      visible();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(checks()).toHaveLength(4);
+      doc.hidden = false;
+      visible();
+      expect(reload).toHaveBeenCalledTimes(2);
+      expect(checks()).toHaveLength(5);
+      await reply("v3");
+      expect(reload).toHaveBeenCalledTimes(2); // no double reload on a long absence
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(checks()).toHaveLength(6);
+      receive({ source: host, data: { jsonrpc: "2.0", method: "ui/resource-teardown" } });
+      await reply("v4");
+      await vi.advanceTimersByTimeAsync(121000);
+      expect(checks()).toHaveLength(6);
+      expect(reload).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

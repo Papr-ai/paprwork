@@ -509,6 +509,25 @@ describe.each(ERAS)("%s-era client", (e) => {
       await client.close();
     });
 
+    it("binds job requests to the URL's namespace and app before loopback", async () => {
+      const client = await connect("/mcp/a/ns1/linkedin-outreach");
+      const names = (await client.listTools()).tools.map(t => t.name);
+      expect(names).not.toContain("papr_search");
+      expect(names).not.toContain("papr_build_app");
+      seen.length = 0;
+      for (const ref of [{ namespaceId: "ns2", slug: "linkedin-outreach" }, { namespaceId: "ns1", slug: "other" }]) {
+        for (const name of ["papr_job_status", "papr_run_job"]) {
+          const r = await client.callTool({ name, arguments: { ...ref, jobId: "demo" } });
+          expect(r.isError).toBe(true);
+          expect(JSON.stringify(r)).toContain("available in this connector");
+        }
+        const out = await client.callTool({ name: "papr_api", arguments: { ...ref, method: "GET", path: "/api/jobs/status/demo" } });
+        expect(out.isError).toBe(true);
+      }
+      expect(seen).toEqual([]);
+      await client.close();
+    });
+
     it("advertises the shared resource (a path prefix) at the app's well-known URL", async () => {
       const res = await fetch(`${base}/.well-known/oauth-protected-resource/mcp/a/ns1/linkedin-outreach`);
       expect(((await res.json()) as { resource: string }).resource).toBe(`${base}/mcp`);
