@@ -2523,6 +2523,12 @@ export function useAgent() {
         if (!hiddenContinue) {
           resetAutoContinueAttempts(chatId);
           setLastTurnOutcome(chatId, undefined);
+          // Retired alongside the outcome: a refusal banner now outlives the
+          // stream that raised it, so without this a real user message leaves
+          // a Resume button offering to retry the turn they just replaced.
+          // Gated on the same hidden-continue check, so an auto-continue
+          // cannot clear the banner that is meant to be blocking it.
+          setNeedsStreamRecovery(chatId, false);
           // A new message answers an open "Continue on Papr credits?" with "not this one".
           // Credits in use stay on until the provider resets.
           {
@@ -2532,12 +2538,6 @@ export function useAgent() {
               useChatStore.getState().setChatCredits(chatId, undefined);
             }
           }
-          // Retired alongside the outcome: a refusal banner now outlives the
-          // stream that raised it, so without this a real user message leaves
-          // a Resume button offering to retry the turn they just replaced.
-          // Gated on the same hidden-continue check, so an auto-continue
-          // cannot clear the banner that is meant to be blocking it.
-          setNeedsStreamRecovery(chatId, false);
         }
 
         setTabStreaming(tabId, true);
