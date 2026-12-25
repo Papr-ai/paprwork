@@ -137,7 +137,7 @@ export class ChatSessionManager {
         const normalizedModel = normalizeOpenAIModelId(config.model);
 
         // Use Responses API for GPT-5 reasoning models (enables reasoning token streaming)
-        if (normalizedModel.startsWith("gpt-5")) {
+        if (normalizedModel.startsWith("gpt-5") || normalizedModel === "gpt-6.3-astra") {
           model = openai.responses(normalizedModel);
         } else {
           model = openai(normalizedModel);

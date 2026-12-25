@@ -15,6 +15,7 @@ interface Harness {
 
 async function start(opts: {
   pushActive: boolean;
+  cloudStatusOnly?: boolean;
   snapshot: (jobId: string) => JobStatusPollResult | null;
   pollIntervalMs?: number;
   safetyPollMs?: number;
@@ -26,6 +27,7 @@ async function start(opts: {
   const app = express();
   registerJobEventsSseRoutes(app, {
     hub,
+    cloudStatusOnly: opts.cloudStatusOnly,
     pushActive: () => opts.pushActive,
     pollIntervalMs: opts.pollIntervalMs ?? 50,
     safetyPollMs: opts.safetyPollMs ?? 60_000,
@@ -99,6 +101,24 @@ describe("job events SSE with pushed status", () => {
     expect(s.events.map((e) => e.data.status)).toEqual(["running", "completed"]);
     expect(s.events[1].data.lastOutput).toBe("ok");
     expect(JSON.stringify(s.events)).not.toContain("owner-A"); // ownerKey never reaches the browser
+  });
+
+  it("cloud status requires a job-specific baseline and strips outputs on every push", async () => {
+    h = await start({ pushActive: true, cloudStatusOnly: true, resolveOwnerKey: async () => "owner",
+      snapshot: (id) => id === "other" ? notFound() : { jobId: id, status: "running", ownerKey: "owner" } });
+    const s = listen(`${h.url}?jobIds=j1,other`);
+    await sleep(130);
+    push(h.hub, "owner", { jobId: "other", status: "completed", lastOutput: "sensitive" });
+    h.hub.publish({ type: "jobs:log-line", data: { jobId: "j1", line: "sensitive" } });
+    h.hub.publish({ type: "jobs:progress", data: { jobId: "j1", event: "step", payload: { data: "sensitive" } } });
+    h.hub.publish({ type: "jobs:status-changed", data: { jobId: "j1", status: "failed", error: "sensitive" } });
+    push(h.hub, "owner", { jobId: "j1", status: "completed", completedAt: "time", error: "sensitive", lastOutput: "sensitive" });
+    await sleep(110);
+    s.stop();
+    expect(JSON.stringify(s.events)).not.toContain("sensitive");
+    expect(s.events.filter(e => e.type === "jobs:status-changed").map(e => e.data)).toEqual([
+      { jobId: "j1", status: "completed", completedAt: "time" },
+    ]);
   });
 
   it("never forwards another owner's event (per-user apps)", async () => {

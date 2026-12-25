@@ -20,6 +20,8 @@ import type { Provider } from "../../../core/types/index.js";
 
 export interface ModelCallInput {
   prompt: string;
+  /** Only set by the model-pinned desktop route. */
+  studioEffort?: "low" | "medium" | "high" | "xhigh" | "max";
   /** Fixed instructions; cached. */
   system?: string;
   /** Fixed reference material placed before the prompt; cached. */
@@ -139,6 +141,29 @@ export function authsFromCredentials(
   return out;
 }
 
+// A creative tool must not quietly use a different model or spend API credits.
+// This path is desktop-only. No general credential resolver, proxy or retry ladder.
+export const ASTRA_PROGRAM_MODEL = "gpt-6.3-astra";
+
+export async function astraProgramAuth(): Promise<Auth> {
+  const { getProviderAuthForModel } = await import("../../utils/keyResolver.js");
+  const { readChatGptPlanType, isRestrictedChatGptPlan } = await import("../../utils/chatgptPlan.js");
+  const login = await getProviderAuthForModel("openai", { modelId: ASTRA_PROGRAM_MODEL, modelProvider: "openai" });
+  if (login?.type !== "oauth" || !login.token || isRestrictedChatGptPlan(readChatGptPlanType(login.token))) {
+    throw new Error("A ChatGPT sign-in with Astra access is required");
+  }
+  return { provider: "openai", model: ASTRA_PROGRAM_MODEL, authType: "oauth", apiKey: login.token };
+}
+
+export async function callAstraProgram(prompt: string, system: string, signal: AbortSignal, studioEffort?: ModelCallInput["studioEffort"]): Promise<ModelCallResult> {
+  const auth = await astraProgramAuth();
+  const result = await callOnce({ prompt, system, signal, studioEffort, cache: false, maxTokens: 6000 }, auth, true);
+  if (result.model !== ASTRA_PROGRAM_MODEL || result.route !== "sign-in" || result.provider !== "openai") {
+    throw new Error("Unexpected animation model");
+  }
+  return { ...result, retries: [] };
+}
+
 export async function callModel(input: ModelCallInput): Promise<ModelCallResult> {
   if (!input.prompt?.trim()) throw new Error("prompt is required");
   if (input.credentials) return callWithCredentials(input, authsFromCredentials(input.credentials, input.provider, input.model));
@@ -183,11 +208,12 @@ async function callWithCredentials(input: ModelCallInput, auths: Auth[]): Promis
   throw new Error(`Model call failed on every connected credential: ${retries.join(" | ")}`);
 }
 
-async function callOnce(input: ModelCallInput, auth: Auth): Promise<Omit<ModelCallResult, "retries">> {
+async function callOnce(input: ModelCallInput, auth: Auth, pinned = false): Promise<Omit<ModelCallResult, "retries">> {
   const usePiAi = auth.authType === "oauth" && !auth.usePaprProxy;
-  const out = usePiAi ? await callPiAi(input, auth) : await callAiSdk(input, auth);
+  const out = usePiAi ? await callPiAi(input, auth, pinned) : await callAiSdk(input, auth);
   const { calculateCostWithCache } = await import("../CostCalculation.js");
   const costUsd = calculateCostWithCache(out.model, {
+    astraInput: out.route === "sign-in" ? "fresh" : "inclusive",
     promptTokens: out.usage.inputTokens,
     completionTokens: out.usage.outputTokens,
     cacheReadTokens: out.usage.cacheReadTokens,
@@ -206,7 +232,7 @@ function cacheKey(...parts: Array<string | undefined>): string {
   return createHash("sha256").update(parts.map((p) => p ?? "").join("\u0000")).digest("hex").slice(0, 32);
 }
 
-async function callPiAi(input: ModelCallInput, auth: Auth): Promise<Partial_> {
+async function callPiAi(input: ModelCallInput, auth: Auth, pinned: boolean): Promise<Partial_> {
   const { getModel, completeSimple } = await import("@mariozechner/pi-ai");
   const isOpenAI = auth.provider === "openai" || auth.provider === "openai-codex";
   const piProvider = isOpenAI ? "openai-codex" : "anthropic";
@@ -216,6 +242,7 @@ async function callPiAi(input: ModelCallInput, auth: Auth): Promise<Partial_> {
   if (isOpenAI && auth.authType === "oauth" && !auth.usePaprProxy) {
     const { readChatGptPlanType, resolveChatGptPlanModel } = await import("../../utils/chatgptPlan.js");
     const route = resolveChatGptPlanModel(modelId, readChatGptPlanType(auth.apiKey));
+    if (pinned && route.downgraded) throw new CallError("Astra unavailable on this plan", "auth");
     if (route.downgraded) console.log(`[modelCall] ChatGPT plan restricted: ${modelId} → ${route.model}`);
     modelId = route.model;
   }
@@ -240,6 +267,12 @@ async function callPiAi(input: ModelCallInput, auth: Auth): Promise<Partial_> {
   };
   if (isOpenAI) {
     const { augmentPiAiCodexStreamOptions } = await import("../providers/piAiCodexResponsesLite.js");
+    if (pinned && modelId === ASTRA_PROGRAM_MODEL && input.studioEffort) {
+      const effort = input.studioEffort;
+      // The library may reuse an older model card and clamp xhigh. Set it on the final payload.
+      opts.reasoning = effort;
+      opts.onPayload = (body: Record<string, unknown>) => ({ ...body, reasoning: { effort, summary: "detailed" } });
+    }
     opts = augmentPiAiCodexStreamOptions(modelId, opts as any) as any;
   } else {
     const { augmentPiAiAnthropicStreamOptions } = await import("../providers/piAiAnthropicAdaptiveThinking.js");
@@ -276,6 +309,9 @@ async function callPiAi(input: ModelCallInput, auth: Auth): Promise<Partial_> {
   );
   if (message.stopReason === "error" || message.stopReason === "aborted") {
     throw await classify(message.errorMessage ?? message.stopReason);
+  }
+  if (pinned && (message.model !== modelId || message.stopReason !== "stop")) {
+    throw new CallError("Unexpected animation model", "other");
   }
   const text = message.content
     .filter((c): c is { type: "text"; text: string } => c.type === "text")

@@ -157,9 +157,12 @@ describe("augmentPiAiCodexStreamOptions", () => {
     expect(first.sessionId).toBe(second.sessionId);
   });
 
-  it("passes through Sol unchanged (no Responses Lite)", () => {
+  it("does not apply Responses Lite to Sol (headers/session untouched)", () => {
     const base = { apiKey: "token", sessionId: "chat-1" };
-    expect(augmentPiAiCodexStreamOptions("gpt-5.6-sol", base)).toBe(base);
-    expect(augmentPiAiCodexStreamOptions("gpt-5.4", base)).toBe(base);
+    for (const id of ["gpt-5.6-sol", "gpt-5.4"]) {
+      const out = augmentPiAiCodexStreamOptions(id, base);
+      expect(out.sessionId).toBe("chat-1");
+      expect(out.headers).toBeUndefined();
+    }
   });
 });

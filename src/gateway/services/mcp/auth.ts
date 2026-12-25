@@ -28,6 +28,8 @@ export const CLAIM_EMAIL = "https://papr.scope.com/email";
 
 /** The Papr caller behind an MCP request. Never sent to Claude. */
 export interface McpCaller {
+  /** Minted per incoming HTTP call; never taken from token or tool input. */
+  auditId?: string;
   sessionToken: string;
   userId: string;
   email?: string;

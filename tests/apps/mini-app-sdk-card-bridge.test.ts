@@ -132,6 +132,80 @@ describe("MCP transport", () => {
     expect(callTool).toHaveBeenLastCalledWith("papr_api", expect.objectContaining({ method: "GET", path: "/api/jobs/status/j1" }));
   });
 
+  it("coalesces duplicate watchers, backs off and stops after a terminal response", async () => {
+    vi.useFakeTimers();
+    const statuses = ["running", "running", "completed"];
+    const callTool = vi.fn<CallTool>(async () => ok({ status: statuses.shift(), lastOutput: "private result" }));
+    const opts = { callTool, ref, pollMs: 1000 };
+    const a = new PollingJobEvents("/api/jobs/events?jobIds=a,a", opts);
+    const b = new PollingJobEvents("/api/jobs/events?jobIds=a", opts);
+    const listener = vi.fn();
+    b.addEventListener("jobs:status-changed", listener);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callTool).toHaveBeenCalledOnce();
+      a.close();
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(callTool).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(90000);
+      expect(callTool).toHaveBeenCalledTimes(3);
+      expect(listener).toHaveBeenCalledOnce();
+      expect(JSON.parse(listener.mock.calls[0][0].data)).toEqual({ jobId: "a", status: "completed" });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { a.close(); b.close(); vi.useRealTimers(); }
+  });
+
+  it("resumes a stopped subscription when this card starts the next run", async () => {
+    vi.useFakeTimers();
+    const callTool = vi.fn<CallTool>(async (_, args) => ok({ status: args.method === "POST" ? "running" : "completed" }));
+    const opts = { callTool, ref, pollMs: 1000 };
+    const watcher = new PollingJobEvents("/api/jobs/events?jobIds=a", opts);
+    const complete = vi.fn();
+    watcher.addEventListener("jobs:status-changed", complete);
+    try {
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(callTool).toHaveBeenCalledOnce();
+      await createTunnelFetch(opts, fetch)("/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: "a" }) });
+      await vi.advanceTimersByTimeAsync(12000);
+      expect(callTool).toHaveBeenCalledTimes(3);
+      expect(complete).toHaveBeenCalledOnce();
+    } finally { watcher.close(); vi.useRealTimers(); }
+  });
+
+  it("does not poll hidden cards, retry denied reads or retain a closed listener", async () => {
+    vi.useFakeTimers();
+    const doc = Object.assign(new EventTarget(), { hidden: true });
+    const win = { document: doc } as unknown as typeof globalThis;
+    const callTool = vi.fn<CallTool>(async () => ok({}, 403));
+    const watcher = new PollingJobEvents("/api/jobs/events?jobIds=a", { callTool, win, ref });
+    try {
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(callTool).not.toHaveBeenCalled();
+      doc.hidden = false;
+      doc.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(callTool).toHaveBeenCalledOnce();
+      watcher.close();
+      doc.dispatchEvent(new Event("visibilitychange"));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { watcher.close(); vi.useRealTimers(); }
+  });
+
+  it("never overlaps a slow read or delivers it to a closed subscription", async () => {
+    let release!: () => void;
+    const pause = new Promise<void>(resolve => { release = resolve; });
+    const callTool = vi.fn<CallTool>(async () => { await pause; return ok({ status: "running" }); });
+    const watch = new PollingJobEvents("/api/jobs/events?jobIds=a", { callTool, ref });
+    const waiting = Promise.all([watch.poll(["a"]), watch.poll(["a"])]);
+    await Promise.resolve();
+    expect(callTool).toHaveBeenCalledOnce();
+    watch.close();
+    release();
+    await waiting;
+    await watch.poll(["a"]);
+    expect(callTool).toHaveBeenCalledOnce();
+  });
+
   it("installs on a window, routes EventSource for job events, and uninstalls", () => {
     const realFetch = vi.fn();
     class RealES { constructor(public url: string) {} }

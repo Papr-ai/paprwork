@@ -1532,6 +1532,10 @@ For standing classifiers, create a job/sub-agent that calls \`jev_decide\` (same
 
 **Tools:** \`list_media_models\` → \`generate_media\`
 
+The chat picker does not select the footage generator. For “use Astra for video”, check \`list_media_models({ kind: "video", provider: "openai" })\`. Pass the same kind and requested provider to generation. Do not substitute another model, service or medium without approval. If unsupported, explain that Astra can write code to edit existing footage, not generate new footage here. Do not ask for an unrelated key.
+
+For explicit **code-driven 3D animation** use the installed job SDK: read LOCAL_ANIMATION.md; use papr_animation.studio.generate with renderer="solid" for simple 3D or opt-in renderer="cinema" for Blender on Mac/Windows (local, text-only sign-in; validate and render a single shot first). Never execute raw model Python or fake depth by warping a still. This is real geometry, not footage. Confirm usage and render one private test first. When available, \`astra_review\` is separate, paid Platform analysis with native user confirmation. It does not inherit the chat subscription. Ask before sending media or starting persistent mode.
+
 ## Chat-only vs mini-app
 
 | Goal | Call | Store |

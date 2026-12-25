@@ -3,7 +3,7 @@
  * bash grep does. Never throws, never delays the text search by more than the budget, and never starts the index
  * runtime or asks about a repo: a tool search only reads what is already indexed.
  */
-import type { DeviceHit } from "./runtime.js";
+import type { SearchTrace } from "./searchTrace.js";
 import { codeSearchQuery, patternWords } from "./searchQuery.js";
 
 export interface SemanticHits {
@@ -18,14 +18,20 @@ export async function semanticHitsForSearch(
   searchPath: string,
   query: string,
   budgetMs = 1_500,
+  trace?: SearchTrace,
 ): Promise<SemanticHits | null> {
   if (
     process.env.PAPR_CODE_EMBED === "0" ||
     process.env.PAPR_CODE_EMBED_SEARCH_TOOLS === "0"
-  )
+  ) {
+    trace?.finish("disabled");
     return null;
+  }
   const words = patternWords(query);
-  if (words.length < 3) return null;
+  if (words.length < 3) {
+    trace?.finish("unsupported");
+    return null;
+  }
   let request: string | undefined;
   try {
     request = (await import("../context.js")).getUserMessageForTools();
@@ -33,20 +39,40 @@ export async function semanticHitsForSearch(
   const text = codeSearchQuery(query, request);
   try {
     const m = await import("./runtime.js");
-    if (!(await m.runningCodeEmbedRuntime())) return null;
+    if (!(await m.runningCodeEmbedRuntime())) {
+      trace?.finish("unavailable");
+      return null;
+    }
     const run = m.deviceHitsForGrep(searchPath, text, budgetMs);
-    const timeout = new Promise<null>((r) =>
-      setTimeout(() => r(null), budgetMs + 250),
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), budgetMs + 250);
+    });
+    const r = await Promise.race([run, timeout]).finally(() =>
+      clearTimeout(timer),
     );
-    const r = (await Promise.race([run, timeout])) as {
-      tier: string;
-      backend: string;
-      hits: DeviceHit[];
-    } | null;
-    // Only hits that can add something (score floor, no build output): #1161.
+    if (!r) {
+      trace?.finish("timeout");
+      return null;
+    }
     const { shownHits } = await import("./hitFilter.js");
-    const hits = r ? shownHits(r.hits) : [];
-    if (!r || !hits.length) return null;
+    const hits = shownHits(r.hits);
+    if (trace) {
+      trace.d.candidates = r.hits.length;
+      trace.d.shown = Math.min(5, hits.length);
+    }
+    if (!hits.length) {
+      trace?.finish(
+        r.pending ??
+          (r.hits.length
+            ? "filtered"
+            : r.tier === "disabled"
+              ? "disabled"
+              : "empty"),
+      );
+      return null;
+    }
+    trace?.finish("shown");
     const where =
       r.tier === "cloud"
         ? "Papr Cloud"
@@ -55,15 +81,14 @@ export async function semanticHitsForSearch(
           : "on device";
     return {
       source: `papr-embed-code (${where}): files this text search may have missed`,
-      hits: hits
-        .slice(0, 5)
-        .map((h) => ({
-          path: h.path,
-          lines: `${h.lineStart}-${h.lineEnd}`,
-          score: Math.round(h.score * 1000) / 1000,
-        })),
+      hits: hits.slice(0, 5).map((h) => ({
+        path: h.path,
+        lines: `${h.lineStart}-${h.lineEnd}`,
+        score: Math.round(h.score * 1000) / 1000,
+      })),
     };
   } catch {
+    trace?.finish("error");
     return null;
   }
 }

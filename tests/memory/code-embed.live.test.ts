@@ -123,7 +123,11 @@ describe.skipIf(!live)("agent grep uses the on-device model (live)", () => {
     fs.symlinkSync(path.join(ROOT, "models"), path.join(process.env.PAPR_CODE_EMBED_DATA_DIR, "models"));
     process.env.PAPR_CODE_EMBED_DOWNLOAD = "0";
     process.env.PAPR_CODE_EMBED_CLOUD_SYNC = "0";
-    process.env.PAPR_CODE_EMBED_COREML = "0"; // deterministic + fast: ONNX worker (CoreML is covered above)
+    // Default to ONNX. Allow the actual desktop CoreML path on devices where
+    // memory pressure would intentionally pause the CPU indexer. Never disable throttling.
+    process.env.PAPR_CODE_EMBED_COREML ??= "0";
+    process.env.PAPR_GREP_CLOUD_MEMORY = "0";
+    process.env.PAPR_CODE_JEV_RERANK = "0";
     const { getPaprAppsRoot } = await import("../../src/core/utils/paprRoot.js");
     appDir = path.join(getPaprAppsRoot(), APP_ID);
     fs.mkdirSync(path.join(appDir, "src"), { recursive: true });
@@ -143,14 +147,15 @@ describe.skipIf(!live)("agent grep uses the on-device model (live)", () => {
     const { executeBashCommand } = await import("../../src/core/tools/bash.js");
     const t = Date.now();
     const r: any = await executeBashCommand({ command: `grep -rn "${pattern}" ${appDir}`, timeout: 30_000 } as any);
-    return { ms: Date.now() - t, out: String(r?.data?.stdout ?? r?.error ?? "") };
+    return { ms: Date.now() - t, out: String(r?.data?.searchHints ?? ""), stdout: r?.data?.stdout, exit: r?.data?.exitCode };
   };
-  const deviceBlock = (out: string) => out.match(/=== Semantic code search \(papr-embed-code[^\n]*\n([\s\S]*?)(\n\n|\n===|$)/)?.[1] ?? "";
+  // A file is shown once, either as a ranked pointer or as a semantic result.
+  const firstPath = (out: string) => out.split("\n").find((l) => /^src\//.test(l));
 
   test("cold grep is not slowed down and output is unchanged", async () => {
     const r = await grep("upload");
     expect(r.ms).toBeLessThan(3000);
-    expect(r.out).toContain("uploader.ts");
+    expect(r.stdout).toContain("uploader.ts");
   });
 
   test("after background indexing, a natural-language grep is answered by the model", async () => {
@@ -158,13 +163,14 @@ describe.skipIf(!live)("agent grep uses the on-device model (live)", () => {
     for (let i = 0; i < 240 && !(rt.backend !== "none" && rt.store.stats().chunks >= 3 && rt.store.pendingBlobs().length === 0); i++) {
       await new Promise((r) => setTimeout(r, 500));
     }
-    expect(rt.store.stats().chunks, `status=${rt.status} tier=${rt.tier} backend=${rt.backend} roots=${[...rt.roots]} stats=${JSON.stringify(rt.store.stats())} appDir=${appDir}`).toBeGreaterThanOrEqual(3);
+    expect(rt.store.stats().chunks, `status=${rt.status} paused=${rt.info().indexingPaused} tier=${rt.tier} backend=${rt.backend} roots=${[...rt.roots]} stats=${JSON.stringify(rt.store.stats())} appDir=${appDir}`).toBeGreaterThanOrEqual(3);
     // No file contains this phrase: plain grep finds nothing, the model must.
     const r = await grep("generate a pdf for a customer order");
-    const block = deviceBlock(r.out);
+    const block = r.out;
     expect(block, `rt status=${rt.status} backend=${rt.backend} stats=${JSON.stringify(rt.store.stats())}\n${r.out.slice(0, 800)}`).not.toBe("");
-    expect(block.split("\n")[0]).toContain("src/billing.ts");
-    expect(r.out).toContain("=== Grep Results");
+    expect(firstPath(block)).toContain("src/billing.ts");
+    expect(r.stdout).toBe("");
+    expect(r.exit).toBe(1);
   }, 180_000);
 
   test("a file the agent just wrote is found on the next grep", async () => {
@@ -172,7 +178,7 @@ describe.skipIf(!live)("agent grep uses the on-device model (live)", () => {
     rt.touch(appDir, true);
     for (let i = 0; i < 120 && rt.store.pendingBlobs().length; i++) await new Promise((r) => setTimeout(r, 250));
     const r = await grep("unsettled refunds in payouts");
-    expect(deviceBlock(r.out).split("\n")[0]).toContain("src/ledger.ts");
+    expect(firstPath(r.out)).toContain("src/ledger.ts");
   }, 120_000);
 
   test("PAPR_CODE_EMBED=0 turns it off and grep still works", async () => {
@@ -181,8 +187,8 @@ describe.skipIf(!live)("agent grep uses the on-device model (live)", () => {
     process.env.PAPR_CODE_EMBED = "0";
     try {
       const r = await grep("reconcileRefunds");
-      expect(deviceBlock(r.out)).toBe("");
-      expect(r.out).toContain("ledger.ts");
+      expect(r.out).toBe("");
+      expect(r.stdout).toContain("ledger.ts");
     } finally {
       delete process.env.PAPR_CODE_EMBED;
     }
