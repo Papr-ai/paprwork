@@ -1170,6 +1170,17 @@ async function startGateway(): Promise<void> {
       }
     });
 
+    // Bring one of the user's own cloud apps (made in Claude, on the web) here.
+    app.post("/api/apps/:appId/bring-from-cloud", async (req, res) => {
+      try {
+        const { bringCloudAppHere } = await import("./services/syncV3/cloudArrivalsRun.js");
+        const result = await bringCloudAppHere(req.params.appId);
+        res.status(result.ok ? 200 : 404).json(result);
+      } catch (err) {
+        res.status(500).json({ ok: false, error: (err as Error).message });
+      }
+    });
+
     app.post("/api/apps/:appId/sync-from-cloud", async (req, res) => {
       const { PhaseTimer } = await import("./utils/phaseTiming.js");
       try {

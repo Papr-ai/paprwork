@@ -1900,6 +1900,10 @@ export class AppService {
     this.apps.delete(id);
     await this.saveApps();
     notifyJobOwnershipChanged(this.paprRootDir);
+    // Deleted here on purpose: never bring it back from the cloud (cloudArrivals.ts).
+    await import("./syncV3/cloudArrivals.js")
+      .then(({ declineCloudApp }) => declineCloudApp(this.paprRootDir, id))
+      .catch(() => undefined);
 
     this.broadcastAppListUpdated();
 
@@ -2052,6 +2056,57 @@ export class AppService {
       .catch(() => {
         /* non-fatal */
       });
+  }
+
+  /**
+   * Bring one of the user's own published apps (made in Claude, on the web or by
+   * cloud Pen) onto this computer under its own id, so it is the same app, not a
+   * copy: code from its repo, then Get updates adopts its jobs and databases.
+   * Returns null when it could not be loaded (nothing is left behind).
+   */
+  async adoptOwnCloudApp(entry: {
+    appId: string;
+    name?: string | null;
+    description?: string | null;
+    icon?: string | null;
+    updatedAt?: string | null;
+  }): Promise<MiniApp | null> {
+    await this.initialize();
+    const id = entry.appId;
+    if (this.apps.has(id)) return this.apps.get(id) ?? null;
+    const userId = getPaprUserId()?.trim();
+    if (!userId) return null;
+    const appDir = path.join(this.appsDir, id);
+    const hadDir = existsSync(appDir);
+    try {
+      const { cloneCatalogAppIntoSandbox } = await import("./cloudAgentGateway/cloudAppCatalog.js");
+      if (!(await cloneCatalogAppIntoSandbox(this.appsDir, id))) return null;
+      const hints = await this.readMetadataHintsFromAppDir(appDir);
+      const now = new Date().toISOString();
+      const scope = readActiveAppWorkspaceScope();
+      const app: MiniApp = {
+        id,
+        title: hints.title ?? entry.name ?? id,
+        description: hints.description ?? entry.description ?? "",
+        type: "app",
+        createdAt: now,
+        updatedAt: hints.updatedAt ?? entry.updatedAt ?? now,
+        ownerUserId: userId,
+        ...(scope ? withWorkspaceScope({}, scope) : {}),
+        ...((hints.icon ?? entry.icon) ? { icon: (hints.icon ?? entry.icon)! } : {}),
+      };
+      this.apps.set(id, app);
+      await this.saveApps();
+      await this.watchApp(id);
+      notifyJobOwnershipChanged(this.paprRootDir);
+      this.broadcastAppListUpdated();
+      return app;
+    } catch (err) {
+      console.warn(`[AppService] Could not bring cloud app ${id} here:`, (err as Error).message);
+      this.apps.delete(id);
+      if (!hadDir) await fs.rm(appDir, { recursive: true, force: true }).catch(() => undefined);
+      return null;
+    }
   }
 
   /**

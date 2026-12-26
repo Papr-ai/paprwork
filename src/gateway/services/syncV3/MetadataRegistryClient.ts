@@ -46,6 +46,30 @@ export async function uploadJobsIndexToCloudDirect(
   return body.accepted !== false;
 }
 
+/**
+ * The cloud jobs index (Mongo): every job this user has, including ones made in
+ * the cloud (Claude via MCP, cloud Pen) that this computer never saw. Null when
+ * signed out or the server has no index yet.
+ */
+export async function fetchJobsIndexFromCloudDirect(): Promise<JobConfigSlice[] | null> {
+  if (!(await getPaprApiKey())) {
+    return null;
+  }
+  const res = await metadataRegistryFetchWithKey("/v1/cloud/metadata/jobs", {
+    method: "GET",
+    timeoutMs: 15_000,
+  });
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`jobs index fetch failed (${res.status}): ${text.slice(0, 120)}`);
+  }
+  const body = (await res.json()) as { jobs?: unknown };
+  return Array.isArray(body.jobs) ? (body.jobs as JobConfigSlice[]) : [];
+}
+
 export async function uploadDatabasesRegistryToCloudDirect(
   registry: DatabasesRegistryFile,
   updatedAt: string,
