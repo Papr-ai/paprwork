@@ -293,6 +293,10 @@ export function startPeriodicPull(host: CloudSyncPeriodicHost): void {
       }
       await host.tryAutoReconcileRemoteGit();
       await host.pull();
+      // Apps and jobs made in the cloud (Claude, the web, cloud Pen) come down here.
+      await import("../syncV3/cloudArrivalsRun.js")
+        .then(({ checkCloudArrivals }) => checkCloudArrivals())
+        .catch(() => undefined);
       // The 5-min tick is the only round trip we make, so anything that needs
       // asking the web rides along with it — including incoming contributions,
       // which the renderer refetches when this lands.
