@@ -34,25 +34,37 @@ let seq = 1, ctx = {}, nest = null;
 // or when the card comes back into view after a while. ↻ stays as the manual fallback.
 let watch = null;
 function watchApp(sc) {
-  if (watch) clearInterval(watch.timer);
+  unwatch();
   const ref = { namespaceId: sc.namespaceId, slug: sc.slug };
-  const w = (watch = { v: null, hiddenAt: 0, timer: 0, check: null });
+  const w = (watch = { v: null, hiddenAt: 0, timer: 0, busy: false, delay: 15000 });
   w.check = async () => {
-    if (watch !== w || document.hidden || !nest) return;
-    let v = null;
-    try { v = (await request("tools/call", { name: "papr_app_version", arguments: ref }))?.structuredContent?.version ?? null; } catch { return; }
-    if (watch !== w || v === null) return;
-    if (w.v !== null && v !== w.v) nest?.reload();
-    w.v = v;
+    if (watch !== w || w.busy || document.hidden || !nest) return;
+    clearTimeout(w.timer);
+    w.busy = true;
+    try {
+      const v = (await request("tools/call", { name: "papr_app_version", arguments: ref }))?.structuredContent?.version;
+      // A reply that lands while hidden is not a displayed version. Compare on resume.
+      if (watch !== w || document.hidden || v == null) return;
+      const changed = w.v !== null && v !== w.v;
+      if (changed) nest?.reload();
+      w.delay = changed || w.v === null ? 15000 : Math.min(w.delay * 2, 120000);
+      w.v = v;
+    } catch { w.delay = Math.min(w.delay * 2, 120000); }
+    finally {
+      w.busy = false;
+      if (watch === w && !document.hidden && nest) w.timer = setTimeout(w.check, w.delay);
+    }
   };
   w.check();
-  w.timer = setInterval(w.check, 8000);
 }
-function unwatch() { if (watch) { clearInterval(watch.timer); watch = null; } }
+function unwatch() { if (watch) { clearTimeout(watch.timer); watch = null; } }
 document.addEventListener("visibilitychange", () => {
   if (!watch) return;
-  if (document.hidden) { watch.hiddenAt = Date.now(); return; }
-  if (watch.hiddenAt && Date.now() - watch.hiddenAt > 30000) nest?.reload();
+  if (document.hidden) { clearTimeout(watch.timer); watch.hiddenAt = Date.now(); return; }
+  if (watch.hiddenAt && Date.now() - watch.hiddenAt > 30000) {
+    watch.v = null; // already reloading: the next check sets the baseline
+    nest?.reload();
+  }
   watch.hiddenAt = 0;
   watch.check();
 });
@@ -187,7 +199,7 @@ window.addEventListener("message", (e) => {
     theme(params);
     if (params.displayMode === "inline" && document.body.classList.contains("pc-full") && !document.body.classList.contains("pc-inline")) document.querySelector(".pc-back:not(.pc-refresh)")?.click();
     nest?.toNest({ method: m.method, params });
-  } else if (m.method === "ui/resource-teardown") nest?.toNest({ id: "t" + seq++, method: m.method, params });
+  } else if (m.method === "ui/resource-teardown") { unwatch(); nest?.toNest({ id: "t" + seq++, method: m.method, params }); }
   if (m.id !== undefined && m.method) send({ id: m.id, result: {} });
 });
 

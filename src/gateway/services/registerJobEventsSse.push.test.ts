@@ -15,6 +15,7 @@ interface Harness {
 
 async function start(opts: {
   pushActive: boolean;
+  cloudStatusOnly?: boolean;
   snapshot: (jobId: string) => JobStatusPollResult | null;
   pollIntervalMs?: number;
   safetyPollMs?: number;
@@ -26,6 +27,7 @@ async function start(opts: {
   const app = express();
   registerJobEventsSseRoutes(app, {
     hub,
+    cloudStatusOnly: opts.cloudStatusOnly,
     pushActive: () => opts.pushActive,
     pollIntervalMs: opts.pollIntervalMs ?? 50,
     safetyPollMs: opts.safetyPollMs ?? 60_000,
@@ -99,6 +101,52 @@ describe("job events SSE with pushed status", () => {
     expect(s.events.map((e) => e.data.status)).toEqual(["running", "completed"]);
     expect(s.events[1].data.lastOutput).toBe("ok");
     expect(JSON.stringify(s.events)).not.toContain("owner-A"); // ownerKey never reaches the browser
+  });
+
+  it("cloud status requires a job-specific baseline and strips outputs on every push", async () => {
+    h = await start({ pushActive: true, cloudStatusOnly: true, resolveOwnerKey: async () => "owner",
+      snapshot: (id) => id === "other" ? notFound() : { jobId: id, status: "running", ownerKey: "owner" } });
+    const s = listen(`${h.url}?jobIds=j1,other`);
+    await sleep(130);
+    push(h.hub, "owner", { jobId: "other", status: "completed", lastOutput: "sensitive" });
+    h.hub.publish({ type: "jobs:log-line", data: { jobId: "j1", line: "sensitive" } });
+    h.hub.publish({ type: "jobs:progress", data: { jobId: "j1", event: "step", payload: { data: "sensitive" } } });
+    h.hub.publish({ type: "jobs:status-changed", data: { jobId: "j1", status: "failed", error: "sensitive" } });
+    push(h.hub, "owner", { jobId: "j1", status: "completed", completedAt: "time", error: "sensitive", lastOutput: "sensitive" });
+    await sleep(110);
+    s.stop();
+    expect(JSON.stringify(s.events)).not.toContain("sensitive");
+    expect(s.events.filter(e => e.type === "jobs:status-changed").map(e => e.data)).toEqual([
+      { jobId: "j1", status: "completed", completedAt: "time" },
+    ]);
+  });
+
+  it("cloud: a signed-in caller who passed the job check gets error and output on status", async () => {
+    h = await start({ pushActive: true, cloudStatusOnly: true,
+      snapshot: (id) => ({ jobId: id, status: "running", ownerKey: "owner", includeOutput: true }) });
+    const s = listen(`${h.url}?jobIds=j1`);
+    await sleep(130);
+    push(h.hub, "owner", { jobId: "j1", status: "failed", completedAt: "t2", error: "Missing column", lastOutput: "trace" });
+    h.hub.publish({ type: "jobs:log-line", data: { jobId: "j1", line: "raw-log" } });
+    await sleep(110);
+    s.stop();
+    expect(s.events.filter(e => e.type === "jobs:status-changed").map(e => e.data)).toEqual([
+      { jobId: "j1", status: "failed", completedAt: "t2", error: "Missing column", lastOutput: "trace" },
+    ]);
+    expect(JSON.stringify(s.events)).not.toContain("raw-log"); // raw progress/log never streams in the cloud
+    expect(JSON.stringify(s.events)).not.toContain("owner");
+  });
+
+  it("cloud: output is dropped again once a recheck no longer allows it", async () => {
+    let allow = true;
+    h = await start({ pushActive: false, cloudStatusOnly: true, pollIntervalMs: 40,
+      snapshot: (id) => ({ jobId: id, status: allow ? "running" : "failed", completedAt: allow ? undefined : "t3", ownerKey: "owner", includeOutput: allow, ...(allow ? {} : { error: "leak", lastOutput: "leak" }) }) });
+    const s = listen(`${h.url}?jobIds=j1`);
+    await sleep(70);
+    allow = false;
+    await sleep(120);
+    s.stop();
+    expect(JSON.stringify(s.events)).not.toContain("leak");
   });
 
   it("never forwards another owner's event (per-user apps)", async () => {

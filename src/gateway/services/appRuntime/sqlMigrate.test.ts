@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertMigrateSql, canAuthorJobs, canMigrateSchema } from "./sqlValidation.js";
+import { assertMigrateSql, canMigrateSchema, canPublishJobs, canReadJobCode, canRunJobs } from "./sqlValidation.js";
 
 describe("assertMigrateSql", () => {
   it.each([
@@ -27,22 +27,54 @@ describe("assertMigrateSql", () => {
 });
 
 describe("canMigrateSchema", () => {
-  it("publisher and writing team yes; contributors propose; viewer and anonymous links no", () => {
+  it("publishers apply; contributors propose; viewers and links never", () => {
     expect(canMigrateSchema({ mode: "owner", canWrite: true })).toBe(true);
-    expect(canMigrateSchema({ mode: "team", canWrite: true })).toBe(true);
+    // Workspace teammates keep the access they had before #1642 unless given a narrower role.
+    for (const role of [undefined, "maintainer", "admin"]) {
+      expect(canMigrateSchema({ mode: "team", canWrite: true, role })).toBe(true);
+    }
+    for (const role of ["viewer", "contributor"]) {
+      expect(canMigrateSchema({ mode: "team", canWrite: true, role })).toBe(false);
+    }
     expect(canMigrateSchema({ mode: "team", canWrite: false })).toBe(false);
-    expect(canMigrateSchema({ mode: "link_read_write", role: "contributor", canWrite: true })).toBe(false);
-    expect(canMigrateSchema({ mode: "link_read_write", role: "viewer", canWrite: true })).toBe(false);
-    expect(canMigrateSchema({ mode: "link_read_write", canWrite: true })).toBe(false);
+    for (const role of [undefined, "viewer", "contributor", "maintainer"]) {
+      expect(canMigrateSchema({ mode: "link_read_write", role, canWrite: true })).toBe(false);
+    }
     expect(canMigrateSchema({ mode: "owner", canWrite: false })).toBe(false);
   });
 });
 
-describe("canAuthorJobs", () => {
-  it("owner and writing teammates only; never contributors or links", () => {
-    expect(canAuthorJobs({ mode: "owner", canWrite: true })).toBe(true);
-    expect(canAuthorJobs({ mode: "team", canWrite: true })).toBe(true);
-    expect(canAuthorJobs({ mode: "team", canWrite: false })).toBe(false);
-    for (const mode of ["link_read_write", "public_read", "people"]) expect(canAuthorJobs({ mode, canWrite: true })).toBe(false);
+describe("job roles: viewers run, contributors propose, maintainers publish", () => {
+  it("anyone with write runs jobs, including viewers and share links", () => {
+    for (const [mode, role] of [["owner"], ["team", "viewer"], ["people", "viewer"], ["link_read_write"]] as const) {
+      expect(canRunJobs({ mode, role, canWrite: true })).toBe(true);
+    }
+    expect(canRunJobs({ mode: "public_read", canWrite: false })).toBe(false);
+  });
+
+  it("contributors read job code to propose changes but cannot publish", () => {
+    for (const mode of ["team", "people"]) {
+      expect(canReadJobCode({ mode, role: "contributor", canWrite: true })).toBe(true);
+      expect(canPublishJobs({ mode, role: "contributor", canWrite: true })).toBe(false);
+    }
+  });
+
+  it("owner, team and team maintainers/admins publish", () => {
+    expect(canPublishJobs({ mode: "owner", canWrite: true })).toBe(true);
+    for (const role of [undefined, "maintainer", "admin"]) {
+      expect(canPublishJobs({ mode: "team", role, canWrite: true })).toBe(true);
+    }
+  });
+
+  it("viewers and anonymous links neither read job code nor publish", () => {
+    for (const [mode, role] of [["team", "viewer"], ["people", "viewer"], ["link_read_write", undefined], ["link_read_write", "contributor"], ["public_read", undefined]] as const) {
+      expect(canReadJobCode({ mode, role, canWrite: true })).toBe(false);
+      expect(canPublishJobs({ mode, role, canWrite: true })).toBe(false);
+    }
+  });
+
+  it("no write access, no authoring", () => {
+    expect(canReadJobCode({ mode: "team", role: "contributor", canWrite: false })).toBe(false);
+    expect(canPublishJobs({ mode: "team", canWrite: false })).toBe(false);
   });
 });

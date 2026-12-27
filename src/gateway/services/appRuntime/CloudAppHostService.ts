@@ -22,7 +22,9 @@ import { splitSqlStatements } from "../jobs/migrationSqlHelpers.js";
 import { TursoDbAdapter } from "./TursoDbAdapter.js";
 import { getJobEventHub } from "../JobEventHub.js";
 import { publishDbChanged } from "../../utils/publishJobRunEvents.js";
+import { bindRuntimeAudit } from "../mcp/connectorAudit.js";
 import { registerJobEventsSseRoutes } from "../registerJobEventsSse.js";
+import { jobAuthoringDenial, jobStatusBody, mayReadJobOutput } from "./jobAccessDecisions.js";
 import {
   startJobEventsSubscriber,
   type JobEventsSubscriberHandle,
@@ -42,7 +44,7 @@ import {
   assertExecSql,
   assertMigrateSql,
   canMigrateSchema,
-  canAuthorJobs,
+  canRunJobs,
   assertReadOnlySql,
   assertWriteSql,
 } from "./sqlValidation.js";
@@ -515,6 +517,7 @@ export class CloudAppHostService {
   }
 
   registerRoutes(app: Express): void {
+    app.use("/api", bindRuntimeAudit);
     this.auth.registerRoutes(app);
     this.credentials.registerRoutes(app);
 
@@ -531,10 +534,8 @@ export class CloudAppHostService {
       hub: getJobEventHub(),
       // Pub/Sub subscriber live → status arrives pushed; polling only as a safety net.
       pushActive: () => this.jobEventsPush?.isActive() === true,
-      // Owner from the page's own access check (cached), so pushed events reach
-      // every watched job without a successful status read first.
-      resolveOwnerKey: async (req) =>
-        (await this.resolveAccess(req).catch(() => null))?.ownerKey,
+      // A workspace match alone is not enough. Require a positive read for each job.
+      cloudStatusOnly: true,
       pollJobStatus: async (jobId, req) => {
         // Same credentials as the page itself (session → namespace key), or
         // team/private apps 403 every poll.
@@ -548,13 +549,17 @@ export class CloudAppHostService {
             // 404: this job does not exist for this app. Final, not "try again in 5s".
             throw Object.assign(new Error("job not found"), { notFound: true });
           }
+          const access = await this.resolveAccess(req).catch(() => null);
+          const withOutput = this.mayReadJobOutput(req, runtimeAuth, access);
+          const { lastOutput, error } = job as { lastOutput?: string; error?: string };
           return {
             jobId: job.id,
             name: job.name,
             status: job.status ?? "unknown",
             completedAt: job.completedAt,
-            lastOutput: job.lastOutput,
             ownerKey: job.ownerKey,
+            includeOutput: withOutput,
+            ...(withOutput ? { lastOutput, error } : {}),
           };
         } catch (err) {
           if ((err as { notFound?: boolean }).notFound) throw err;
@@ -774,6 +779,15 @@ export class CloudAppHostService {
    * the verified session id. API-key callers: the id memory resolved and echoed
    * back (never the raw header claim).
    */
+  /** Job error/output: a signed-in caller the app can be read by. Never anonymous share links. */
+  private mayReadJobOutput(
+    req: Request,
+    runtimeAuth: AppRuntimeRouteAuth,
+    access: AppAccessContext | null,
+  ): boolean {
+    return mayReadJobOutput(access, this.callerFor(req, runtimeAuth, access).loggedIn);
+  }
+
   private callerFor(
     req: Request,
     runtimeAuth: AppRuntimeRouteAuth,
@@ -2819,14 +2833,9 @@ export class CloudAppHostService {
         await this.respondAccessDenied(req, res, runtimeAuth);
         return;
       }
-      if (!canAuthorJobs(access)) {
-        res
-          .status(403)
-          .json({
-            error:
-              "Only the app's owner or team can see job code or create and change jobs.",
-            code: "role_cannot_author_jobs",
-          });
+      const denial = jobAuthoringDenial(op, access);
+      if (denial) {
+        res.status(403).json(denial);
         return;
       }
       if (op === "get") {
@@ -2886,10 +2895,16 @@ export class CloudAppHostService {
         res.status(404).json({ error: `Job not found: ${jobId}` });
         return;
       }
-      res.json(job);
+      res.setHeader("Cache-Control", "no-store");
+      // The memory read above is the per-job check. Signed-in callers who pass it get the
+      // result (error + output); anonymous link visitors get state only.
+      const access = await this.resolveAccess(req).catch(() => null);
+      const withOutput = this.mayReadJobOutput(req, runtimeAuth, access);
+      res.json(jobStatusBody(job as unknown as Record<string, unknown>, withOutput));
     } catch (err) {
       if (await respondIfSessionEnded(req, res, err)) return;
-      res.status(500).json({ error: (err as Error).message });
+      const denied = /\((401|403)\)/.test((err as Error).message);
+      res.status(denied ? 403 : 502).json({ error: "Job status unavailable" });
     }
   }
 
@@ -3082,6 +3097,11 @@ export class CloudAppHostService {
         return;
       }
 
+      if (!canRunJobs(access)) {
+        res.status(403).json({ error: "Job run not allowed" });
+        return;
+      }
+
       const credentialsOk = await this.credentials.ensureCredentialsForApi(
         req,
         res,
@@ -3119,8 +3139,12 @@ export class CloudAppHostService {
         const summary = await getRuntimeJobStatus(
           runtimeAuth,
           body.jobId,
-        ).catch(() => null);
-        if (summary?.executionCapability === "local-only") {
+        );
+        if (!summary) {
+          res.status(404).json({ error: "Job not found" });
+          return;
+        }
+        if (summary.executionCapability === "local-only") {
           // Memory answers fast either way: it queues the run on the owner's Mac when
           // Papr Work is open there, or refuses with "needs Papr Work desktop" (409, caught below).
           const queued = await runRuntimeJob(runtimeAuth, {

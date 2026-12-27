@@ -55,11 +55,11 @@ export interface McpTracker {
 
 const mcpConnectedSeen = new Set<string>();
 
-export function mcpTracker(userId: string, client: McpClientName, connector: string): McpTracker {
+export function mcpTracker(userId: string, client: McpClientName, connector: string, requestId?: string): McpTracker {
   const send = (event: string, props: Record<string, unknown>) => {
     if (process.env.MCP_TELEMETRY_ENABLED === "false") return;
     try {
-      clientFor(userId).trackFireAndForget(event, { surface: "mcp", mcp_client: client, connector, ...props });
+      clientFor(userId).trackFireAndForget(event, { surface: "mcp", mcp_client: client, connector, ...(requestId ? { request_id: requestId } : {}), ...props });
     } catch {
       /* telemetry never breaks a tool call */
     }
@@ -76,7 +76,11 @@ export function mcpTracker(userId: string, client: McpClientName, connector: str
     // Failures only: per-call success events were ~70K/month for 5 people.
     toolCalled: (tool, ok, ms) => {
       if (ok) return;
-      send(TelemetryEvents.MCP_TOOL_CALLED, { tool_name: tool, tool_kind: mcpToolKind(tool), success: false, duration_ms: Math.round(ms) });
+      const kind = mcpToolKind(tool);
+      send(TelemetryEvents.MCP_TOOL_CALLED, {
+        tool_name: kind === "app_card" ? "app_card" : tool,
+        tool_kind: kind, success: false, duration_ms: Math.round(ms),
+      });
     },
   };
 }

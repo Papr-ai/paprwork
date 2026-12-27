@@ -78,21 +78,40 @@ export function assertMigrateSql(sql: string): void {
   assertNoEngineOwnedTableWrite(sql);
 }
 
+type JobAccess = { mode: string; role?: string; canWrite: boolean };
+
+const PUBLISH_ROLES = new Set(["maintainer", "admin"]);
+const PROPOSE_ROLES = new Set(["contributor", "maintainer", "admin"]);
+/** Signed-in people resolved by the server. Share links never author, whatever role they carry. */
+const SIGNED_IN_MODES = new Set(["owner", "team", "people"]);
+
 /**
- * Who may change a database's schema: the publisher, their workspace team, or a signed-in person
- * the app is shared with as contributor or above (role is server-resolved). An anonymous share link
- * has no role, so it never can, even with write access.
+ * Role model:
+ *   viewer       uses the app, including running jobs (owner's or visitor's keys, as the owner set up)
+ *   contributor  reads job code, edits jobs and migrations locally and proposes them
+ *   maintainer / admin  publishes: saves jobs and runs migrations on main
+ * A workspace teammate with no narrower app role keeps the publish access they have today.
  */
-/**
- * Who may change a database's schema from the host: the same people who may
- * change its jobs (owner, writing teammate). It becomes a migration file on main,
- * so contributors and links propose instead (their migrations run on Accept).
- */
-export function canMigrateSchema(access: { mode: string; role?: string; canWrite: boolean }): boolean {
-  return canAuthorJobs(access);
+export function canRunJobs(access: JobAccess): boolean {
+  return access.canWrite;
 }
 
-/** Who may read a job's code or create / change jobs: owner, or a workspace teammate with write. Never contributors or links (jobs run with the publisher's keys). */
-export function canAuthorJobs(access: { mode: string; canWrite: boolean }): boolean {
-  return access.canWrite && (access.mode === "owner" || access.mode === "team");
+/** Change main directly: save a job or apply a migration from the host. */
+export function canPublishJobs(access: JobAccess): boolean {
+  if (!access.canWrite) return false;
+  if (access.mode === "owner") return true;
+  // Named people (mode "people") don't publish from the host yet, as before #1642; they propose.
+  return access.mode === "team" && (access.role === undefined || PUBLISH_ROLES.has(access.role));
+}
+
+/** Read a job's code so it can be changed locally and proposed. */
+export function canReadJobCode(access: JobAccess): boolean {
+  if (!access.canWrite) return false;
+  if (canPublishJobs(access)) return true;
+  return SIGNED_IN_MODES.has(access.mode) && access.role !== undefined && PROPOSE_ROLES.has(access.role);
+}
+
+/** Schema changes land on main like job code: publishers apply them, contributors propose them. */
+export function canMigrateSchema(access: JobAccess): boolean {
+  return canPublishJobs(access);
 }
