@@ -24,6 +24,7 @@ import { getJobEventHub } from "../JobEventHub.js";
 import { publishDbChanged } from "../../utils/publishJobRunEvents.js";
 import { bindRuntimeAudit } from "../mcp/connectorAudit.js";
 import { registerJobEventsSseRoutes } from "../registerJobEventsSse.js";
+import { jobAuthoringDenial, jobStatusBody, mayReadJobOutput } from "./jobAccessDecisions.js";
 import {
   startJobEventsSubscriber,
   type JobEventsSubscriberHandle,
@@ -43,8 +44,6 @@ import {
   assertExecSql,
   assertMigrateSql,
   canMigrateSchema,
-  canPublishJobs,
-  canReadJobCode,
   canRunJobs,
   assertReadOnlySql,
   assertWriteSql,
@@ -786,7 +785,7 @@ export class CloudAppHostService {
     runtimeAuth: AppRuntimeRouteAuth,
     access: AppAccessContext | null,
   ): boolean {
-    return Boolean(access?.canRead) && this.callerFor(req, runtimeAuth, access).loggedIn;
+    return mayReadJobOutput(access, this.callerFor(req, runtimeAuth, access).loggedIn);
   }
 
   private callerFor(
@@ -2834,17 +2833,9 @@ export class CloudAppHostService {
         await this.respondAccessDenied(req, res, runtimeAuth);
         return;
       }
-      const allowed = op === "get" ? canReadJobCode(access) : canPublishJobs(access);
-      if (!allowed) {
-        res
-          .status(403)
-          .json({
-            error:
-              op === "get"
-                ? "Only the app's owner, team, contributors and maintainers can see job code."
-                : "Only the owner, team or a maintainer can change jobs on the live app. Contributors change them in Papr Work and propose them.",
-            code: op === "get" ? "role_cannot_read_jobs" : "role_cannot_author_jobs",
-          });
+      const denial = jobAuthoringDenial(op, access);
+      if (denial) {
+        res.status(403).json(denial);
         return;
       }
       if (op === "get") {
@@ -2904,18 +2895,12 @@ export class CloudAppHostService {
         res.status(404).json({ error: `Job not found: ${jobId}` });
         return;
       }
-      const { id, name, type, status, lastRunAt, completedAt, executionCapability } = job;
       res.setHeader("Cache-Control", "no-store");
       // The memory read above is the per-job check. Signed-in callers who pass it get the
       // result (error + output); anonymous link visitors get state only.
       const access = await this.resolveAccess(req).catch(() => null);
       const withOutput = this.mayReadJobOutput(req, runtimeAuth, access);
-      const { lastOutput, error } = job as { lastOutput?: string; error?: string };
-      res.json({
-        id, name, type, status, lastRunAt, completedAt, executionCapability,
-        ...(withOutput && error ? { error } : {}),
-        ...(withOutput && lastOutput ? { lastOutput } : {}),
-      });
+      res.json(jobStatusBody(job as unknown as Record<string, unknown>, withOutput));
     } catch (err) {
       if (await respondIfSessionEnded(req, res, err)) return;
       const denied = /\((401|403)\)/.test((err as Error).message);
