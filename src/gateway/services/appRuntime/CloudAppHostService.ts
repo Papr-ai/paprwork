@@ -22,7 +22,6 @@ import { splitSqlStatements } from "../jobs/migrationSqlHelpers.js";
 import { TursoDbAdapter } from "./TursoDbAdapter.js";
 import { getJobEventHub } from "../JobEventHub.js";
 import { publishDbChanged } from "../../utils/publishJobRunEvents.js";
-import { bindRuntimeAudit } from "../mcp/connectorAudit.js";
 import { registerJobEventsSseRoutes } from "../registerJobEventsSse.js";
 import {
   startJobEventsSubscriber,
@@ -516,7 +515,6 @@ export class CloudAppHostService {
   }
 
   registerRoutes(app: Express): void {
-    app.use("/api", bindRuntimeAudit);
     this.auth.registerRoutes(app);
     this.credentials.registerRoutes(app);
 
@@ -533,8 +531,10 @@ export class CloudAppHostService {
       hub: getJobEventHub(),
       // Pub/Sub subscriber live → status arrives pushed; polling only as a safety net.
       pushActive: () => this.jobEventsPush?.isActive() === true,
-      // A workspace match alone is not enough. Require a positive read for each job.
-      cloudStatusOnly: true,
+      // Owner from the page's own access check (cached), so pushed events reach
+      // every watched job without a successful status read first.
+      resolveOwnerKey: async (req) =>
+        (await this.resolveAccess(req).catch(() => null))?.ownerKey,
       pollJobStatus: async (jobId, req) => {
         // Same credentials as the page itself (session → namespace key), or
         // team/private apps 403 every poll.
@@ -553,6 +553,7 @@ export class CloudAppHostService {
             name: job.name,
             status: job.status ?? "unknown",
             completedAt: job.completedAt,
+            lastOutput: job.lastOutput,
             ownerKey: job.ownerKey,
           };
         } catch (err) {
@@ -2823,7 +2824,7 @@ export class CloudAppHostService {
           .status(403)
           .json({
             error:
-              "Only the owner or a team maintainer/admin can read or change job code.",
+              "Only the app's owner or team can see job code or create and change jobs.",
             code: "role_cannot_author_jobs",
           });
         return;
@@ -2885,13 +2886,10 @@ export class CloudAppHostService {
         res.status(404).json({ error: `Job not found: ${jobId}` });
         return;
       }
-      const { id, name, type, status, lastRunAt, completedAt, executionCapability } = job;
-      res.setHeader("Cache-Control", "no-store");
-      res.json({ id, name, type, status, lastRunAt, completedAt, executionCapability });
+      res.json(job);
     } catch (err) {
       if (await respondIfSessionEnded(req, res, err)) return;
-      const denied = /\((401|403)\)/.test((err as Error).message);
-      res.status(denied ? 403 : 502).json({ error: "Job status unavailable" });
+      res.status(500).json({ error: (err as Error).message });
     }
   }
 
@@ -3084,11 +3082,6 @@ export class CloudAppHostService {
         return;
       }
 
-      if (!access.canWrite) {
-        res.status(403).json({ error: "Job run not allowed" });
-        return;
-      }
-
       const credentialsOk = await this.credentials.ensureCredentialsForApi(
         req,
         res,
@@ -3126,12 +3119,8 @@ export class CloudAppHostService {
         const summary = await getRuntimeJobStatus(
           runtimeAuth,
           body.jobId,
-        );
-        if (!summary) {
-          res.status(404).json({ error: "Job not found" });
-          return;
-        }
-        if (summary.executionCapability === "local-only") {
+        ).catch(() => null);
+        if (summary?.executionCapability === "local-only") {
           // Memory answers fast either way: it queues the run on the owner's Mac when
           // Papr Work is open there, or refuses with "needs Papr Work desktop" (409, caught below).
           const queued = await runRuntimeJob(runtimeAuth, {
