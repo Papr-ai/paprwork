@@ -131,14 +131,42 @@ describe("data and job tools", () => {
     expect(seen[0]).toMatchObject({ method: "POST", path: "/api/jobs/run", body: { jobId: "j1", params: { MODE: "x" } } });
   });
 
-  it("job status drops output and error even on older hosts", async () => {
+  it("job status tells an authorized caller why a run failed", async () => {
     const c = await connect(async (req) => {
       expect(req.path).toBe("/api/jobs/status/j1");
-      return { status: 200, body: { name: "Sync", status: "failed", error: "boom", lastOutput: "line1\nline2" } };
+      return { status: 200, body: { name: "Sync", status: "failed", error: "boom", lastOutput: "line1\nline2", secret: "x" } };
     });
     const r = await c.callTool({ name: "papr_job_status", arguments: { slug: "crm", jobId: "j1" } });
-    expect(txt(r)).toBe("j1: failed");
-    expect(r.structuredContent).toEqual({ status: "failed" });
+    expect(txt(r)).toBe("Sync: failed\nError: boom\nOutput:\nline1\nline2");
+    expect(r.structuredContent).toEqual({ name: "Sync", status: "failed", error: "boom", lastOutput: "line1\nline2" });
+  });
+
+  it("job status shows state only when the host withheld output (anonymous link)", async () => {
+    const c = await connect(async () => ({ status: 200, body: { id: "j1", name: "Sync", status: "completed" } }));
+    const r = await c.callTool({ name: "papr_job_status", arguments: { slug: "crm", jobId: "j1" } });
+    expect(txt(r)).toBe("Sync: completed");
+    expect(r.structuredContent).toEqual({ id: "j1", name: "Sync", status: "completed" });
+  });
+
+  it("job status keeps only the tail of long output", async () => {
+    const long = "a".repeat(5_000) + "THE-END";
+    const c = await connect(async () => ({ status: 200, body: { status: "failed", lastOutput: long } }));
+    const r = await c.callTool({ name: "papr_job_status", arguments: { slug: "crm", jobId: "j1" } });
+    const out = (r.structuredContent as { lastOutput: string }).lastOutput;
+    expect(out.length).toBe(4_000);
+    expect(out.endsWith("THE-END")).toBe(true);
+  });
+
+  it("run job returns the run's result when the host includes it", async () => {
+    const c = await connect(async () => ({ status: 200, body: { jobId: "j1", status: "failed", error: "Missing column", lastOutput: "trace" } }));
+    const r = await c.callTool({ name: "papr_run_job", arguments: { slug: "crm", jobId: "j1" } });
+    expect(r.structuredContent).toMatchObject({ jobId: "j1", status: "failed", error: "Missing column", lastOutput: "trace" });
+  });
+
+  it("desktop-queued run says what Papr Work reported", async () => {
+    const c = await connect(async () => ({ status: 200, body: { jobId: "j1", status: "queued_on_desktop", lastOutput: "Queued on Shawkat's Mac." } }));
+    const r = await c.callTool({ name: "papr_run_job", arguments: { slug: "crm", jobId: "j1" } });
+    expect(txt(r)).toBe("Queued on Shawkat's Mac. Check it with papr_job_status.");
   });
 
   it("rejects a job id that could change the path", async () => {

@@ -27,13 +27,22 @@ export interface JobStatusPollResult {
   error?: string;
   lastOutput?: string;
   name?: string;
+  /**
+   * Cloud: this caller passed the per-job read as a signed-in, authorized person, so
+   * status events for this job may carry error + lastOutput. Anonymous links get state only.
+   */
+  includeOutput?: boolean;
   /** Owner workspace (opaque, from memory). Required to accept pushed events. */
   ownerKey?: string;
 }
 
 export interface JobEventsSseOptions {
   hub: JobEventHub;
-  /** Cloud subscriptions require a per-job baseline and never stream output. */
+  /**
+   * Cloud subscriptions require a per-job baseline and a five-minute recheck. Status
+   * events carry error + lastOutput only for callers whose last read set includeOutput.
+   * Raw progress/log events are never streamed in the cloud.
+   */
   cloudStatusOnly?: boolean;
   /** Poll remote job status (optional). Receives the SSE request for auth context. */
   pollJobStatus?: (
@@ -63,6 +72,8 @@ interface JobWatch {
   completedAt?: string;
   ownerKey?: string;
   recordedAt?: string;
+  /** Cloud: the last authorized read allowed error/output for this caller. */
+  includeOutput?: boolean;
   lastPolledAt: number;
   forbidden: boolean;
   /** Last read said the job does not exist (404). */
@@ -135,8 +146,12 @@ export function registerJobEventsSseRoutes(
 
     const emitStatus = (data: JobStatusChangedData): void => {
       if (options.cloudStatusOnly) {
-        const { jobId, status, completedAt } = data;
-        writeSse(res, { type: "jobs:status-changed", data: { jobId, status, completedAt } });
+        const { jobId, name, status, completedAt, error, lastOutput } = data;
+        const out = watches.get(jobId)?.includeOutput === true;
+        writeSse(res, {
+          type: "jobs:status-changed",
+          data: { jobId, ...(name ? { name } : {}), status, completedAt, ...(out ? { error, lastOutput } : {}) },
+        });
         return;
       }
       writeSse(res, { type: "jobs:status-changed", data });
@@ -188,9 +203,13 @@ export function registerJobEventsSseRoutes(
         try {
           const snapshot = await options.pollJobStatus!(jobId, req);
           if (!snapshot || (options.cloudStatusOnly && snapshot.jobId !== jobId)) {
-            if (options.cloudStatusOnly) watch.ownerKey = undefined;
+            if (options.cloudStatusOnly) {
+              watch.ownerKey = undefined;
+              watch.includeOutput = false;
+            }
             return;
           }
+          watch.includeOutput = snapshot.includeOutput === true;
           watch.notFound = false;
           if (options.cloudStatusOnly) watch.ownerKey = snapshot.ownerKey;
           else if (snapshot.ownerKey) watch.ownerKey = snapshot.ownerKey;
@@ -215,7 +234,10 @@ export function registerJobEventsSseRoutes(
             lastOutput: snapshot.lastOutput,
           });
         } catch (err) {
-          if (options.cloudStatusOnly) watch.ownerKey = undefined;
+          if (options.cloudStatusOnly) {
+            watch.ownerKey = undefined;
+            watch.includeOutput = false;
+          }
           // Access denied for this caller: stop polling it on this connection.
           if ((err as { forbidden?: boolean })?.forbidden) watch.forbidden = true;
           // Job does not exist: a final answer, not "nothing yet". Say so once.

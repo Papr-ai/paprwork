@@ -121,6 +121,34 @@ describe("job events SSE with pushed status", () => {
     ]);
   });
 
+  it("cloud: a signed-in caller who passed the job check gets error and output on status", async () => {
+    h = await start({ pushActive: true, cloudStatusOnly: true,
+      snapshot: (id) => ({ jobId: id, status: "running", ownerKey: "owner", includeOutput: true }) });
+    const s = listen(`${h.url}?jobIds=j1`);
+    await sleep(130);
+    push(h.hub, "owner", { jobId: "j1", status: "failed", completedAt: "t2", error: "Missing column", lastOutput: "trace" });
+    h.hub.publish({ type: "jobs:log-line", data: { jobId: "j1", line: "raw-log" } });
+    await sleep(110);
+    s.stop();
+    expect(s.events.filter(e => e.type === "jobs:status-changed").map(e => e.data)).toEqual([
+      { jobId: "j1", status: "failed", completedAt: "t2", error: "Missing column", lastOutput: "trace" },
+    ]);
+    expect(JSON.stringify(s.events)).not.toContain("raw-log"); // raw progress/log never streams in the cloud
+    expect(JSON.stringify(s.events)).not.toContain("owner");
+  });
+
+  it("cloud: output is dropped again once a recheck no longer allows it", async () => {
+    let allow = true;
+    h = await start({ pushActive: false, cloudStatusOnly: true, pollIntervalMs: 40,
+      snapshot: (id) => ({ jobId: id, status: allow ? "running" : "failed", completedAt: allow ? undefined : "t3", ownerKey: "owner", includeOutput: allow, ...(allow ? {} : { error: "leak", lastOutput: "leak" }) }) });
+    const s = listen(`${h.url}?jobIds=j1`);
+    await sleep(70);
+    allow = false;
+    await sleep(120);
+    s.stop();
+    expect(JSON.stringify(s.events)).not.toContain("leak");
+  });
+
   it("never forwards another owner's event (per-user apps)", async () => {
     h = await start({ pushActive: true, snapshot: (id) => ({ jobId: id, status: "completed", ownerKey: "owner-A" }) });
     const s = listen(`${h.url}?jobIds=j1`);

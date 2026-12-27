@@ -78,13 +78,40 @@ export function assertMigrateSql(sql: string): void {
   assertNoEngineOwnedTableWrite(sql);
 }
 
-/** Schema migrations and job code both change the main branch. Data writes alone do not grant either. */
-export function canMigrateSchema(access: { mode: string; role?: string; canWrite: boolean }): boolean {
-  return canAuthorJobs(access);
+type JobAccess = { mode: string; role?: string; canWrite: boolean };
+
+const PUBLISH_ROLES = new Set(["maintainer", "admin"]);
+const PROPOSE_ROLES = new Set(["contributor", "maintainer", "admin"]);
+/** Signed-in people resolved by the server. Share links never author, whatever role they carry. */
+const SIGNED_IN_MODES = new Set(["owner", "team", "people"]);
+
+/**
+ * Role model:
+ *   viewer       uses the app, including running jobs (owner's or visitor's keys, as the owner set up)
+ *   contributor  reads job code, edits jobs and migrations locally and proposes them
+ *   maintainer / admin  publishes: saves jobs and runs migrations on main
+ * A workspace teammate with no narrower app role keeps the publish access they have today.
+ */
+export function canRunJobs(access: JobAccess): boolean {
+  return access.canWrite;
 }
 
-/** Match Memory's policy: require a server-resolved role for non-owner code changes. */
-export function canAuthorJobs(access: { mode: string; role?: string; canWrite: boolean }): boolean {
-  const maintainer = access.role === "maintainer" || access.role === "admin";
-  return access.canWrite && (access.mode === "owner" || (access.mode === "team" && maintainer));
+/** Change main directly: save a job or apply a migration from the host. */
+export function canPublishJobs(access: JobAccess): boolean {
+  if (!access.canWrite) return false;
+  if (access.mode === "owner") return true;
+  // Named people (mode "people") don't publish from the host yet, as before #1642; they propose.
+  return access.mode === "team" && (access.role === undefined || PUBLISH_ROLES.has(access.role));
+}
+
+/** Read a job's code so it can be changed locally and proposed. */
+export function canReadJobCode(access: JobAccess): boolean {
+  if (!access.canWrite) return false;
+  if (canPublishJobs(access)) return true;
+  return SIGNED_IN_MODES.has(access.mode) && access.role !== undefined && PROPOSE_ROLES.has(access.role);
+}
+
+/** Schema changes land on main like job code: publishers apply them, contributors propose them. */
+export function canMigrateSchema(access: JobAccess): boolean {
+  return canPublishJobs(access);
 }
