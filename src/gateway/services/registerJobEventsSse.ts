@@ -10,9 +10,12 @@
  * - Poll (desktop, or push unavailable / older memory without ownerKey): read
  *   every pollIntervalMs, as before.
  *
- * A cloud stream requires a successful per-job baseline. The owner's workspace
- * alone is not authorization. Recheck even quiet subscriptions after five minutes.
- * A missing job gets a slow retry; an explicit denial stops this subscription.
+ * Final answers stop the asking: 401/403 (forbidden) and 404 (job not found) are
+ * not retried on the poll timer. A missing job is announced once (jobs:unknown,
+ * ignored by older SDKs). With push live it is never re-read — if it is created
+ * later its pushed status still arrives, because the owner comes from the page's
+ * access (resolveOwnerKey), not from a successful status read. Without push it
+ * is re-read every notFoundPollMs.
  */
 
 import type { Express, Request, Response } from "express";
@@ -33,8 +36,6 @@ export interface JobStatusPollResult {
 
 export interface JobEventsSseOptions {
   hub: JobEventHub;
-  /** Cloud subscriptions require a per-job baseline and never stream output. */
-  cloudStatusOnly?: boolean;
   /** Poll remote job status (optional). Receives the SSE request for auth context. */
   pollJobStatus?: (
     jobId: string,
@@ -134,11 +135,6 @@ export function registerJobEventsSseRoutes(
     );
 
     const emitStatus = (data: JobStatusChangedData): void => {
-      if (options.cloudStatusOnly) {
-        const { jobId, status, completedAt } = data;
-        writeSse(res, { type: "jobs:status-changed", data: { jobId, status, completedAt } });
-        return;
-      }
       writeSse(res, { type: "jobs:status-changed", data });
     };
 
@@ -147,17 +143,11 @@ export function registerJobEventsSseRoutes(
         return;
       }
       if (event.type !== "jobs:status-changed") {
-        // Progress and log events can contain arbitrary stdout. Leave desktop SSE alone.
-        if (options.cloudStatusOnly && (event.type !== "jobs:db-changed" ||
-            !dbIds.includes(jobEventDbId(event) ?? ""))) return;
         writeSse(res, event);
         return;
       }
       const data = event.data as JobStatusChangedData;
       const watch = watches.get(data.jobId);
-      // Local status events lack owner provenance. In the cloud accept only
-      // owner-stamped pushes after an authorized baseline; otherwise use polling.
-      if (options.cloudStatusOnly && (!event.ownerKey || !watch || watch.notFound || watch.status === undefined)) return;
       if (event.ownerKey !== undefined) {
         // Pushed from memory: only for connections that read this job as the same owner.
         if (!watch || watch.forbidden || !watch.ownerKey || watch.ownerKey !== event.ownerKey) {
@@ -187,13 +177,11 @@ export function registerJobEventsSseRoutes(
         watch.lastPolledAt = Date.now();
         try {
           const snapshot = await options.pollJobStatus!(jobId, req);
-          if (!snapshot || (options.cloudStatusOnly && snapshot.jobId !== jobId)) {
-            if (options.cloudStatusOnly) watch.ownerKey = undefined;
+          if (!snapshot) {
             return;
           }
           watch.notFound = false;
-          if (options.cloudStatusOnly) watch.ownerKey = snapshot.ownerKey;
-          else if (snapshot.ownerKey) watch.ownerKey = snapshot.ownerKey;
+          if (snapshot.ownerKey) watch.ownerKey = snapshot.ownerKey;
           if (watch.status === undefined) {
             // Seed baseline without emitting — avoids replaying a stale terminal
             // status (e.g. previous run "failed") when the user starts a new run.
@@ -215,7 +203,6 @@ export function registerJobEventsSseRoutes(
             lastOutput: snapshot.lastOutput,
           });
         } catch (err) {
-          if (options.cloudStatusOnly) watch.ownerKey = undefined;
           // Access denied for this caller: stop polling it on this connection.
           if ((err as { forbidden?: boolean })?.forbidden) watch.forbidden = true;
           // Job does not exist: a final answer, not "nothing yet". Say so once.
@@ -231,7 +218,6 @@ export function registerJobEventsSseRoutes(
       const isDue = (watch: JobWatch, now: number): boolean => {
         if (watch.forbidden || watch.polling) return false;
         if (watch.lastPolledAt === 0) return true;
-        if (options.cloudStatusOnly && !watch.notFound && now - watch.lastPolledAt >= 300_000) return true;
         const pushed = Boolean(watch.ownerKey) && options.pushActive?.() === true;
         if (watch.notFound) {
           // Pushed events still arrive if it is created later; only re-read without push.
@@ -252,7 +238,7 @@ export function registerJobEventsSseRoutes(
         tick();
         pollTimer = setInterval(tick, pollIntervalMs);
       };
-      if (options.resolveOwnerKey && !options.cloudStatusOnly) {
+      if (options.resolveOwnerKey) {
         // Owner from the page's access: push works from connect, for every job.
         void options
           .resolveOwnerKey(req)
