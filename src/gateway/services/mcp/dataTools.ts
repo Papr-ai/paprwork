@@ -7,6 +7,7 @@
  * "this job needs Papr Work desktop" (409 desktop_required) for local-only jobs.
  * Writes and job runs are marked destructive so Claude asks the user before calling them.
  */
+import { jobState } from "./jobState.js";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "./auth.js";
@@ -333,9 +334,9 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       }
       if (r.ref) deps.changed?.(r.ref);
       if (body.status === "queued_on_desktop") {
-        return { ...text(`${String(body.lastOutput ?? "It's running in Papr Work on the user's Mac.")} Check it with papr_job_status.`), structuredContent: body };
+        return { ...text("Queued in Papr Work desktop. Check it with papr_job_status."), structuredContent: jobState(body) };
       }
-      return { ...text(`Started ${args.jobId}. Check it with papr_job_status.`), structuredContent: body };
+      return { ...text(`Started ${args.jobId}. Check it with papr_job_status.`), structuredContent: jobState(body) };
     },
   );
 
@@ -343,7 +344,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
     "papr_job_status",
     {
       title: "Papr job status",
-      description: "Status, last error and recent output of a Papr job run.",
+      description: "Job state and timestamps only. Open Papr Work for authorized run logs.",
       inputSchema: z.object({ ...appInput, jobId: z.string().min(1).max(64) }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -352,8 +353,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
       const r = await call(args, { method: "GET", path: `/api/jobs/status/${args.jobId}` });
       if (r.error) return r.error;
       if (r.out.status >= 400) return fail(errorText(r.out, deps.appsBaseUrl));
-      const j = (r.out.body ?? {}) as Record<string, unknown>;
-      const output = String(j.lastOutput ?? j.stdout ?? "").slice(-4_000);
+      const j = jobState(r.out.body);
       // A finished run has usually written new rows: let open cards catch up.
       // Once per finished run, so Claude polling the status doesn't keep reloading cards.
       const runKey = `${r.ref?.namespaceId}/${r.ref?.slug}/${args.jobId}@${String(j.lastRunAt ?? j.finishedAt ?? j.completedAt ?? j.updatedAt ?? "")}`;
@@ -363,7 +363,7 @@ export function registerDataTools(server: McpServer, deps: DataToolDeps): void {
         deps.changed?.(r.ref);
       }
       return {
-        ...text(`${j.name ?? args.jobId}: ${j.status ?? "unknown"}${j.error ? `\nError: ${j.error}` : ""}${output ? `\nOutput:\n${output}` : ""}`),
+        ...text(`${args.jobId}: ${j.status ?? "unknown"}`),
         structuredContent: j,
       };
     },

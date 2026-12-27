@@ -107,7 +107,12 @@ export function createTunnelFetch(opts: McpTransportOptions, realFetch: typeof f
       });
     }
     const method = init?.method ?? (typeof input === "object" && "method" in input ? input.method : "GET");
-    const out = await tunnelRequest(opts.callTool, opts.ref, method, path, parseBody(init?.body));
+    const body = parseBody(init?.body);
+    const out = await tunnelRequest(opts.callTool, opts.ref, method, path, body);
+    if (method.toUpperCase() === "POST" && path.split("?")[0] === "/api/jobs/run" && out.status < 300) {
+      const id = (body as { jobId?: unknown })?.jobId;
+      if (typeof id === "string") pools.get(opts)?.get(id)?.wake();
+    }
     const text = typeof out.body === "string" ? out.body : JSON.stringify(out.body ?? null);
     return new Response(text, {
       status: out.status,
@@ -118,62 +123,114 @@ export function createTunnelFetch(opts: McpTransportOptions, realFetch: typeof f
 
 type Listener = (ev: MessageEvent) => void;
 
-/** Drop-in for EventSource('/api/jobs/events?jobIds=…'): status changes by polling. */
+// Per-installation scope: a job ID alone must never join different apps or users.
+const pools = new WeakMap<McpTransportOptions, Map<string, JobWatch>>();
+const done = new Set(["completed", "failed", "cancelled", "canceled", "succeeded", "success", "error", "stopped", "idle"]);
+class JobWatch {
+  subscribers = new Set<PollingJobEvents>();
+  private timer?: ReturnType<typeof setTimeout>;
+  private running?: Promise<void>;
+  private generation = 0;
+  private last?: string;
+  private attempts = 0;
+  private stopped = false;
+  constructor(private opts: McpTransportOptions, private id: string) {}
+
+  private visible = () => {
+    clearTimeout(this.timer);
+    if (!this.opts.win?.document?.hidden) void this.tick();
+  };
+  add(sub: PollingJobEvents): void {
+    this.subscribers.add(sub);
+    this.opts.win?.document?.addEventListener?.("visibilitychange", this.visible);
+    if (this.subscribers.size === 1) void this.tick();
+  }
+  remove(sub: PollingJobEvents): void {
+    this.subscribers.delete(sub);
+    if (this.subscribers.size) return;
+    this.generation++;
+    this.opts.win?.document?.removeEventListener?.("visibilitychange", this.visible);
+    clearTimeout(this.timer);
+    pools.get(this.opts)?.delete(this.id);
+  }
+  wake(): void {
+    this.generation++;
+    this.last = "running";
+    this.attempts = 0;
+    this.stopped = false;
+    this.schedule();
+  }
+  private schedule(): void {
+    clearTimeout(this.timer);
+    if (this.stopped || !this.subscribers.size || this.opts.win?.document?.hidden) return;
+    const initial = Math.max(1000, this.opts.pollMs ?? 3000);
+    this.timer = setTimeout(() => void this.tick(), Math.min(60000, initial * 2 ** Math.min(this.attempts, 5)));
+  }
+  tick(): Promise<void> {
+    if (this.running) return this.running;
+    if (this.stopped || !this.subscribers.size || this.opts.win?.document?.hidden) return Promise.resolve();
+    clearTimeout(this.timer);
+    const generation = this.generation;
+    this.running = this.read(generation).finally(() => { this.running = undefined; this.schedule(); });
+    return this.running;
+  }
+  private async read(generation: number): Promise<void> {
+    this.attempts++;
+    try {
+      const r = await tunnelRequest(this.opts.callTool, this.opts.ref, "GET", `/api/jobs/status/${encodeURIComponent(this.id)}`);
+      if (this.generation !== generation) return;
+      if ([401, 403, 404, 410].includes(r.status)) this.stopped = true;
+      if (r.status >= 400 || !r.body || typeof r.body !== "object") return;
+      const job = r.body as Record<string, unknown>;
+      if (typeof job.status !== "string") return;
+      const before = this.last;
+      this.last = job.status;
+      this.stopped = done.has(job.status);
+      if (before === job.status) return;
+      this.attempts = 0;
+      if (before !== undefined) for (const sub of this.subscribers) sub.emit(this.id, job);
+    } catch { /* retry transient failures with backoff */ }
+  }
+}
+
+/** EventSource shim. One in-flight request and one timer per job per transport. */
 export class PollingJobEvents {
-  readonly url: string;
   readyState = 1;
   onerror: ((ev: Event) => void) | null = null;
   private listeners = new Map<string, Set<Listener>>();
-  private last = new Map<string, string>();
-  private timer: ReturnType<typeof setInterval> | null = null;
-
-  constructor(url: string, private readonly opts: McpTransportOptions) {
-    this.url = url;
-    const jobIds = (new URL(url, "http://card.invalid/").searchParams.get("jobIds") ?? "")
-      .split(",")
-      .filter(Boolean);
-    if (jobIds.length === 0) return;
-    const tick = (): void => void this.poll(jobIds);
-    this.timer = setInterval(tick, opts.pollMs ?? 3000);
-    tick();
+  private watches = new Map<string, JobWatch>();
+  constructor(readonly url: string, opts: McpTransportOptions) {
+    let pool = pools.get(opts);
+    if (!pool) pools.set(opts, pool = new Map());
+    const ids = new URL(url, "http://card.invalid/").searchParams.get("jobIds")?.split(",") ?? [];
+    for (const id of new Set(ids)) {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) continue;
+      const watch = pool.get(id) ?? new JobWatch(opts, id);
+      pool.set(id, watch);
+      this.watches.set(id, watch);
+      watch.add(this);
+    }
   }
-
   addEventListener(type: string, fn: Listener): void {
     if (!this.listeners.has(type)) this.listeners.set(type, new Set());
     this.listeners.get(type)!.add(fn);
   }
-
-  removeEventListener(type: string, fn: Listener): void {
-    this.listeners.get(type)?.delete(fn);
-  }
-
+  removeEventListener(type: string, fn: Listener): void { this.listeners.get(type)?.delete(fn); }
   close(): void {
     this.readyState = 2;
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    for (const watch of this.watches.values()) watch.remove(this);
+    this.watches.clear();
+    this.listeners.clear();
   }
-
-  async poll(jobIds: string[]): Promise<void> {
-    for (const jobId of jobIds) {
-      try {
-        const r = await tunnelRequest(this.opts.callTool, this.opts.ref, "GET", `/api/jobs/status/${encodeURIComponent(jobId)}`);
-        if (r.status >= 400 || !r.body || typeof r.body !== "object") continue;
-        const job = r.body as { status?: string; name?: string; completedAt?: string; error?: string; lastOutput?: string };
-        if (!job.status || this.last.get(jobId) === job.status) continue;
-        const first = !this.last.has(jobId);
-        this.last.set(jobId, job.status);
-        if (first) continue; // baseline, like SSE: only report changes
-        this.emit("jobs:status-changed", { jobId, ...job });
-      } catch (err) {
-        this.onerror?.(new Event("error"));
-        void err;
-      }
+  async poll(ids: string[]): Promise<void> {
+    await Promise.all(ids.map(id => this.watches.get(id)?.tick()));
+  }
+  emit(jobId: string, job: Record<string, unknown>): void {
+    const type = "jobs:status-changed";
+    const data = JSON.stringify({ jobId, status: job.status, name: job.name, lastRunAt: job.lastRunAt });
+    for (const fn of this.listeners.get(type) ?? []) {
+      try { fn(new MessageEvent(type, { data })); } catch { /* independent listeners */ }
     }
-  }
-
-  private emit(type: string, data: unknown): void {
-    const ev = { type, data: JSON.stringify(data) } as MessageEvent;
-    for (const fn of this.listeners.get(type) ?? []) fn(ev);
   }
 }
 
@@ -207,7 +264,7 @@ export function swapAppImages(win: typeof globalThis, opts: McpTransportOptions)
   const mo = MO
     ? new MO((records) => {
         for (const r of records) {
-          if (r.type === "attributes" && r.target instanceof (win as unknown as Window).Element) fix(r.target as Element);
+          if (r.type === "attributes" && r.target instanceof win.Element) fix(r.target as Element);
           r.addedNodes.forEach((n) => {
             if ((n as Element).tagName === "IMG") fix(n as Element);
             else scan(n as ParentNode);
@@ -233,7 +290,8 @@ export function installMcpTransport(opts: McpTransportOptions): () => void {
   if (win.__paprMcpTransport) return () => {};
   const realFetch = win.fetch.bind(win);
   const RealEventSource = win.EventSource;
-  win.fetch = createTunnelFetch({ ...opts, win }, realFetch);
+  opts = { ...opts, win };
+  win.fetch = createTunnelFetch(opts, realFetch);
   const Shim = function (this: unknown, url: string | URL, init?: EventSourceInit) {
     const href = String(url);
     const path = apiPathOf(href, win.location?.href);
@@ -245,6 +303,9 @@ export function installMcpTransport(opts: McpTransportOptions): () => void {
   win.__paprMcpTransport = true;
   const stopImages = opts.appFiles ? swapAppImages(win, opts) : () => {};
   return () => {
+    for (const watch of pools.get(opts)?.values() ?? []) {
+      for (const sub of watch.subscribers) sub.close();
+    }
     stopImages();
     win.fetch = realFetch;
     win.EventSource = RealEventSource;

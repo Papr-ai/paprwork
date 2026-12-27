@@ -131,13 +131,14 @@ describe("data and job tools", () => {
     expect(seen[0]).toMatchObject({ method: "POST", path: "/api/jobs/run", body: { jobId: "j1", params: { MODE: "x" } } });
   });
 
-  it("job status shows error and tail of output", async () => {
+  it("job status drops output and error even on older hosts", async () => {
     const c = await connect(async (req) => {
       expect(req.path).toBe("/api/jobs/status/j1");
       return { status: 200, body: { name: "Sync", status: "failed", error: "boom", lastOutput: "line1\nline2" } };
     });
     const r = await c.callTool({ name: "papr_job_status", arguments: { slug: "crm", jobId: "j1" } });
-    expect(txt(r)).toBe("Sync: failed\nError: boom\nOutput:\nline1\nline2");
+    expect(txt(r)).toBe("j1: failed");
+    expect(r.structuredContent).toEqual({ status: "failed" });
   });
 
   it("rejects a job id that could change the path", async () => {

@@ -9,6 +9,8 @@
  * every existing check — per-app access, read-only SQL guard, rate limits, row caps,
  * per-user isolation — with zero duplication. Cost is one localhost hop (~1ms).
  */
+import { issueTicket } from "./connectorAudit.js";
+import { admitJobStart, jobState } from "./jobState.js";
 import type { McpCaller } from "./auth.js";
 import { isPrivateAppPath } from "../appRuntime/privateAppPaths.js";
 
@@ -65,7 +67,14 @@ export function assertTunnelAllowed(req: TunnelRequest, opts: { tools?: boolean 
   if (!SLUG.test(req.namespaceId) || !SLUG.test(req.slug)) {
     throw new TunnelError("Invalid app reference");
   }
-  const [pathname, query = ""] = req.path.split("?", 2);
+  const [pathname, ...rest] = req.path.split("?");
+  const query = rest.join("?");
+  // The shared app host accepts context from query parameters on web pages.
+  // A tunnel request must use only the already checked namespace and slug.
+  if (req.path.includes("#") || /[\r\n\t]/.test(req.path)) throw new TunnelError("Invalid path");
+  for (const key of new URLSearchParams(query).keys()) {
+    if (/^(namespaceid|slug|includeoutput)(?:\[|$)/i.test(key)) throw new TunnelError("Invalid context", 403);
+  }
   if (pathname.includes("..") || pathname.includes("//")) throw new TunnelError("Invalid path");
   const allowed = opts.tools ? [...ALLOWED, ...TOOL_ONLY] : ALLOWED;
   if (!allowed.some(([m, re]) => m === req.method && re.test(pathname))) {
@@ -86,26 +95,49 @@ export async function dispatchTunnel(
   const payload = req.body === undefined ? undefined : JSON.stringify(req.body);
   if (payload && Buffer.byteLength(payload) > MAX_BODY_BYTES) throw new TunnelError("Body too large", 413);
 
-  const res = await fetchImpl(`http://127.0.0.1:${port}${req.path}`, {
-    method: req.method,
-    headers: {
-      "content-type": "application/json",
-      accept: "application/json",
-      "x-session-token": caller.sessionToken,
-      "x-papr-external-user-id": caller.userId,
-      "x-papr-namespace-id": req.namespaceId,
-      "x-papr-slug": req.slug,
-      "x-papr-via": "mcp",
-    },
-    body: payload,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const route = req.path.split("?", 1)[0];
+  const start = route === "/api/jobs/run";
+  const status = route.startsWith("/api/jobs/status/");
+  if (start && !admitJobStart(caller.userId, req.namespaceId, req.slug)) {
+    console.info(JSON.stringify({ event: "connector_job_limit", request_id: caller.auditId, decision: "denied" }));
+    return { status: 429, body: { error: "Too many job starts. Try again in a minute." } };
+  }
+  const link = issueTicket(caller.auditId);
+  let res: Response;
+  try {
+    res = await fetchImpl(`http://127.0.0.1:${port}${req.path}`, {
+      method: req.method,
+      redirect: "error",
+      headers: {
+        ...(link ? { "x-papr-loopback-ticket": link.ticket } : {}),
+        "content-type": "application/json",
+        accept: "application/json",
+        "x-session-token": caller.sessionToken,
+        "x-papr-external-user-id": caller.userId,
+        "x-papr-namespace-id": req.namespaceId,
+        "x-papr-slug": req.slug,
+        "x-papr-via": "mcp",
+      },
+      body: payload,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } finally {
+    link?.revoke();
+  }
   const text = await res.text();
   let body: unknown = text;
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
     /* non-JSON response (rare): pass text through */
+  }
+  if (status || start) {
+    if (res.ok) body = jobState(body);
+    else if (start && res.status === 409 && (body as { error?: unknown })?.error === "desktop_required") {
+      body = { error: "desktop_required", message: "This job requires Papr Work desktop." };
+    } else body = { error: "Job request unavailable" };
+    console.info(JSON.stringify({ event: "connector_job", request_id: caller.auditId,
+      action: start ? "start" : "status", http_status: res.status }));
   }
   return { status: res.status, body };
 }

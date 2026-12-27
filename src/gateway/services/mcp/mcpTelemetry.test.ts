@@ -42,6 +42,25 @@ describe("mcpTelemetry", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps the request correlation but not an app-specific tool name on failure", async () => {
+    vi.stubEnv("PAPRWORK_TELEMETRY_URL", "https://memory.test");
+    try {
+      const post = vi.fn(async (_url: string, _init: RequestInit) => new Response("{}", { status: 200 }));
+      vi.stubGlobal("fetch", post);
+      const tracker = mcpTracker("acct-test", "claude", "personal", "test-request");
+      tracker.toolCalled("private_board", true, 12);
+      tracker.toolCalled("private_board", false, 15);
+      await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+      const body = String(post.mock.calls[0][1].body);
+      expect(body).not.toContain("private_board");
+      expect(JSON.parse(body).events[0].properties).toMatchObject({
+        request_id: "test-request", tool_name: "app_card", tool_kind: "app_card", success: false,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("can be turned off", async () => {
     process.env.MCP_TELEMETRY_ENABLED = "false";
     const fetchMock = vi.fn();

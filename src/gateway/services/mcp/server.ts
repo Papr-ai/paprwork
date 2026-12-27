@@ -20,7 +20,8 @@
  * Server instructions list the user's apps so Claude routes to them (routing.ts).
  *   papr_api       (app-only) the tunnel. Hidden from the model; only our cards call it.
  */
-import { createHash } from "node:crypto";
+import { connectorAudit } from "./connectorAudit.js";
+import { createHash, randomUUID } from "node:crypto";
 import type { Express, NextFunction, Request, Response } from "express";
 import { z } from "zod";
 import { createMcpHandler, McpServer, ResourceTemplate, type OAuthTokenVerifier } from "@modelcontextprotocol/server";
@@ -45,7 +46,7 @@ import { appVersion, bumpAppVersion } from "./appVersion.js";
 import { HandoffError, memoryHandoff, type CreateHandoff } from "./handoff.js";
 import { memorySessionExchange, type McpSessionExchange } from "./session.js";
 import { buildInstructions } from "./routing.js";
-import { mcpClientFrom, mcpTracker, type McpTracker } from "./mcpTelemetry.js";
+import { mcpClientFrom, mcpToolKind, mcpTracker, type McpTracker } from "./mcpTelemetry.js";
 import { paprIcons, registerPaprIconRoutes } from "./paprIcon.js";
 import { facadeIssuer, loadOAuthFacadeConfig, registerOAuthFacade, type OAuthFacadeConfig } from "./oauthFacade.js";
 import { allowedIn, LISTED_SUFFIX, loadListingPolicy, personalConnectorNote, splitForConnector, type ConnectorMode, type ListingPolicy } from "./listing.js";
@@ -157,6 +158,7 @@ export const FIRST_RUN_NOTE =
   "Your Papr workspace is ready. Install Papr on your Mac to build apps; they show up here as cards once published.";
 
 export interface BuildDeps {
+  scope?: AppScope;
   handoff?: CreateHandoff;
   /** personal (default): every app. listed: the directory connector, reviewed apps only. */
   mode?: ConnectorMode;
@@ -254,7 +256,9 @@ export function buildMcpServer(
 ): McpServer {
   const mode = deps.mode ?? "personal";
   const policy = deps.policy ?? { reviewed: new Set<string>() };
-  const allowed = (ref: { namespaceId: string; slug: string }): boolean => allowedIn(mode, policy, ref);
+  const allowed = (ref: AppScope): boolean =>
+    (!deps.scope || (ref.namespaceId === deps.scope.namespaceId && ref.slug === deps.scope.slug)) &&
+    allowedIn(mode, policy, ref);
   const personalNote = personalConnectorNote(cfg.resourceUrl, (deps.personalOnly ?? []).map(appTitle));
   const notHere = (title: string): string =>
     personalConnectorNote(cfg.resourceUrl, [title]) || `${title} isn't available in this connector.`;
@@ -672,7 +676,9 @@ async function handleMcpPost(
   companiesFor?: (caller: McpCaller) => CommonsCall,
   communityFor?: (caller: McpCaller) => CommunityAppsFn,
 ): Promise<void> {
-  const caller = callerOf(req.auth);
+  const auditId = randomUUID();
+  res.locals.auditId = auditId;
+  const caller = { ...callerOf(req.auth), auditId };
   let apps: ClaudeApp[] = [];
   // Warm on connect-time notifications (not card traffic) so tools/list finds the catalog ready.
   if (!scope && isConnectNotification(req.body)) void loadClaudeCatalog(caller, catalog).catch(() => undefined);
@@ -683,7 +689,7 @@ async function handleMcpPost(
       if (!r.complete) console.warn(`[mcp] app catalog still loading; answered with ${apps.length} cached apps`);
     } catch (err) {
       // Papr's generic tools still work if the app list is down.
-      console.warn("[mcp] app catalog unavailable:", (err as Error).message.slice(0, 160));
+      console.warn(JSON.stringify({ event: "catalog_unavailable", request_id: auditId }));
     }
   }
   if (scope) apps = apps.filter((a) => a.namespaceId === scope.namespaceId && a.slug === scope.slug);
@@ -691,7 +697,18 @@ async function handleMcpPost(
   // memory searches every app the user can open; the listed and per-app connectors show fewer, so they rank locally.
   // Hits the listed connector can't open are dropped in papr_find_tools (allowed()).
   const findToolsFor = !scope ? findFor : undefined;
-  const deps: BuildDeps = { handoff, ...listing, personalOnly, ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}), ...(searchFor ? { search: searchFor(caller) } : {}), ...(accountFor ? { account: accountFor(caller) } : {}), ...(buildFor ? { build: buildFor(caller) } : {}), ...(companiesFor ? { companies: companiesFor(caller) } : {}), ...(communityFor && !scope ? { discover: communityFor(caller) } : {}), ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}) };
+  // A per-app URL must constrain calls, not just catalog discovery. Workspace-wide
+  // capabilities cannot be safely narrowed by filtering the returned app list.
+  const deps: BuildDeps = scope ? { scope, ...listing } : {
+    handoff, ...listing, personalOnly,
+    ...(findToolsFor ? { findTools: findToolsFor(caller) } : {}),
+    ...(searchFor ? { search: searchFor(caller) } : {}),
+    ...(accountFor ? { account: accountFor(caller) } : {}),
+    ...(buildFor ? { build: buildFor(caller) } : {}),
+    ...(companiesFor ? { companies: companiesFor(caller) } : {}),
+    ...(communityFor ? { discover: communityFor(caller) } : {}),
+    ...(workspaceFor && req.auth?.token ? { workspace: workspaceFor(req.auth.token) } : {}),
+  };
   if (catalog.listCommunityApps && !scope) {
     const list = catalog.listCommunityApps.bind(catalog);
     deps.community = async () => (await list(caller)).map(asClaudeApp);
@@ -700,15 +717,22 @@ async function handleMcpPost(
   deps.maxAppTools = scope ? MAX_APP_TOOLS : dedicatedAppToolCap();
   if (!scope) deps.toolset = parseToolset(req.query?.toolset);
   const connector = scope ? "app" : listing.mode;
-  const track = mcpTracker(caller.userId, mcpClientFrom(req.headers["user-agent"]), connector);
+  const track = mcpTracker(caller.userId, mcpClientFrom(req.headers["user-agent"]), connector, auditId);
   if (isConnectNotification(req.body)) track.connected();
-  deps.track = track;
+  const audit = connectorAudit(auditId, caller.userId, req.auth?.clientId, connector);
+  deps.track = {
+    connected: track.connected,
+    toolCalled(name, ok, ms) {
+      console.info(JSON.stringify({ ...audit, action: mcpToolKind(name), ok, duration_ms: Math.round(ms) }));
+      track.toolCalled(name, ok, ms);
+    },
+  };
   const mismatched = legacyBodyWithModernHeader(req, req.body);
   if (mismatched) console.info(`[mcp] 2025-style request sent with protocol header ${mismatched}; serving it as ${req.headers["mcp-protocol-version"]}`);
   // One request, one handler: it classifies the era (2026-07-28 envelope vs 2025) and builds the
   // server from this factory for whichever era the request belongs to. Holds nothing afterwards.
   const handler = createMcpHandler(() => buildMcpServer(cfg, caller, shown, deps), {
-    onerror: (err) => console.warn(`[mcp] rejected request: ${err.message.slice(0, 200)} (protocol header: ${req.headers["mcp-protocol-version"] ?? "none"})`),
+    onerror: () => console.warn(JSON.stringify({ ...audit, decision: "rejected" })),
   });
   res.on("close", () => void handler.close());
   await toNodeHandler(handler)(req, res, req.body);
