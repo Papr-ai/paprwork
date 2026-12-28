@@ -152,6 +152,13 @@ export async function runRequestedJob(
   jobsService?: { runJob: (jobId: string, params?: Record<string, string>) => Promise<unknown> },
 ): Promise<boolean> {
   try {
+    // A job installed from the cloud runs here only after the user turns it on.
+    const { isJobHeld } = await import("../jobs/heldJobs.js");
+    const { getPaprRoot } = await import("../../../core/utils/paprRoot.js");
+    if (await isJobHeld(getPaprRoot(), request.jobId).catch(() => false)) {
+      console.warn(`[CloudSync] Not running ${request.jobId}: installed from the cloud and not turned on here`);
+      return false;
+    }
     const svc = jobsService ?? (await import("../JobsService.js")).getJobsService();
     console.log(`[CloudSync] Running ${request.jobId} on this Mac (asked from ${request.source ?? "cloud"}, ${request.requestId})`);
     await svc.runJob(request.jobId, request.params);
@@ -273,12 +280,6 @@ async function settleHoldsQuietly(): Promise<void> {
     .catch(() => []);
 }
 
-async function checkArrivalsQuietly(): Promise<void> {
-  await import("../syncV3/cloudArrivalsRun.js")
-    .then(({ checkCloudArrivals }) => checkCloudArrivals())
-    .catch(() => undefined);
-}
-
 export function startPeriodicPull(host: CloudSyncPeriodicHost): void {
   host.setPullTimer(async () => {
     if (host.isSyncing() || host.getSyncStatus() === "queuing") return;
@@ -288,12 +289,12 @@ export function startPeriodicPull(host: CloudSyncPeriodicHost): void {
     // even when the namespace pull below is deferred by a pending upload
     // (audit A2: one unpublished edit anywhere used to block this forever).
     await settleHoldsQuietly();
-    // Apps and jobs made in the cloud (Claude, the web, cloud Pen) come down
-    // here. Every tick, even when the namespace pull below waits for a local
-    // upload: it never touches the namespace repo, and each app's Get updates
-    // keeps its own pending-upload guard. After the pull it never ran for anyone
-    // with an unpublished edit anywhere.
-    await checkArrivalsQuietly();
+    // "In your cloud": tell the user about apps and jobs made in the cloud that
+    // aren't here. Read-only (installs nothing), so it runs every tick even when
+    // the namespace pull below waits for a local upload.
+    await import("../syncV3/cloudNotHereRun.js")
+      .then(({ checkCloudNotHere }) => checkCloudNotHere())
+      .catch(() => undefined);
     try {
       const deferPull = await host.shouldDeferGitPull();
       if (deferPull.defer) {

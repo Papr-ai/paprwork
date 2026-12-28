@@ -289,10 +289,18 @@ export class JobsScheduler {
     const cloudSchedulerAuthoritative = await isCloudSchedulerAuthoritative();
     timer.mark("cloudSchedulerAuth");
 
+    // Installed from the cloud and not turned on here yet (jobs/heldJobs.ts).
+    const { readHeldJobIds } = await import("./jobs/heldJobs.js");
+    const { getPaprRoot } = await import("../../core/utils/paprRoot.js");
+    const heldJobIds = await readHeldJobIds(getPaprRoot()).catch(() => new Set<string>());
+
     const scanStarted = performance.now();
     for (const jobId of dueJobIds) {
       const job = await jobsService.getJob(jobId);
       if (!job?.schedule?.enabled) {
+        continue;
+      }
+      if (heldJobIds.has(jobId)) {
         continue;
       }
 

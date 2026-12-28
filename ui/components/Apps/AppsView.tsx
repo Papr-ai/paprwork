@@ -16,6 +16,7 @@ import type { HomeMenuItem } from "./HomeMenu";
 import { HomeIcon } from "./HomeIcon";
 import { LibraryPane } from "./LibraryPane";
 import { DuplicateCleanupView } from "./DuplicateCleanupView";
+import { CloudNotHereView } from "./CloudNotHereView";
 import {
   PUBLISH_STATE_CHANGED_EVENT,
   useAppsHealth,
@@ -658,6 +659,11 @@ export function AppsView() {
               onSearchQueryChange={setSearchQuery}
               hideToolbar
               refreshToken={catalogRefreshToken}
+            />
+          ) : section === "cloud" ? (
+            <CloudNotHereView
+              onBack={() => setSection("recent")}
+              onChanged={() => void loadArtifacts({ forceRefresh: true })}
             />
           ) : section === "team" ? (
             <>

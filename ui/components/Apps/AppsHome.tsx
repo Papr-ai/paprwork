@@ -41,7 +41,7 @@ interface AppsHomeProps extends LibraryCardHandlers {
   teamName?: string | null;
   duplicateExtraCount: number;
   onStartCleanup: () => void;
-  onSelectSection: (s: LibrarySection | "team" | "community") => void;
+  onSelectSection: (s: LibrarySection | "team" | "community" | "cloud") => void;
 }
 
 const lastSeen = (a: Artifact) => a.lastOpenedAt ?? a.updatedAt;
@@ -196,6 +196,10 @@ export function AppsHome(p: AppsHomeProps) {
           <button type="button" onClick={() => p.onSelectSection("automations")}>
             <HomeIcon name="bolt" size={14} />
             Automations
+          </button>
+          <button type="button" onClick={() => p.onSelectSection("cloud")}>
+            <HomeIcon name="globe" size={14} />
+            In your cloud
           </button>
         </div>
         <div className="ah-foot__doors">

@@ -14,7 +14,7 @@ export type LibrarySection =
   | "attention"
   | "archived";
 
-export type DiscoverSection = "team" | "community";
+export type DiscoverSection = "team" | "community" | "cloud";
 export type AppsSection = LibrarySection | DiscoverSection;
 
 export const LIBRARY_SECTIONS: readonly LibrarySection[] = [
