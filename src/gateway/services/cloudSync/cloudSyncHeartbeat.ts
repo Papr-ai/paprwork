@@ -273,6 +273,12 @@ async function settleHoldsQuietly(): Promise<void> {
     .catch(() => []);
 }
 
+async function checkArrivalsQuietly(): Promise<void> {
+  await import("../syncV3/cloudArrivalsRun.js")
+    .then(({ checkCloudArrivals }) => checkCloudArrivals())
+    .catch(() => undefined);
+}
+
 export function startPeriodicPull(host: CloudSyncPeriodicHost): void {
   host.setPullTimer(async () => {
     if (host.isSyncing() || host.getSyncStatus() === "queuing") return;
@@ -282,6 +288,12 @@ export function startPeriodicPull(host: CloudSyncPeriodicHost): void {
     // even when the namespace pull below is deferred by a pending upload
     // (audit A2: one unpublished edit anywhere used to block this forever).
     await settleHoldsQuietly();
+    // Apps and jobs made in the cloud (Claude, the web, cloud Pen) come down
+    // here. Every tick, even when the namespace pull below waits for a local
+    // upload: it never touches the namespace repo, and each app's Get updates
+    // keeps its own pending-upload guard. After the pull it never ran for anyone
+    // with an unpublished edit anywhere.
+    await checkArrivalsQuietly();
     try {
       const deferPull = await host.shouldDeferGitPull();
       if (deferPull.defer) {
@@ -293,10 +305,6 @@ export function startPeriodicPull(host: CloudSyncPeriodicHost): void {
       }
       await host.tryAutoReconcileRemoteGit();
       await host.pull();
-      // Apps and jobs made in the cloud (Claude, the web, cloud Pen) come down here.
-      await import("../syncV3/cloudArrivalsRun.js")
-        .then(({ checkCloudArrivals }) => checkCloudArrivals())
-        .catch(() => undefined);
       // The 5-min tick is the only round trip we make, so anything that needs
       // asking the web rides along with it — including incoming contributions,
       // which the renderer refetches when this lands.
