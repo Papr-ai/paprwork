@@ -17,4 +17,16 @@ describe("build card plan state", () => {
     const bad = { getActivePlansForChat: async () => { throw new Error("db"); } };
     expect(await readPlanState("claude-3", bad)).toBeNull();
   });
+  it("reports 0 left once the plan is finished (no active plan any more)", async () => {
+    const s = {
+      getActivePlansForChat: async () => [],
+      getPlansForChat: async (id: string) =>
+        id === "workspace-chat:claude-4" ? [{ status: "completed", steps: [{ status: "completed" }, { status: "skipped" }] }] : [],
+    };
+    expect(await readPlanState("claude-4", s)).toEqual({ type: "plan-state", payload: { pendingSteps: 0, totalSteps: 2 } });
+  });
+  it("ignores a cancelled plan", async () => {
+    const s = { getActivePlansForChat: async () => [], getPlansForChat: async () => [{ status: "cancelled", steps: [{ status: "pending" }] }] };
+    expect(await readPlanState("claude-5", s)).toBeNull();
+  });
 });
