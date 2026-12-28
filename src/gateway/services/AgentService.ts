@@ -2213,6 +2213,8 @@ export class AgentService {
 
         onStepFinish: async (step: StepResult<any>) => {
           cumulativeSteps++;
+          // AI SDK route: the pi-ai loop records its own finish reason (recordLoopEnd).
+          if (step.finishReason) turnMetrics.modelFinishReason = String(step.finishReason);
           // Published before the usage guard below: a provider that reports no
           // usage still ran a step, and the step count is the one number the
           // meter can always honestly show.
@@ -3850,7 +3852,12 @@ export class AgentService {
       yield {
         type: "done",
         chatId,
-        payload: { finalMessage: assistantMsg },
+        // cutOff: the last model step hit the output limit. Cloud runs (memory agent_runs) use it to
+        // resume or pause a build instead of treating Pen's last narration as the answer (#947).
+        payload: {
+          finalMessage: assistantMsg,
+          ...(turnMetrics.modelFinishReason === "length" ? { cutOff: true } : {}),
+        },
         timestamp: new Date().toISOString(),
       } as StreamChunk & { chatId: string };
 
