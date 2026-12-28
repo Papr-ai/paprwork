@@ -1965,7 +1965,10 @@ export class AgentService {
         config.provider,
         config.model,
       );
-      const effectiveMaxTokens = config.maxTokens ?? 16000;
+      const { devOutputCap } = await import("./providers/devOutputCap.js");
+      const devCap = devOutputCap();
+      const effectiveMaxTokens = devCap ?? config.maxTokens ?? 16000;
+      if (devCap) console.warn(`[AgentService] Dev output cap on: ${devCap} tokens per step`);
       // The capped resolver, not the raw arithmetic: correcting the tool-block
       // measurement widens this budget (123,523 -> 173,474 at a 400K cap), and
       // handing a live turn more history than has been validated is a
@@ -2740,6 +2743,8 @@ export class AgentService {
           apiKey: token,
           sessionId,
           signal: abortController.signal,
+          // Dev gateway only (PAPR_DEV_MAX_OUTPUT_TOKENS): pi-ai otherwise uses min(model max, 32K).
+          ...(devCap ? { maxTokens: devCap } : {}),
           reasoning: reasoningLevel,
           ...(usePiAiAnthropic
             ? {
