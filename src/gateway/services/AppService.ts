@@ -71,6 +71,7 @@ import {
   mergeAppWorkspaceFields,
   readActiveAppWorkspaceScope,
   readAppWorkspaceFieldsFromDisk,
+  repairPulledMetadataWorkspaceScope,
   shouldPruneStrayWorkspaceAppCopy,
   shouldShowAppInMyApps,
   withWorkspaceScope,
@@ -1900,10 +1901,6 @@ export class AppService {
     this.apps.delete(id);
     await this.saveApps();
     notifyJobOwnershipChanged(this.paprRootDir);
-    // Deleted here on purpose: never bring it back from the cloud (cloudArrivals.ts).
-    await import("./syncV3/cloudArrivals.js")
-      .then(({ declineCloudApp }) => declineCloudApp(this.paprRootDir, id))
-      .catch(() => undefined);
 
     this.broadcastAppListUpdated();
 
@@ -2059,11 +2056,24 @@ export class AppService {
   }
 
   /**
-   * Bring one of the user's own published apps (made in Claude, on the web or by
-   * cloud Pen) onto this computer under its own id, so it is the same app, not a
-   * copy: code from its repo, then Get updates adopts its jobs and databases.
-   * Returns null when it could not be loaded (nothing is left behind).
+   * Install one of the user's own published apps that isn't on this computer
+   * (made in Claude, on the web, by cloud Pen or on another computer) under its
+   * own id, so it is the same app, not a copy. Only when the user asks for it
+   * ("In your cloud" in Apps). Returns null when it could not be loaded
+   * (nothing is left behind).
    */
+  private async alignClonedMetadataScope(
+    appDir: string,
+    scope: ReturnType<typeof readActiveAppWorkspaceScope>,
+  ): Promise<void> {
+    if (!scope) return;
+    const file = path.join(appDir, "metadata.json");
+    const raw = await fs.readFile(file, "utf8").catch(() => null);
+    if (raw === null) return;
+    const repair = repairPulledMetadataWorkspaceScope(raw, withWorkspaceScope({}, scope), scope);
+    if (repair.repaired) await fs.writeFile(file, repair.content, "utf8");
+  }
+
   async adoptOwnCloudApp(entry: {
     appId: string;
     name?: string | null;
@@ -2081,9 +2091,13 @@ export class AppService {
     try {
       const { cloneCatalogAppIntoSandbox } = await import("./cloudAgentGateway/cloudAppCatalog.js");
       if (!(await cloneCatalogAppIntoSandbox(this.appsDir, id))) return null;
+      const scope = readActiveAppWorkspaceScope();
+      // The cloud lists it in this workspace; its metadata.json may still name
+      // the one it was made in. Disk scope decides what My apps shows, so align
+      // it here (same repair a pull does) or the app installs but stays hidden.
+      await this.alignClonedMetadataScope(appDir, scope);
       const hints = await this.readMetadataHintsFromAppDir(appDir);
       const now = new Date().toISOString();
-      const scope = readActiveAppWorkspaceScope();
       const app: MiniApp = {
         id,
         title: hints.title ?? entry.name ?? id,
