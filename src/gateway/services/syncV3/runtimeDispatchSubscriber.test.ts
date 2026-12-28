@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseSseDataBlock } from "./runtimeDispatchSubscriber.js";
 import { pullDbChangesWithRetry, runRequestedJob } from "../cloudSync/cloudSyncHeartbeat.js";
 
@@ -67,5 +67,26 @@ describe("run_job requests from the cloud", () => {
     expect(calls).toEqual([["sync", { A: "1" }]]);
     const bad = await runRequestedJob({ requestId: "r2", jobId: "x" }, { runJob: async () => { throw new Error("Job is already running"); } });
     expect(bad).toBe(false);
+  });
+
+  it("won't run a job installed from the cloud that isn't turned on here", async () => {
+    const os = await import("node:os");
+    const fsp = await import("node:fs/promises");
+    const root = await fsp.mkdtemp(`${os.tmpdir()}/held-run-`);
+    const paprRoot = await import("../../../core/utils/paprRoot.js");
+    const spy = vi.spyOn(paprRoot, "getPaprRoot").mockReturnValue(root);
+    const { holdJobs, resetHeldJobsCacheForTests } = await import("../jobs/heldJobs.js");
+    resetHeldJobsCacheForTests();
+    await holdJobs(root, ["held-job"]);
+    try {
+      const calls: unknown[] = [];
+      const ok = await runRequestedJob({ requestId: "r3", jobId: "held-job" }, { runJob: async (...a) => void calls.push(a) });
+      expect(ok).toBe(false);
+      expect(calls).toEqual([]);
+    } finally {
+      spy.mockRestore();
+      resetHeldJobsCacheForTests();
+      await fsp.rm(root, { recursive: true, force: true });
+    }
   });
 });
