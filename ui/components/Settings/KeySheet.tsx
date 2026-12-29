@@ -81,7 +81,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
   const [scope, setScope] = useState<IntegrationKeyOrgScopeValue>(() =>
     keyItem
       ? orgScopeValueFromKey({ orgScope: keyItem.orgScope, organizationId: keyItem.organizationId, activeOrganizationId: ctx.activeOrgId })
-      : { mode: "all" },
+      : { mode: "current", organizationId: ctx.activeOrgId ?? undefined },
   );
   const [use, setUse] = useState<"always" | "ask">(keyItem?.permission ?? "ask");
   const [expose, setExpose] = useState<"server" | "client">((keyItem?.clientAccess ?? "server") as "server" | "client");
