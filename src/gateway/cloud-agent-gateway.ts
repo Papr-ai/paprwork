@@ -15,6 +15,7 @@ import "./utils/postQuantumTls.js";
 import dotenv from "dotenv";
 import { resolve } from "path";
 import express, { type NextFunction, type Request, type Response } from "express";
+import { getAgentService } from "./services/AgentService.js";
 import { getCloudAgentGatewayService } from "./services/cloudAgentGateway/CloudAgentGatewayService.js";
 import { handleCloudAgentAppRepoCommitted } from "./services/cloudAgentGateway/handleAppRepoCommitted.js";
 import { resolveCloudAgentRunId } from "./services/cloudAgentGateway/cloudAgentRunId.js";
@@ -251,11 +252,25 @@ async function main(): Promise<void> {
     res.setHeader("X-Accel-Buffering", "no");
 
     const service = getCloudAgentGatewayService();
+    // Memory closes this stream when the person presses Stop: stop the agent too, instead of
+    // letting it run to the end for nobody.
+    let finished = false;
+    let agentChatId: string | undefined;
+    res.on("close", () => {
+      if (finished || !agentChatId) return;
+      console.log(`[CloudAgentGateway] caller left, stopping ${agentChatId}`);
+      void getAgentService().stopStreaming(agentChatId).catch(() => {});
+    });
     try {
       for await (const event of service.streamAgentJobEvents(parsed)) {
+        const evChat = (event as { chatId?: unknown }).chatId;
+        if (typeof evChat === "string" && evChat) agentChatId = evChat;
+        if (res.destroyed) continue; // drain quietly; stopStreaming ends the agent loop
         res.write(`data: ${JSON.stringify(event)}\n\n`);
       }
+      finished = true;
     } catch (error) {
+      finished = true;
       res.write(
         `data: ${JSON.stringify({ type: "error", message: (error as Error).message })}\n\n`,
       );

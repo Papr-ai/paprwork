@@ -71,11 +71,16 @@ async function dirHasContent(dir: string): Promise<boolean> {
 }
 
 /** Clone the app's published code into `appsDir/appId` (no-op when already there). */
-export async function cloneCatalogAppIntoSandbox(appsDir: string, appId: string): Promise<boolean> {
-  const dest = path.join(appsDir, appId);
-  if (await dirHasContent(dest)) return true;
+/**
+ * Shallow-clone an app's repo into a temp folder, hand the app's root inside it
+ * to `use`, then delete it. Null when there is no repo access.
+ */
+export async function withClonedAppRepo<T>(
+  appId: string,
+  use: (srcDir: string) => Promise<T>,
+): Promise<T | null> {
   const creds = await fetchAppRepoReadCredentials(appId);
-  if (!creds) return false;
+  if (!creds) return null;
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "papr-app-hydrate-"));
   try {
     const url = creds.cloneUrl.replace(
@@ -85,7 +90,17 @@ export async function cloneCatalogAppIntoSandbox(appsDir: string, appId: string)
     await execFileAsync("git", ["clone", "--depth", "1", url, tmp], { timeout: 120_000 });
     const rel = creds.repoPath && creds.repoPath !== "." ? creds.repoPath : "";
     const src = path.join(tmp, rel);
-    if (!src.startsWith(tmp)) return false;
+    if (!src.startsWith(tmp)) return null;
+    return await use(src);
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export async function cloneCatalogAppIntoSandbox(appsDir: string, appId: string): Promise<boolean> {
+  const dest = path.join(appsDir, appId);
+  if (await dirHasContent(dest)) return true;
+  const done = await withClonedAppRepo(appId, async (src) => {
     await fs.mkdir(dest, { recursive: true });
     for (const entry of await fs.readdir(src)) {
       if (entry === ".git") continue;
@@ -93,9 +108,8 @@ export async function cloneCatalogAppIntoSandbox(appsDir: string, appId: string)
     }
     console.log(`[CloudAppCatalog] Loaded app ${appId} into the sandbox`);
     return true;
-  } finally {
-    await fs.rm(tmp, { recursive: true, force: true }).catch(() => undefined);
-  }
+  });
+  return done === true;
 }
 
 /** @internal tests */
