@@ -5,7 +5,9 @@
  * and JobsService.reloadJobs() adopts the new folder into jobs.json.
  *
  * Only a job whose own job.json says it belongs to this app, whose folder is
- * free here, and that this computer didn't delete on purpose.
+ * free here, and that this computer didn't delete on purpose. And only when the
+ * user asked (Get updates, Install in "In your cloud"): an automatic pull never
+ * adopts a job, and adopted jobs arrive paused (jobs/heldJobs.ts).
  */
 
 import { promises as fs } from "node:fs";
@@ -18,8 +20,10 @@ export async function adoptableJobIds(
   paprDir: string,
   appId: string,
   upstreamFiles: ReadonlyMap<string, string>,
+  options: { userAsked: boolean } = { userAsked: false },
 ): Promise<Set<string>> {
   const out = new Set<string>();
+  if (!options.userAsked) return out;
   const candidates = new Set<string>();
   for (const repoPath of upstreamFiles.keys()) {
     const parts = repoPath.split("/");

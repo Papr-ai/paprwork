@@ -2382,9 +2382,13 @@ export class JobsService {
    */
   private async triggerDownstreamJobs(parentJob: JobRecord): Promise<void> {
     const downstream: JobRecord[] = [];
+    // Jobs installed from the cloud and not turned on here never start by themselves.
+    const { readHeldJobIds } = await import("./jobs/heldJobs.js");
+    const held = await readHeldJobIds(this.boundPaprDir ?? getPaprRoot()).catch(() => new Set<string>());
     for (const job of this.jobs.values()) {
       if (job.id === parentJob.id) continue;
       if (job.status === "running") continue;
+      if (held.has(job.id)) continue;
       for (const dep of job.dependsOn ?? []) {
         if (
           dep.jobId === parentJob.id &&

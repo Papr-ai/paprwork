@@ -82,6 +82,8 @@ async function pullAppFromCloudLocked(
     dryRun?: boolean;
     /** The user confirmed an update that removes many files. */
     confirmDeletes?: boolean;
+    /** User-initiated: take jobs new to this computer (they arrive paused). */
+    adoptNewJobs?: boolean;
   },
 ): Promise<PullAppFromCloudResult> {
   const code = await pullAppCodeFromRepo(appId, {
@@ -92,6 +94,7 @@ async function pullAppFromCloudLocked(
     fileResolutions: options.fileResolutions,
     dryRun: options.dryRun,
     confirmDeletes: options.confirmDeletes,
+    adoptNewJobs: options.adoptNewJobs,
   });
   if (options.dryRun) {
     return { appId, code, tursoScheduled: false };
