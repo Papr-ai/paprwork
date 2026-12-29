@@ -1268,12 +1268,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
       });
     }
 
-    if (!needsStreamRecovery) {
-      if (selectedModel && !isModelAvailable(selectedModel) && unavailableDismissedFor !== selectedModel.id) {
-        return modelUnavailableNotice(selectedModel);
-      }
-      return null;
+    // Lowest priority: a model that can't run only shows when nothing else is wrong.
+    if (!needsStreamRecovery && !isModelAvailable(selectedModel) && unavailableDismissedFor !== selectedModel.id) {
+      return modelUnavailableNotice(selectedModel);
     }
+
+    if (!needsStreamRecovery) return null;
 
     if (detail) {
       return describeProviderNotice({
