@@ -2,7 +2,8 @@
  * CustomKeysStorage - Secure storage for custom API keys
  * Uses Electron safeStorage (macOS Keychain / Windows DPAPI)
  *
- * Integration keys default to the shared vault (all organizations). Session/auth tokens stay global.
+ * Integration keys default to the active organization. "All my orgs" (shared vault) is opt-in.
+ * Session/auth tokens stay global.
  */
 
 import fs from "fs/promises";
@@ -79,7 +80,7 @@ export interface CustomKeyInput {
   permission?: "always" | "ask";
   penAccess?: "read" | "ask" | "full";
   clientAccess?: KeyClientAccess;
-  /** Default: all organizations (shared vault). Use "organization" for one org only. */
+  /** Default: the active organization. Use "all" for every org (shared vault). Updates keep the existing scope. */
   orgScope?: IntegrationKeyOrgScope;
   /** Parse org id when orgScope is organization (defaults to active org). */
   organizationId?: string;
@@ -412,10 +413,6 @@ export class CustomKeysStorage {
       organizationId: input.organizationId,
       activeOrganizationId: this.activeOrganizationId,
     });
-    // No orgScope resolves to the shared vault. Report it as "shared", the
-    // scope findKeyEntryByName gives it back as; reporting "org" made every
-    // update of such a key throw "already exists with a different org scope"
-    // (MCP sign-in saves its OAuth state twice per connect and hit this).
     if (organizationId === CustomKeysStorage.SHARED_ORG_ID) {
       return { scope: "shared", organizationId };
     }
@@ -875,8 +872,14 @@ export class CustomKeysStorage {
 
   async addKey(input: CustomKeyInput): Promise<CustomKey> {
     const now = new Date().toISOString();
-    const target = this.resolveStorageTarget(input);
     let existing = this.findKeyEntryByName(input.name);
+    // An update that doesn't pick a scope keeps the key where it is (e.g. MCP
+    // sign-in re-saving its OAuth state, or set_key changing a value), so an
+    // existing all-orgs key doesn't throw "different org scope" or get moved.
+    const target =
+      input.orgScope === undefined && existing && existing.scope !== "global" && !isPaprPlatformApiKeyName(input.name)
+        ? { scope: existing.scope, organizationId: existing.organizationId }
+        : this.resolveStorageTarget(input);
 
     if (
       existing &&

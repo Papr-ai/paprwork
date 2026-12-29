@@ -50,7 +50,9 @@ export function resolveIntegrationKeyOrganizationId(input: {
   organizationId?: string;
   activeOrganizationId?: string | null;
 }): string {
-  if (input.orgScope === "all" || input.orgScope === undefined) {
+  // New keys default to the org the user is in. Only an explicit "all" goes to
+  // the shared (all orgs) vault, so a key never lands in other orgs by default.
+  if (input.orgScope === "all") {
     return SHARED_ORG_ID;
   }
 
