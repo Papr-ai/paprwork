@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import { once } from "node:events";
-import { appExists, clearAppExistsCache, logResponseKind, missingApp, separateMcpRoutes } from "./hostResponsePolicy.js";
+import { appExists, clearAppExistsCache, errorReason, logResponseKind, missingApp, separateMcpRoutes } from "./hostResponsePolicy.js";
 
 let server: Server;
 let base: string;
@@ -74,4 +74,12 @@ it("keeps discovery, callback and open, without routing MCP misses to tenants", 
   separateMcpRoutes(req("apps-dev.example") as never, res as never, next);
   expect(next).toHaveBeenCalledOnce();
   expect(memory).not.toHaveBeenCalled();
+});
+
+it("5xx logs carry the error's fixed prefix only, never the echoed body or ids", () => {
+  expect(errorReason({ error: 'Runtime file-url failed (403): {"detail":"secret-ish"}' })).toBe("Runtime file-url failed (403)");
+  expect(errorReason({ error: "Resolve app failed (401)" })).toBe("Resolve app failed (401)");
+  expect(errorReason({ error: "no row 0123456789abcdef0123 here" })).toBe("no row # here");
+  expect(errorReason({ ok: false })).toBeUndefined();
+  expect(errorReason("x")).toBeUndefined();
 });
