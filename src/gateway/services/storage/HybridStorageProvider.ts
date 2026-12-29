@@ -33,6 +33,28 @@ export function localLlmHistoryIncludesSummary(
   );
 }
 
+const mergeKey = (m: any): string =>
+  `${m?.role ?? ""}\u0000${String(m?.content ?? "").slice(0, 200)}`;
+
+/**
+ * Papr's recent messages that local SQLite doesn't have, before the local ones: only those older
+ * than the oldest local message (or without a timestamp), and never one local already has.
+ */
+export function mergePaprRecentIntoLocal(
+  paprRecent: readonly any[],
+  local: readonly any[],
+): any[] {
+  const times = local.map((m) => Date.parse(m?.timestamp)).filter(Number.isFinite);
+  const oldestLocal = times.length ? Math.min(...times) : Infinity;
+  const seen = new Set(local.map(mergeKey));
+  const older = paprRecent.filter((m) => {
+    if (!m || typeof m !== "object" || seen.has(mergeKey(m))) return false;
+    const t = Date.parse(m.timestamp);
+    return !Number.isFinite(t) || t < oldestLocal;
+  });
+  return [...older, ...local];
+}
+
 async function loadPaprLlmHistoryWithTimeout(
   load: () => Promise<unknown[]>,
   timeoutMs: number,
@@ -289,10 +311,17 @@ export class HybridStorageProvider implements IStorageProvider {
             item === null ||
             !("__summary" in (item as Record<string, unknown>)),
         );
-        console.log(
-          `[HybridStorage] Using PAPR summary + ${localWithoutSummary.length} local messages`,
+        // Papr's recent window too: a cloud turn can land on a gateway instance whose local SQLite
+        // is fresh (only this turn's message). Dropping Papr's recent messages there lost the
+        // person's request and the build so far (dev run 20a34b15, turn 3).
+        const merged = mergePaprRecentIntoLocal(
+          paprData.filter((item: any) => !item?.__summary),
+          localWithoutSummary,
         );
-        return [summaryItem, ...localWithoutSummary];
+        console.log(
+          `[HybridStorage] Using PAPR summary + ${merged.length - localWithoutSummary.length} PAPR recent + ${localWithoutSummary.length} local messages`,
+        );
+        return [summaryItem, ...merged];
       }
 
       // No summary from PAPR, check if PAPR has messages from other devices
