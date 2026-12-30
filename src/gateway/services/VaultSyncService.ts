@@ -287,14 +287,15 @@ export class VaultSyncService {
       this.enqueuePush(routeOpts),
     );
     if (!this.isCurrent(signal)) return null;
-    await Promise.all([
-      traceDiagnosticPhase("vault:restore-own-keys", () =>
-        this.pullKeys(routeOpts),
-      ),
-      traceDiagnosticPhase("vault:pull-shared-keys", () =>
-        this.pullSharedKeys(routeOpts),
-      ),
-    ]);
+    // Sequential on purpose: the shared-mirror write reloads the org key file from
+    // disk, so running it alongside restore can drop a key restore just added.
+    await traceDiagnosticPhase("vault:restore-own-keys", () =>
+      this.pullKeys(routeOpts),
+    );
+    if (!this.isCurrent(signal)) return null;
+    await traceDiagnosticPhase("vault:pull-shared-keys", () =>
+      this.pullSharedKeys(routeOpts),
+    );
     if (this.isCurrent(signal) && this.state.lastError) {
       throw new Error(`Vault sync incomplete: ${this.state.lastError}`);
     }
