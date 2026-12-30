@@ -57,7 +57,9 @@ export const listKeysTool = createTool({
         sharedWith:
           key.vaultOrigin === "shared"
             ? "shared with you by a teammate (read-only)"
-            : key.vaultAudience === "members"
+            : key.vaultAudience === "device"
+              ? "this device only (not in cloud vault)"
+              : key.vaultAudience === "members"
               ? `selected members (${key.vaultAudienceMemberIds?.length ?? 0})`
               : key.vaultAudience === "namespace"
                 ? "team"

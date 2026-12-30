@@ -1,4 +1,5 @@
 export type IntegrationKeyVaultAudience =
+  | "device"
   | "user"
   | "members"
   | "namespace"
@@ -8,9 +9,13 @@ export const VAULT_AUDIENCE_LABELS: Record<
   IntegrationKeyVaultAudience,
   { label: string; hint: string }
 > = {
+  device: {
+    label: "This device only",
+    hint: "Stays on this Mac. Not backed up: if you reset this Mac, the key is gone",
+  },
   user: {
     label: "Only me",
-    hint: "Private to your account on this device and in cloud vault",
+    hint: "Private to you. Backed up to your cloud vault and restored on your other devices",
   },
   members: {
     label: "Selected members",
@@ -30,6 +35,7 @@ export function formatVaultAudienceLabel(
   audience?: IntegrationKeyVaultAudience | null,
 ): string {
   if (
+    audience === "device" ||
     audience === "members" ||
     audience === "namespace" ||
     audience === "org"

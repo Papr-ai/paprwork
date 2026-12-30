@@ -44,7 +44,7 @@ export function IntegrationKeyVaultAudienceSelector({
           onChange(event.target.value as IntegrationKeyVaultAudience)
         }
       >
-        {(Object.keys(VAULT_AUDIENCE_LABELS) as IntegrationKeyVaultAudience[]).map(
+        {(Object.keys(VAULT_AUDIENCE_LABELS) as IntegrationKeyVaultAudience[]).filter((a) => a !== "device").map(
           (audience) => (
             <option key={audience} value={audience}>
               {VAULT_AUDIENCE_LABELS[audience].label}

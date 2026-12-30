@@ -67,9 +67,9 @@ export function mapCustomKeyMetadataToVaultEntry(input: {
   value: string;
   source: string;
 }): CloudVaultKeyEntry {
-  const shareScope = normalizeIntegrationKeyVaultAudience(
-    input.meta.vaultAudience,
-  );
+  const audience = normalizeIntegrationKeyVaultAudience(input.meta.vaultAudience);
+  // Device-only keys are filtered out before push; never send "device" to the cloud.
+  const shareScope = audience === "device" ? "user" : audience;
   const permission =
     input.meta.permission === "ask" ? "ask" : "always_allow";
 
