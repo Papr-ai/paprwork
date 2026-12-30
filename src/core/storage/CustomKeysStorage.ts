@@ -849,11 +849,9 @@ export class CustomKeysStorage {
   }
 
   async getKeyByName(name: string): Promise<string | null> {
-    let key = this.findKeyByName(name);
-    if (!key && this.activeOrganizationId) {
-      await this.loadOrgKeys(this.activeOrganizationId);
-      key = this.findKeyByName(name);
-    }
+    // No reload-on-miss: the in-memory map is the source of truth (this process is
+    // the only writer). Re-reading the file mid-write brought deleted keys back.
+    const key = this.findKeyByName(name);
     if (!key) return null;
 
     try {
