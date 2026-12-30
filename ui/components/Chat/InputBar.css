@@ -188,22 +188,6 @@
   left: auto;
 }
 
-.model-unavailable-notice {
-  margin: 0;
-  padding: 8px 10px;
-  max-width: 260px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-  background: var(--background-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-}
-
-.model-controls .model-unavailable-notice {
-  box-shadow: none;
-}
-
 .send-button {
   width: 32px;
   height: 32px;

@@ -55,7 +55,7 @@ import {
 } from "../../utils/resolveChatModel";
 import { readIncomingFiles } from "../../utils/chatAttachmentFiles";
 import { shouldRehydrateAfterStoreWipe } from "../../utils/chatStateRecovery";
-import { getUnavailableModelMessage } from "../../utils/modelAvailabilityMessage";
+import { modelUnavailableNotice } from "../../utils/modelAvailabilityMessage";
 import {
   connectionRecoveryNotice,
   describeProviderNotice,
@@ -267,6 +267,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     CHAT_MODELS.find((m) => m.id === "gemini-3.8-flash") || CHAT_MODELS[0];
 
   const [selectedModel, setSelectedModel] = useState<AIModel>(fallbackModel);
+  /** Model id whose "can't run" chip the user closed; a different model shows it again. */
+  const [unavailableDismissedFor, setUnavailableDismissedFor] = useState<string | null>(null);
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
   /** Section the inspector lands on when opened from a meter segment. */
   const [contextSection, setContextSection] = useState<string | null>(null);
@@ -899,7 +901,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
       }
 
       if (!isModelAvailable(selectedModel)) {
-        setError(getUnavailableModelMessage(selectedModel));
+        // The status chip already says why; sending again brings it back if it was closed.
+        setUnavailableDismissedFor(null);
         return;
       }
 
@@ -1265,6 +1268,11 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
       });
     }
 
+    // Lowest priority: a model that can't run only shows when nothing else is wrong.
+    if (!needsStreamRecovery && !isModelAvailable(selectedModel) && unavailableDismissedFor !== selectedModel.id) {
+      return modelUnavailableNotice(selectedModel);
+    }
+
     if (!needsStreamRecovery) return null;
 
     if (detail) {
@@ -1297,6 +1305,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     streamRecoveryReason,
     selectedModel,
     chatCredits,
+    isModelAvailable,
+    unavailableDismissedFor,
   ]);
 
   /**
@@ -1329,12 +1339,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
   const handleDismissProviderNotice = useCallback(() => {
     setError(null);
+    setUnavailableDismissedFor(selectedModel?.id ?? null);
     setNeedsStreamRecovery(chatId, false);
     // Closing the ask is "not now"; closing "On Papr credits" just hides it until next turn.
     if (useChatStore.getState().chatStates.get(chatId)?.credits?.state === "ask") {
       useChatStore.getState().setChatCredits(chatId, undefined);
     }
-  }, [chatId, setError, setNeedsStreamRecovery]);
+  }, [chatId, setError, setNeedsStreamRecovery, selectedModel?.id]);
 
   /** "Continue on Papr credits": yes for this chat (or always), then retry the refused turn. */
   const handleCreditsGo = useCallback(async (always: boolean) => {
