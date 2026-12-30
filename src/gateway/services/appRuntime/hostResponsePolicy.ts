@@ -73,15 +73,33 @@ export const logResponseKind: RequestHandler = (req, res, next) => {
   const api = req.path.startsWith("/api/");
   const mcp = /^\/mcp(?:\/|$)/.test(req.path);
   const id = randomUUID();
+  // 5xx only: keep the error's fixed prefix (before any ":"), so alerts say WHY
+  // without logging echoed bodies, paths or ids.
+  let reason: string | undefined;
+  const json = res.json.bind(res);
+  res.json = (body?: unknown) => {
+    if (res.statusCode >= 500) reason = errorReason(body);
+    return json(body);
+  };
   res.once("finish", () => {
     const kind = res.statusCode === 404 ? "not_found" : res.locals.responseKind ?? (mcp ? "mcp" : api ? "api" : null);
     if (!kind) return;
     console.info(JSON.stringify({
       event: "app_host_response", response_kind: kind, http_status: res.statusCode,
       request_id: res.locals.auditId ?? id, bytes: Number(res.getHeader("content-length")) || 0,
+      ...(reason ? { error_reason: reason } : {}),
       ...(trace && /^[a-f0-9]{32}$/.test(trace) && project
         ? { "logging.googleapis.com/trace": `projects/${project}/traces/${trace}` } : {}),
     }));
   });
   next();
 };
+
+/** "Runtime file-url failed (403): {...}" -> "Runtime file-url failed (403)". */
+export function errorReason(body: unknown): string | undefined {
+  const raw = body && typeof body === "object" ? (body as { error?: unknown }).error : undefined;
+  if (typeof raw !== "string" || !raw.trim()) return undefined;
+  return raw.split(":")[0]
+    .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}|\b[0-9a-f]{12,}\b/gi, "#")
+    .trim().slice(0, 80);
+}
