@@ -5,6 +5,7 @@
 export type IntegrationKeyOrgScope = "organization" | "all";
 
 export type IntegrationKeyVaultAudience =
+  | "device"
   | "user"
   | "members"
   | "namespace"
