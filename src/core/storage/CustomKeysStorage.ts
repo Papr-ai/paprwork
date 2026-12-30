@@ -165,8 +165,10 @@ export class CustomKeysStorage {
       throw new Error("organizationId is required");
     }
 
+    // Already active: the in-memory map is the source of truth (this process is the
+    // only writer). Re-reading the file here raced concurrent IPC writes: a list
+    // that reloaded mid-add put the old map back and the next save dropped the key.
     if (this.activeOrganizationId === normalizedOrgId) {
-      await this.loadOrgKeys(normalizedOrgId);
       return;
     }
 
@@ -256,12 +258,25 @@ export class CustomKeysStorage {
     keysFile: string,
     keys: Map<string, CustomKey>,
   ): Promise<void> {
-    const data = Object.fromEntries(keys);
-    const tempFile = `${keysFile}.tmp`;
-    await fs.mkdir(path.dirname(keysFile), { recursive: true });
-    await fs.writeFile(tempFile, JSON.stringify(data, null, 2), "utf-8");
-    await fs.rename(tempFile, keysFile);
+    // Snapshot now, write in order: concurrent IPC requests used to share one .tmp
+    // path, so one rename could fail (ENOENT) or an older snapshot could land last.
+    const json = JSON.stringify(Object.fromEntries(keys), null, 2);
+    const prev = this.fileWrites.get(keysFile) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(async () => {
+      const tempFile = `${keysFile}.${process.pid}.${++this.tmpSeq}.tmp`;
+      await fs.mkdir(path.dirname(keysFile), { recursive: true });
+      await fs.writeFile(tempFile, json, "utf-8");
+      await fs.rename(tempFile, keysFile);
+    });
+    this.fileWrites.set(keysFile, next);
+    try {
+      await next;
+    } finally {
+      if (this.fileWrites.get(keysFile) === next) this.fileWrites.delete(keysFile);
+    }
   }
+  private readonly fileWrites = new Map<string, Promise<void>>();
+  private tmpSeq = 0;
 
   private async loadGlobalKeys(): Promise<void> {
     this.globalKeys = await this.readKeysFile(this.globalKeysFile);
