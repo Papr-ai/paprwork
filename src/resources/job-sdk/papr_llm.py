@@ -50,6 +50,7 @@ __all__ = ["complete", "complete_json", "LLMResult", "LLMError"]
 
 DEFAULT_GATEWAY = "http://127.0.0.1:18789"
 _RETRY_STATUS = (502, 503, 504)
+BILLING_MARKER = "PAPR_RUN_BLOCKED: billing"
 
 
 class LLMError(RuntimeError):
@@ -135,6 +136,14 @@ def _post(body: dict, timeout: float) -> dict:
             except ValueError:
                 pass
             last = LLMError(f"Model call failed ({e.code}): {detail[:800]}", e.code)
+            if e.code == 402:
+                # Billing refused this model. Never retried; the runner reads the marker.
+                print(BILLING_MARKER, file=sys.stderr)
+                last = LLMError(
+                    "This account's plan can't run this model: pay as you go is off. "
+                    f"Reconnect Claude or ChatGPT, or choose a lighter model. ({detail[:300]})",
+                    402,
+                )
             if e.code not in _RETRY_STATUS:
                 raise last from None
         except urllib.error.URLError as e:

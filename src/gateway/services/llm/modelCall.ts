@@ -85,13 +85,23 @@ const DEFAULT_MODEL: Record<"anthropic" | "openai", string> = {
 
 const RATE_LIMIT = /usage limit|rate limit|try again in|\b429\b/i;
 
+/** Papr's proxy refused: this plan can't run that model (premium model without pay as you go). */
+const BILLING_BLOCK = /premium_requires_payg|needs a paid plan with pay as you go|payment required|\(402\)|status(?: code)?:? 402/i;
+
+export function isBillingBlock(err: unknown, message: string): boolean {
+  const e = err as { statusCode?: number; status?: number; responseBody?: unknown } | null;
+  if ((e?.statusCode ?? e?.status) === 402) return true;
+  return BILLING_BLOCK.test(message) || BILLING_BLOCK.test(String(e?.responseBody ?? ""));
+}
+
 class CallError extends Error {
-  constructor(message: string, readonly kind: "rate_limit" | "auth" | "other") {
+  constructor(message: string, readonly kind: "rate_limit" | "auth" | "billing" | "other") {
     super(message);
   }
 }
 
-async function classify(message: string): Promise<CallError> {
+async function classify(message: string, err?: unknown): Promise<CallError> {
+  if (isBillingBlock(err, message)) return new CallError(message, "billing");
   if (RATE_LIMIT.test(message)) return new CallError(message, "rate_limit");
   const { isProviderAuthError } = await import("../../utils/autoProviderHealth.js");
   return new CallError(message, isProviderAuthError(message) ? "auth" : "other");
@@ -171,7 +181,7 @@ export async function callModel(input: ModelCallInput): Promise<ModelCallResult>
     try {
       return { ...(await callOnce(input, auth)), retries };
     } catch (err) {
-      const e = err instanceof CallError ? err : await classify((err as Error).message ?? String(err));
+      const e = err instanceof CallError ? err : await classify((err as Error).message ?? String(err), err);
       retries.push(`${auth.provider}/${auth.model} (${auth.usePaprProxy ? "proxy" : auth.authType}): ${e.message.slice(0, 200)}`);
       const helpers = await import("../../utils/resolveJobSessionAuth.js");
       let next: Auth | null = null;
@@ -193,16 +203,20 @@ export async function callModel(input: ModelCallInput): Promise<ModelCallResult>
 async function callWithCredentials(input: ModelCallInput, auths: Auth[]): Promise<ModelCallResult> {
   if (!auths.length) throw new CallError("No Claude or ChatGPT credential is connected for this account", "auth");
   const retries: string[] = [];
+  let billingBlocked = false;
   for (const auth of auths) {
     try {
       return { ...(await callOnce(input, auth)), retries };
     } catch (err) {
-      const e = err instanceof CallError ? err : await classify((err as Error).message ?? String(err));
+      const e = err instanceof CallError ? err : await classify((err as Error).message ?? String(err), err);
       retries.push(`${auth.provider}/${auth.model} (${auth.usePaprProxy ? "proxy" : auth.authType}): ${e.message.slice(0, 200)}`);
-      if (e.kind === "other") throw new Error(`Model call failed (${auth.provider}/${auth.model}): ${e.message}`);
+      if (e.kind === "billing") billingBlocked = true;
+      else if (e.kind === "other") throw new Error(`Model call failed (${auth.provider}/${auth.model}): ${e.message}`);
     }
   }
-  throw new Error(`Model call failed on every connected credential: ${retries.join(" | ")}`);
+  // Keep the billing words in the message: the route maps them to 402, not a retryable 502.
+  const why = billingBlocked ? "premium_requires_payg: a paid plan with pay as you go is needed for this model. " : "";
+  throw new Error(`${why}Model call failed on every connected credential: ${retries.join(" | ")}`);
 }
 
 async function callOnce(input: ModelCallInput, auth: Auth, pinned = false): Promise<Omit<ModelCallResult, "retries">> {

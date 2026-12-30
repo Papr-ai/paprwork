@@ -11,7 +11,7 @@
 import type { Express, Request, RequestHandler, Response } from "express";
 import { registerAstraStudio } from "../astra/route.js";
 import { isLoopbackRequest } from "../../utils/isLoopbackRequest.js";
-import type { ModelCallCredential, ModelCallInput } from "./modelCall.js";
+import { isBillingBlock, type ModelCallCredential, type ModelCallInput } from "./modelCall.js";
 
 const MAX_CHARS = 2_000_000;
 /** Ceiling on output tokens per call (guards a runaway job loop). */
@@ -49,7 +49,9 @@ export function parseModelCallBody(raw: unknown): Parsed {
   };
 }
 
-function errorStatus(message: string): number {
+/** 402 = billing refused this model. Never 502: callers retry a 502, and a retry can't fix a plan. */
+export function errorStatus(message: string): number {
+  if (isBillingBlock(null, message)) return 402;
   return /no (api key|credential)|not connected|connect your|token not found|no provider|no claude or chatgpt/i.test(message) ? 401 : 502;
 }
 
