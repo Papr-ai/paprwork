@@ -10,11 +10,13 @@ gcloud iam service-accounts describe "$SA" --project "$P" >/dev/null 2>&1 ||
   gcloud iam service-accounts create $N --project "$P" --display-name "SOC 2 SSH-keys auto-fix"
 for i in 1 2 3 4 5 6 7 8 9 10; do  # new SAs take a few seconds to be visible to IAM
   gcloud iam service-accounts describe "$SA" --project "$P" >/dev/null 2>&1 && break; sleep 3; done
-# setMetadata on VMs (+ actAs for VMs that run as a service account).
-for role in roles/compute.instanceAdmin.v1 roles/iam.serviceAccountUser; do
-  gcloud projects add-iam-policy-binding "$P" --member "serviceAccount:$SA" --role $role --condition=None -q >/dev/null ||
-    { sleep 10; gcloud projects add-iam-policy-binding "$P" --member "serviceAccount:$SA" --role $role --condition=None -q >/dev/null; }
-done
+# Least privilege (SOC 2): main.py only reads a VM and calls setMetadata, so a custom role with exactly those two
+# permissions. actAs is granted per VM service account (not project-wide) by an admin; see docs/security/gce-vm-policy.md.
+gcloud iam roles describe paprSshGuard --project "$P" >/dev/null 2>&1 ||
+  gcloud iam roles create paprSshGuard --project "$P" --title "Papr SSH-keys guard" --stage GA \
+    --permissions compute.instances.get,compute.instances.setMetadata -q >/dev/null
+gcloud projects add-iam-policy-binding "$P" --member "serviceAccount:$SA" --role "projects/$P/roles/paprSshGuard" --condition=None -q >/dev/null ||
+  { sleep 10; gcloud projects add-iam-policy-binding "$P" --member "serviceAccount:$SA" --role "projects/$P/roles/paprSshGuard" --condition=None -q >/dev/null; }
 gcloud run deploy $N --project "$P" --region $R --source . --service-account "$SA" --no-allow-unauthenticated \
   --ingress all --max-instances 2 --memory 256Mi --labels purpose=soc2-ssh-guard -q
 URL=$(gcloud run services describe $N --project "$P" --region $R --format 'value(status.url)')
