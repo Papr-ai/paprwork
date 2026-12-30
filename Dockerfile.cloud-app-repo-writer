@@ -5,6 +5,8 @@
 FROM node:24-trixie-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
+# better-sqlite3 13 has no prebuilt binary for this Node on linux-x64: node-gyp builds it, so it needs python3, make and g++.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 RUN node -e "\
   const fs=require('fs');\
   const drop=(o)=>{ if(!o) return; delete o['@esbuild/darwin-arm64']; delete o['@esbuild/darwin-x64']; };\
