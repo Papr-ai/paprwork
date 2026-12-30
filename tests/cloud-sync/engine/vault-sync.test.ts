@@ -96,7 +96,7 @@ describe("VaultSyncService", () => {
     expect(content).toContain("scheduleDebouncedPushAll");
   });
 
-  it("full sync waits routes once, pushes, then pulls in parallel", () => {
+  it("full sync waits routes once, pushes, restores own keys, then pulls shared", () => {
     const content = fs.readFileSync(
       path.join(SRC, "src/gateway/services/VaultSyncService.ts"),
       "utf-8",
@@ -106,9 +106,13 @@ describe("VaultSyncService", () => {
       content.indexOf("private async ensureGatewayRoutesReady"),
     );
     const pushIdx = block.indexOf("vault:push");
-    const parallelIdx = block.indexOf("Promise.all");
+    const restoreIdx = block.indexOf("vault:restore-own-keys");
+    const sharedIdx = block.indexOf("vault:pull-shared-keys");
     expect(pushIdx).toBeGreaterThan(-1);
-    expect(parallelIdx).toBeGreaterThan(pushIdx);
+    expect(restoreIdx).toBeGreaterThan(pushIdx);
+    // Not in parallel: the shared write reloads the key file and can drop restored keys.
+    expect(sharedIdx).toBeGreaterThan(restoreIdx);
+    expect(block).not.toContain("Promise.all");
     expect(block).toContain("vault:restore-own-keys");
     expect(block).toContain("vault:pull-shared-keys");
     expect(block).toContain("skipRoutesReady: true");
