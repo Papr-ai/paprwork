@@ -40,7 +40,6 @@ import { useChatStore } from "../../stores/chatStore";
 import { useOllama } from "../../hooks/useOllama";
 import { useDebouncedCallback } from "../../hooks/useDebouncedCallback";
 import { useDismissOnOutsideClick } from "../../hooks/useDismissOnOutsideClick";
-import { getUnavailableModelMessage } from "../../utils/modelAvailabilityMessage";
 import "./InputBar.css";
 
 interface InputBarProps {
@@ -224,8 +223,6 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
     // Use first model as default if none selected
     const currentModel = selectedModel || CHAT_MODELS[0];
     const visiblePickerModels = pickerModels ?? [currentModel];
-    const modelAvailable = isModelAvailable?.(currentModel) ?? true;
-    const unavailableMessage = getUnavailableModelMessage(currentModel);
 
     // Sync message state with store when chatId changes
     useEffect(() => {
@@ -720,11 +717,6 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                   </svg>
                 </button>
                 {appsMenu}
-                {!modelAvailable && (
-                  <p className="model-unavailable-notice">
-                    {unavailableMessage}
-                  </p>
-                )}
               </div>
               <div className="input-footer__actions">
                 <ModelSettingsButton
