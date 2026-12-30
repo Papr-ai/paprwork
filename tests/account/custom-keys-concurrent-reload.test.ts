@@ -48,4 +48,29 @@ describe("CustomKeysStorage: listing while adding", () => {
     const onDisk = (await fresh.listKeys()).map((k) => k.name);
     for (const name of names) expect(onDisk).toContain(name);
   });
+
+  // Repro (dev, wiped-Mac test): after deleting keys, the gateway looked each name up;
+  // getKeyByName reloaded the file on a miss mid-write and a deleted key came back.
+  it("never resurrects a deleted key when a lookup misses at the same time", async () => {
+    const store = new CustomKeysStorage();
+    await store.initialize();
+    await store.setActiveOrganization("org-b");
+    const names = Array.from({ length: 6 }, (_, i) => `GONE_${i}`);
+    const ids: string[] = [];
+    for (const name of names) ids.push((await store.addKey({ name, value: "v", vaultAudience: "org" })).id);
+    await Promise.all(
+      ids.flatMap((id, i) => [
+        store.getKeyByName(names[i]),
+        store.deleteKey(id),
+        store.getKeyByName(names[i]),
+        store.getKeyByName("NEVER_EXISTED"),
+      ]),
+    );
+    const fresh = new CustomKeysStorage();
+    await fresh.initialize();
+    await fresh.setActiveOrganization("org-b");
+    const onDisk = (await fresh.listKeys()).map((k) => k.name);
+    for (const name of names) expect(onDisk).not.toContain(name);
+    expect((await store.listKeys()).map((k) => k.name).filter((n) => n.startsWith("GONE_"))).toEqual([]);
+  });
 });
