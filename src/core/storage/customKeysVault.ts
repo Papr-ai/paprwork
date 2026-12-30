@@ -1,5 +1,7 @@
 /** User-selected visibility for integration keys. */
 export type IntegrationKeyVaultAudience =
+  /** Only on this device: never pushed to the cloud vault, never restored. */
+  | "device"
   | "user"
   | "members"
   | "namespace"
@@ -9,6 +11,7 @@ export function normalizeIntegrationKeyVaultAudience(
   value?: IntegrationKeyVaultAudience | null,
 ): IntegrationKeyVaultAudience {
   if (
+    value === "device" ||
     value === "namespace" ||
     value === "org" ||
     value === "members"

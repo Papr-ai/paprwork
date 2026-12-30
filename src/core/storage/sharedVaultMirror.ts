@@ -25,7 +25,8 @@ export function sharedMirrorKeyId(name: string): string {
 }
 
 export function shouldPushKeyToCloud(meta: CustomKeyMetadata): boolean {
-  return meta.vaultOrigin !== "shared";
+  // Teammates' mirrors belong to them; "This device only" keys never leave the Mac.
+  return meta.vaultOrigin !== "shared" && meta.vaultAudience !== "device";
 }
 
 export function mapCloudVaultPermission(
