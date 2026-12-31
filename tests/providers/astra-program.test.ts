@@ -22,7 +22,7 @@ vi.mock("../../src/gateway/utils/resolveJobProviderModel.js", () => ({
   normalizeChatGptOAuthToken: (s: string) => s,
 }));
 vi.mock("@mariozechner/pi-ai", () => ({
-  getModel: () => ({ id: "old-template" }),
+  getModel: () => ({ id: "old-template", input: ["text", "image"] }),
   completeSimple: generate,
 }));
 vi.mock("../../src/gateway/services/CostCalculation.js", () => ({
@@ -176,6 +176,40 @@ describe("v2 Studio isolation", () => {
       403,
     );
     expect((await call({}, { "X-Papr-Program": "1" })).status).toBe(403);
+    expect(login).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+});
+
+describe("signed-in Cinema visual direction", () => {
+  const send = (body: object, extra = {}) => fetch(url.replace('astra-program','astra-studio'), {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-Papr-Program': '2', ...extra },
+  });
+  const d = { ...input, protocol: 2, kind: 'dailies', consent: 'rendered-stills/v1', level: 'high', route: 'sign-in' };
+  it('sends one sanitized JPEG in the pinned OAuth user message and refuses a dropped image', async () => {
+    const {default: sharp} = await import('sharp');
+    const bytes = await sharp({create:{width:1024,height:1024,channels:3,background:'navy'}}).withMetadata().jpeg().toBuffer();
+    const r = await send({...d, sheet:bytes.toString('base64')});
+    expect(r.status).toBe(200);
+    const receipt = await r.json();
+    const [,ctx,opts] = generate.mock.calls[0];
+    const [,photo] = ctx.messages[0].content;
+    expect(photo.mimeType).toBe('image/jpeg');
+    expect((await sharp(Buffer.from(photo.data,'base64')).metadata()).exif).toBeUndefined();
+    expect(receipt.sentSha256).not.toBe(receipt.sheetSha256);
+    expect(receipt.authType).toBe('oauth');
+    await expect(opts.onPayload({input:[]})).rejects.toThrow(/missing/);
+    await expect(opts.onPayload({input:[{role:'user',content:[{type:'input_image',image_url:'data:image/jpeg;base64,'+photo.data}]}]})).resolves.toBeTruthy();
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+  it('rejects malformed data, browser calls, mode mixing and missing consent before model access', async () => {
+    const base = {...d,sheet:'A'.repeat(256)};
+    for (const over of [{route:'api-key'}, {consent:undefined}, {level:'persistent'}, {plate:{}}, {path:'/tmp/x'}, {sheet:'http://example.org'}]) {
+      expect((await send({...base,...over})).status).toBe(400);
+    }
+    expect((await send(base,{origin:'http://localhost'})).status).toBe(403);
+    expect((await send(base)).ok).toBe(false);
     expect(login).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
   });
