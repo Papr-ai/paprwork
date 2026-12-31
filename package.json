@@ -254,7 +254,7 @@
     "ai": "^6.0.89",
     "better-sqlite3": "^12.6.2",
     "chrome-cookies-secure": "^3.0.2",
-    "cron-parser": "^5.5.0",
+    "cron-parser": "^5.10.1",
     "docx": "^9.5.2",
     "electron-ollama": "^0.1.25",
     "electron-store": "^8.2.0",
