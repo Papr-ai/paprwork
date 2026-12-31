@@ -19,6 +19,7 @@ import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore
 import { CreditPlanCards, type CreditPlanAction } from "./CreditPlanCards";
 import { CreditsUsagePanel } from "./CreditsUsagePanel";
 import { MemberRequestsCard } from "./MemberRequestsCard";
+import { downgradeNote } from "../../../src/core/utils/paprCreditSeats";
 import { PendingPlanPrompt, usePendingPlan } from "./PendingPlanPrompt";
 import type {
   PaprCreditPlanId,
@@ -146,6 +147,14 @@ export function PaprPlanSection() {
       setMemberNames(out);
     }).catch(() => undefined);
   }, [summary?.credits, summary?.isWorkspaceAdmin]);
+  // After a downgrade the seat keeps the higher plan's credits until renewal: say so under the meter.
+  const [creditsNote, setCreditsNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!summary?.credits || !summary.canManageBilling) { setCreditsNote(null); return; }
+    void Promise.all([window.electronAPI.papr.getBuilderSeats(), window.electronAPI.papr.getProfile()])
+      .then(([seats, me]) => setCreditsNote(downgradeNote(seats.view ?? null, me.profile?.userId)))
+      .catch(() => setCreditsNote(null));
+  }, [summary]);
   const navigationToken = useSettingsNavigationStore((state) => state.token);
   const pendingPlanFocus = useSettingsNavigationStore(
     (state) => state.pendingPlanFocus,
@@ -420,7 +429,7 @@ export function PaprPlanSection() {
 
             {summary.credits ? (
               <>
-                <CreditsUsagePanel credits={summary.credits} />
+                <CreditsUsagePanel credits={summary.credits} note={creditsNote} />
                 {summary.isWorkspaceAdmin && <MemberRequestsCard names={memberNames} />}
               </>
             ) : (
