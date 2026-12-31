@@ -253,9 +253,12 @@ export function PaprPlanSection() {
       const result = await window.electronAPI.papr.startCreditsCheckout({ plan, track });
       setActionMessage(
         result.success
-          ? "Checkout opened in your browser. Your plan updates here once payment completes."
+          ? result.switched
+            ? result.message || "Plan updated."
+            : "Checkout opened in your browser. Your plan updates here once payment completes."
           : result.error || "Could not start checkout",
       );
+      if (result.success && result.switched) await loadSummary(true);
       return result.success;
     } finally {
       setCreditAction(null);
@@ -371,7 +374,9 @@ export function PaprPlanSection() {
                 canManageBilling={summary.canManageBilling}
                 busy={creditAction !== null}
                 onCheckout={handleCreditsCheckout}
-                onSwitchPlan={() => handlePortal("subscriptions")}
+                onSwitchPlan={async () => {
+                  await handleCreditsCheckout(pendingPlan.plan, pendingPlan.track);
+                }}
               />
             ) : null}
 
