@@ -86,6 +86,8 @@ export function listFiles(root: string, extra?: ExtraSkip): Array<{ rel: string;
 
 export class CodeIndexer {
   private texts = new Map<string, { root: string; rel: string; abs: string }>();
+  // Process-local only. Never quarantine an unavailable source or delete its manifest row.
+  private readonly deferred = new Set<string>();
   private busy = false;
   private stopped = false;
 
@@ -110,6 +112,7 @@ export class CodeIndexer {
       seen.add(f.rel);
       const prev = store.fileEntry(root, f.rel);
       if (prev && prev.size === f.size && Math.abs(prev.mtimeMs - Math.round(f.mtimeMs)) < 1) {
+        this.deferred.delete(prev.blobSha);
         this.texts.set(prev.blobSha, { root, rel: f.rel, abs: f.abs });
         continue;
       }
@@ -121,6 +124,7 @@ export class CodeIndexer {
       }
       const sha = gitBlobSha(buf);
       if (store.setFile(root, f.rel, sha, f.mtimeMs, f.size)) changed.push(f.rel);
+      this.deferred.delete(sha);
       this.texts.set(sha, { root, rel: f.rel, abs: f.abs });
     }
     const removed = store.listFiles(root).filter((f) => !seen.has(f.path)).map((f) => f.path);
@@ -139,6 +143,7 @@ export class CodeIndexer {
       const buf = fs.readFileSync(absPath);
       const sha = gitBlobSha(buf);
       this.d.store.setFile(root, rel, sha, st.mtimeMs, st.size);
+      this.deferred.delete(sha);
       this.texts.set(sha, { root, rel, abs: absPath });
     } catch {}
   }
@@ -148,6 +153,12 @@ export class CodeIndexer {
     const bad = this.d.store.quarantined(QUARANTINE_AFTER);
     const all = this.d.store.pendingBlobs();
     return bad.size ? all.filter((b) => !bad.has(b)) : all;
+  }
+
+  /** A persisted manifest may include roots not yet touched since launch. Only a
+   * refresh or write supplies a usable source path and re-arms stale entries. */
+  runnableLocal(): string[] {
+    return this.localPending().filter((sha) => this.texts.has(sha) && !this.deferred.has(sha));
   }
 
   /** Embed up to maxFiles pending blobs on device. Safe to call often; no-op unless tier is local. */
@@ -161,18 +172,25 @@ export class CodeIndexer {
     this.busy = true;
     let embedded = 0;
     try {
-      for (const sha of this.localPending().slice(0, maxFiles)) {
+      for (const sha of this.runnableLocal().slice(0, maxFiles)) {
         const src = this.texts.get(sha);
         if (!src) continue;
         let text: string;
         try {
           text = fs.readFileSync(src.abs, "utf8");
         } catch {
+          this.deferred.add(sha);
           continue;
         }
-        if (gitBlobSha(text) !== sha) continue; // changed again since the scan; next refresh picks it up
+        if (gitBlobSha(text) !== sha) {
+          this.deferred.add(sha);
+          continue;
+        }
         const chunks = chunkFile(src.rel, text, (s) => emb.countTokens(s));
-        if (!chunks.length) continue;
+        if (!chunks.length) {
+          this.deferred.add(sha);
+          continue;
+        }
         // Recorded before the run: if this blob takes the process down, the next start knows which one it was.
         this.d.store.setInflight(sha, { isolated: (emb as { isolated?: boolean }).isolated === true });
         let vecs: Float32Array[];

@@ -1,5 +1,8 @@
 # Curation Bench
 
+**Review-session preflight:** see [decision, fixtures and local commands](../../docs/CODE_SEARCH_DECISIONS.md#evidence-and-replay). This runs in addition to the private baseline, not as extra rows in its denominator.
+
+
 Regression gate for the code harness (hybrid grep: papr-embed-code-1-0.6b + code graph + "also check").
 
 **What it replays:** 75 real `grep` calls from Paprwork sessions, labelled by hand: 50 where grep missed the file the agent

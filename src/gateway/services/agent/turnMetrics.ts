@@ -501,6 +501,8 @@ export interface TurnPlanProgress {
  * Ratios are derived here so every consumer reads the same arithmetic.
  */
 export interface TurnMetricsSummary {
+  /** Attached only at persistence time, not to the numeric telemetry summary. */
+  localSearchTrace?: string | null;
   steps: number;
   toolCalls: number;
   compactionRuns: number;

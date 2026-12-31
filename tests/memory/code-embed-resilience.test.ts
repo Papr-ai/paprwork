@@ -6,7 +6,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { chunkZeroLast } from "../../src/core/tools/codeEmbed/cloudSync.js";
 import { CODE_EMBED_DIM, l2normalize, type Embedder } from "../../src/core/tools/codeEmbed/embedder.js";
 import { CodeEmbedRuntime } from "../../src/core/tools/codeEmbed/runtime.js";
@@ -295,5 +295,50 @@ describe("Neural Engine helper", () => {
     await drop(rt);
     await new Promise((r) => setTimeout(r, 120));
     expect(tries).toBe(1);
+  });
+});
+
+
+describe("local indexing with stale inputs", () => {
+  test("persisted roots without paths cannot starve live files or spin the gateway", async () => {
+    const { base, root } = project({ "ready.ts": "export const ready = true" });
+    const rt = runtime(base);
+    for (let i = 0; i < 8; i++) rt.store.setFile("missing", `${i}.ts`, gitBlobSha(`old-${i}`), 1, 5);
+    await rt.embedder(); // finish the model-ready kick before measuring the idle loop
+    const ticks = vi.spyOn(rt.indexer, "embedPending");
+    rt.touch(root, true);
+    await until(() => rt.store.chunkCount() === 1);
+    expect(rt.store.chunkCount()).toBe(1);
+    expect(rt.indexer.localPending()).toHaveLength(8);
+    expect(rt.indexer.runnableLocal()).toEqual([]);
+    // Allow the drain tick; no new embedding passes for two more 250 ms intervals.
+    await new Promise((r) => setTimeout(r, 450));
+    ticks.mockClear();
+    await new Promise((r) => setTimeout(r, 650));
+    expect(ticks).not.toHaveBeenCalled();
+    writeFileSync(path.join(root, "next.ts"), "export const next = true");
+    rt.touch(root, true);
+    await until(() => rt.store.chunkCount() === 2);
+    expect(rt.store.chunkCount()).toBe(2);
+  });
+
+  test("unreadable, changed and blank files yield to later work; refresh and write re-arm them", async () => {
+    const { base, root } = project({ "gone.ts": "old", "edit.ts": "before", "blank.ts": "   " });
+    const rt = runtime(base);
+    const ix = rt.indexer;
+    ix.refresh(root);
+    unlinkSync(path.join(root, "gone.ts"));
+    writeFileSync(path.join(root, "edit.ts"), "after");
+    await rt.embedder();
+    expect((await ix.embedPending(3)).embedded).toBe(0);
+    expect(ix.runnableLocal()).toEqual([]);
+    expect(rt.store.quarantined(1).size).toBe(0);
+    writeFileSync(path.join(root, "gone.ts"), "old");
+    ix.noteWrite(root, path.join(root, "gone.ts"));
+    expect((await ix.embedPending(1)).embedded).toBe(1);
+    ix.refresh(root);
+    expect((await ix.embedPending()).embedded).toBe(1);
+    expect(ix.runnableLocal()).toEqual([]);
+    expect(rt.store.chunkCount()).toBe(2);
   });
 });

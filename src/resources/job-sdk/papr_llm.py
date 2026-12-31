@@ -86,6 +86,39 @@ def _endpoint() -> "tuple[str, Dict[str, str]]":
     return f"{_gateway()}/api/llm/complete", headers
 
 
+def astra_program(prompt: str = "", *, system: str = "", probe: bool = False) -> dict:
+    """Desktop-only drawing programs. Never send on the ordinary fallback path."""
+    from urllib.parse import urlsplit
+    gateway = _gateway()
+    url = urlsplit(gateway)
+    if (os.environ.get("PAPR_LLM_PROXY_URL") or url.scheme != "http"
+            or url.hostname not in ("127.0.0.1", "localhost", "::1")
+            or url.username or url.password or url.path or url.query or url.fragment):
+        raise LLMError("Astra animation needs Papr Work on this desktop")
+    model = "gpt-6.3-astra"
+    payload = {"model": model, "probe": probe}
+    if not probe:
+        payload.update(prompt=prompt, system=system)
+    request = urllib.request.Request(gateway + "/api/llm/astra-program", json.dumps(payload).encode(),
+                                     {"Content-Type": "application/json", "X-Papr-Program": "1"})
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    try:
+        with opener.open(request, timeout=15 if probe else 160) as response:
+            out = json.loads(response.read(512000))
+    except (OSError, ValueError) as exc:
+        raise LLMError("Update Papr Work and check ChatGPT sign-in and Astra access", getattr(exc, "code", None)) from None
+    if (not isinstance(out, dict) or out.get("protocol") != 1 or out.get("model") != model
+            or out.get("route") != "sign-in" or out.get("retries") or (not probe and
+            (out.get("authType") != "oauth" or out.get("provider") != "openai" or not out.get("text")))):
+        raise LLMError("Unverified Astra route")
+    return out
+
+
 def _post(body: dict, timeout: float) -> dict:
     data = json.dumps(body).encode()
     url, headers = _endpoint()

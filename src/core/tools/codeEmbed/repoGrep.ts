@@ -28,6 +28,7 @@ export interface RepoGrepResult {
   askRepo?: string;
   /** Hits are in Jev order (each has `jev`), not cosine order. */
   reranked?: boolean;
+  pending?: "warming" | "timeout" | "unavailable";
 }
 
 /** A grep inside one of the user's git repos: hits when allowed, an ask when undecided, nothing when denied. */
@@ -37,6 +38,7 @@ export async function repoHitsForGrep(
   budgetMs = 2_000,
   cwd?: string,
   rerank?: { command: string; pattern: string; userRequest?: string },
+  waitForReady = false,
 ): Promise<RepoGrepResult> {
   const none = { tier: "disabled" as const, backend: "none", hits: [] };
   try {
@@ -56,9 +58,12 @@ export async function repoHitsForGrep(
     const repo = rt.repoFor(target);
     if (!repo) return none;
     if (repo.decision === undefined) return { ...none, askRepo: repo.root };
-    if (repo.decision === "deny" || rt.tier !== "local") return none;
+    if (repo.decision === "deny") return none;
+    // Warm-up can disable local search. An allowed repo may still be indexed; never fall back to cloud.
+    if (rt.tier !== "local") return waitForReady ? { ...none, pending: "unavailable" } : none;
     rt.noteTouch([{ kind: "path", value: repo.root }]);
-    const r = await rt.search(repo.root, query, { limit: 20, budgetMs });
+    const r = await rt.search(repo.root, query, { limit: 20, budgetMs, waitForReady });
+    if (r.pending) return { ...none, pending: r.pending };
     // v2.1 for repos: Jev reranks the files (same call and 1.5 s budget as app greps); cosine order on any failure.
     if (rerank && r.hits.length > 1) {
       const { jevRerankRepoHits } = await import("./repoJev.js");

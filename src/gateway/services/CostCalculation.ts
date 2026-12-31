@@ -74,8 +74,7 @@ export const MODEL_PRICING: Record<string, ModelPricing> = {
   // is under-reported. Anthropic has no such tier (see Issue 94).
   "gpt-6-astra": { input: 10.0, output: 50.0 },
   // GPT-6.3 Astra (December 2026). Cached input $0.40 against $8 input is
-  // 0.05×, half the default; cache write $10 is the usual 1.25×. Same known
-  // gap as Astra: >272K input bills $16/$60 and this table has no tiering.
+  // 0.05×. Short rates; tier by actual per-request input, never the UI cap.
   "gpt-6.3-astra": { input: 8.0, output: 40.0, cacheReadMultiplier: 0.05 },
   // GPT-5.5 Series (deprecated picker IDs — normalizeOpenAIModelId sends these to
   // gpt-5.6-sol, so they are billed at Sol rates)
@@ -226,6 +225,12 @@ export interface TokenUsageForCost {
   completionTokens: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
+  /** Explicit per-request fields; absence keeps the existing usage convention. */
+  cacheWrite12hTokens?: number;
+  astraInput?: "fresh" | "inclusive";
+  /** Actual per-call total, not a tier inferred from the sum over a turn. */
+  astraStepCostUsd?: number;
+  aggregate?: boolean;
 }
 
 /** Anthropic/OpenAI prompt cache: read ≈ 0.1× input, write ≈ 1.25× input */
@@ -264,6 +269,31 @@ function resolveUncachedPromptTokens(
   return Math.max(0, total - cached);
 }
 
+export function isAstra63(id: string): boolean {
+  return id === "gpt-6.3-astra" || id === "gpt-6-3-astra";
+}
+
+// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+// Input includes cache reads AND writes. Only providers reporting disjoint
+// counts (pi-ai) supply fresh-only. Never infer a tier from a whole chat.
+export function astraStandard(u: TokenUsageForCost) {
+  const input = Math.max(0, u.promptTokens);
+  const read = Math.max(0, u.cacheReadTokens ?? 0),
+    write = Math.max(0, u.cacheWriteTokens ?? 0);
+  const extended = Math.min(write, Math.max(0, u.cacheWrite12hTokens ?? 0));
+  const fresh =
+    u.astraInput === "fresh"
+      ? input
+      : u.astraInput === "inclusive"
+        ? Math.max(0, input - read - write)
+        : resolveUncachedPromptTokens(input, read, write);
+  const long = !u.aggregate && fresh + read + write > 272_000;
+  const inputCost =
+    ((fresh * 8 + read * 0.4 + (write + extended) * 10) * (long ? 2 : 1)) / 1e6;
+  const outputCost = (Math.max(0, u.completionTokens) * (long ? 60 : 40)) / 1e6;
+  return { inputCost, outputCost, totalCost: inputCost + outputCost };
+}
+
 /**
  * Calculate USD cost with prompt-cache token breakdown.
  *
@@ -281,6 +311,8 @@ export function calculateCostWithCache(
   usage: TokenUsageForCost,
   at: Date = new Date(),
 ): number {
+  if (isAstra63(model))
+    return usage.astraStepCostUsd ?? astraStandard(usage).totalCost;
   const pricing = resolveModelPricing(model, at);
   if (!pricing) {
     console.warn(
@@ -335,6 +367,15 @@ export function calculateCostBreakdown(
   cacheReadTokens = 0,
   cacheWriteTokens = 0,
 ): CostBreakdown {
+  if (isAstra63(model)) {
+    const tokens = {
+      promptTokens,
+      completionTokens,
+      cacheReadTokens,
+      cacheWriteTokens,
+    };
+    return { model, promptTokens, completionTokens, ...astraStandard(tokens) };
+  }
   const pricing = resolveModelPricing(model);
   const inputCost = pricing
     ? calculateCostWithCache(model, {

@@ -2,7 +2,11 @@
 
 **Implemented:** 2026-03-31
 
-## Current version: papr-code-search v2 (2026-11)
+## Current behavior (2026-12)
+
+See [Code search decisions](CODE_SEARCH_DECISIONS.md) for the shipped routing, optional `data.searchHints`, trace contract and evaluation plan. The historical stdout examples below are no longer the wire format.
+
+## Historical version: papr-code-search v2 (2026-11)
 
 > The sections below the line describe the original 2026-03 design (memory results prepended to grep). That still
 > runs; v1.1, v1.2 and v2 add to it. Code: `src/core/tools/{codeFusion,codeCandidates,codeSearchV2,codeSearchGrepHits,loopBreaker}.ts`.

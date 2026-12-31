@@ -7,7 +7,10 @@ const HIT =
 
 export function grepHitFiles(output: string, limit = 400): string[] {
   const seen = new Set<string>();
-  for (const line of output.split("\n").slice(0, limit)) {
+  // File enumeration order varies by OS. Hundreds of matches from one file
+  // must not hide the next one. Bound input independently from distinct paths.
+  for (const line of output.slice(0, 100_000).split("\n")) {
+    if (seen.size >= limit) break;
     const m = HIT.exec(line.trim());
     if (m) seen.add(m[1].replace(/^\.\//, ""));
   }

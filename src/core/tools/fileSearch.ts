@@ -36,6 +36,7 @@ export const SEARCH_SKIP_DIR_NAMES = new Set([
 export type SearchTruncatedReason =
   | "max_results"
   | "max_files"
+  | "max_bytes"
   | "timeout"
   | "max_depth";
 
@@ -105,6 +106,9 @@ export function assessPaprSearchScope(
   const appsRoot = path.resolve(getPaprAppsRoot());
   const jobsRoot = path.resolve(getPaprJobsRoot());
   const trimmedAppId = appId?.trim();
+  if (appId != null && !isAppIdSegment(trimmedAppId ?? "")) {
+    return { ok: false, blocked: true, error: "Expected one app id, not a path." };
+  }
 
   const scopeToApp = (baseLabel: string): PaprScopeAssessment => {
     if (!trimmedAppId) {
@@ -196,20 +200,10 @@ async function detectRipgrep(): Promise<boolean> {
 }
 
 function buildRipgrepGlobs(filePattern: string): string[] {
-  const globs = [
-    "!**/.git/**",
-    "!**/node_modules/**",
-    "!**/dist/**",
-    "!**/build/**",
-    "!**/.next/**",
-    "!**/.venv/**",
-    "!**/venv/**",
-    "!**/__pycache__/**",
-    "!**/.versions/**",
-  ];
-  if (filePattern && filePattern.length > 0) {
-    globs.push(filePattern.startsWith("*") ? filePattern : `*${filePattern}`);
-  }
+  const globs: string[] = [];
+  if (filePattern) globs.push(filePattern.startsWith("*") ? filePattern : `*${filePattern}`);
+  // Later rules win, so a positive *.ts must not re-include dependencies.
+  for (const name of SEARCH_SKIP_DIR_NAMES) globs.push(`!**/${name}/**`);
   return globs;
 }
 
@@ -231,6 +225,7 @@ async function searchWithRipgrep(
     "--line-number",
     "--no-heading",
     "--color=never",
+    "--max-depth", String(SEARCH_MAX_DEPTH + 1),
     "--max-filesize",
     `${SEARCH_MAX_FILE_BYTES}`,
     "--max-count",
@@ -242,75 +237,61 @@ async function searchWithRipgrep(
   for (const glob of buildRipgrepGlobs(options.filePattern)) {
     args.push("--glob", glob);
   }
-  args.push(options.query, options.searchPath);
+  // Keep patterns beginning with a dash as data, not ripgrep options.
+  args.push("--", options.query, options.searchPath);
 
-  return new Promise((resolve) => {
-    const proc = spawn("rg", args, { stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "";
-    const timer = setTimeout(() => {
-      proc.kill("SIGTERM");
+  return new Promise((resolve, reject) => {
+    const proc = spawn("rg", args, { stdio: ["ignore", "pipe", "ignore"] });
+    let pending = "", bytes = 0, filesScanned = 0;
+    // --max-count is per file. Enforce the global budget while streaming, not
+    // after buffering output from every file. Drain during process shutdown.
+    const stop = (reason: SearchTruncatedReason) => {
+      if (truncated) return;
       truncated = true;
-      truncatedReason = "timeout";
-    }, Math.max(1, deadlineMs - (Date.now() - start)));
-
-    proc.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
-    });
-
-    proc.on("close", () => {
-      clearTimeout(timer);
-      const lines = stdout.split("\n").filter(Boolean);
-      for (const raw of lines) {
-        try {
-          const row = JSON.parse(raw) as {
-            type?: string;
-            data?: {
-              path?: { text?: string };
-              line_number?: number;
-              lines?: { text?: string };
-              submatches?: Array<{ match?: { text?: string } }>;
-            };
-          };
-          if (row.type !== "match" || !row.data?.path?.text) {
-            continue;
-          }
-          const filePath = row.data.path.text;
-          const lineNum = row.data.line_number ?? 0;
-          const text = row.data.lines?.text?.trim() ?? "";
-          const matchText =
-            row.data.submatches?.[0]?.match?.text?.trim() ?? text.slice(0, 120);
-          matches.push({
-            file: filePath,
-            line: lineNum,
-            content: text,
-            match: matchText,
-          });
-          if (matches.length >= options.maxResults) {
-            truncated = true;
-            truncatedReason = truncatedReason ?? "max_results";
-            break;
-          }
-        } catch {
-          // ignore non-json lines
+      truncatedReason = reason;
+      proc.kill("SIGTERM");
+    };
+    const timer = setTimeout(() => stop("timeout"), Math.max(1, Math.min(SEARCH_WALL_MS, deadlineMs - Date.now())));
+    const consume = (line: string) => {
+      if (!line || truncated) return;
+      const row = JSON.parse(line);
+      if (row.type === "summary") filesScanned = row.data.stats.searches;
+      if (row.type === "begin") filesScanned++;
+      if (row.type !== "match" || !row.data.path?.text) return;
+      const content = row.data.lines?.text?.trim() ?? "";
+      matches.push({ file: row.data.path.text, line: row.data.line_number ?? 0, content,
+        match: row.data.submatches?.[0]?.match?.text?.trim() ?? content.slice(0, 120) });
+      if (matches.length >= options.maxResults) stop("max_results");
+    };
+    proc.stdout.setEncoding("utf8");
+    proc.stdout.on("data", (chunk: string) => {
+      if (truncated) return;
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > 8 * 1024 * 1024) return stop("max_bytes");
+      const lines = (pending + chunk).split("\n");
+      pending = lines.pop() ?? "";
+      try {
+        for (const line of lines) {
+          consume(line);
+          if (truncated) break;
         }
+      } catch {
+        proc.kill("SIGTERM");
+        reject(new Error("Invalid ripgrep response."));
       }
-      resolve({
-        path: options.searchPath,
-        query: options.query,
-        matches,
-        count: matches.length,
-        truncated,
-        truncatedReason,
-        filesScanned: matches.length,
-        elapsedMs: Date.now() - start,
-        engine: "rg",
-      });
     });
-
-    proc.on("error", () => {
+    proc.on("close", (code) => {
       clearTimeout(timer);
-      resolve(null);
+      if (!truncated && code !== 0 && code !== 1) {
+        reject(new Error("ripgrep could not complete the search. Check the regex, file filter and path."));
+        return;
+      }
+      try { consume(pending); } catch { reject(new Error("Incomplete ripgrep response.")); return; }
+      resolve({ path: options.searchPath, query: options.query, matches,
+        count: matches.length, truncated, truncatedReason, filesScanned,
+        elapsedMs: Date.now() - start, engine: "rg" });
     });
+    proc.on("error", () => { clearTimeout(timer); resolve(null); });
   });
 }
 
@@ -324,6 +305,15 @@ export async function runGuardedFileSearch(
 
   const searchPath = scope.resolvedPath ?? options.searchPath;
   const deadline = Date.now() + SEARCH_WALL_MS;
+  const home = path.resolve(getPaprRoot());
+  const relative = path.relative(home, searchPath);
+  if (/^(?:apps|Jobs)(?:[/\\]|$)/i.test(relative)) {
+    // rg follows an explicitly named symlink even without --follow.
+    const [base, actual] = await Promise.all([fs.realpath(home), fs.realpath(searchPath)]);
+    if (actual !== path.resolve(base, relative)) {
+      return { blocked: true, error: "Search the real project directory, not an alias." };
+    }
+  }
 
   const rgResult = await searchWithRipgrep(
     { ...options, searchPath },

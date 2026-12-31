@@ -68,7 +68,7 @@ export async function createProxyModel(
         headers,
       });
       const normalizedModel = normalizeOpenAIModelId(modelId);
-      if (normalizedModel.startsWith("gpt-5")) {
+      if (normalizedModel.startsWith("gpt-5") || normalizedModel === "gpt-6.3-astra") {
         return proxy.responses(normalizedModel) as LanguageModel;
       }
       return proxy(normalizedModel) as LanguageModel;

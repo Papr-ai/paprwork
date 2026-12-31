@@ -63,6 +63,47 @@ async function settle(rt: CodeEmbedRuntime, root: string) {
 }
 
 describe("code embed runtime (agent grep path)", () => {
+  test("explicit search waits for a cold model on 30 persisted-index restarts", async () => {
+    const { base, root } = project();
+    const seed = runtime(base);
+    seed.touch(root, true);
+    await settle(seed, root);
+    await seed.close();
+    rts.splice(rts.indexOf(seed), 1);
+    for (let i = 0; i < 30; i++) {
+      const rt = runtime(base, { loadUpgrade: undefined });
+      const r = await rt.search(root, "retry upload", { waitForReady: true, budgetMs: 2_000 });
+      expect(r.pending).toBeUndefined();
+      expect(r.hits[0]?.path).toBe("src/upload.ts");
+      await rt.close();
+      rts.splice(rts.indexOf(rt), 1);
+    }
+  }, 30_000);
+
+  test("explicit search distinguishes a slow load from no hits", async () => {
+    const { base, root } = project();
+    const rt = runtime(base, { loadEmbedder: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 90));
+      return fakeEmbedder();
+    } });
+    const r = await rt.search(root, "retry upload", { waitForReady: true, budgetMs: 10 });
+    expect(r.pending).toBe("warming");
+    await rt.embedder();
+  });
+
+  test("a loaded model with unembedded files is not an empty index hit", async () => {
+    const { base, root } = project();
+    const rt = runtime(base, { canRun: () => false });
+    await rt.embedder();
+    rt.touch(root, true);
+    expect(rt.store.hasPendingForRoot(root)).toBe(true);
+    const empty = path.join(base, "empty");
+    mkdirSync(empty);
+    expect(rt.store.hasPendingForRoot(empty)).toBe(false);
+    expect((await rt.search(root, "retry")).pending).toBe("warming");
+    expect((await rt.search(empty, "retry")).pending).toBeUndefined();
+  });
+
   test("first search returns [] immediately, starts load + background index; later searches rank on device", async () => {
     const { base, root } = project();
     const rt = runtime(base);

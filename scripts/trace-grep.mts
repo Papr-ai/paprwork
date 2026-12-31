@@ -45,8 +45,8 @@ globalThis.fetch = (async (u: any, init?: any) => {
 t = Date.now();
 log(`4. full bash tool run: grep + device hits + memory search + v2 ranking + Jev, in parallel where possible`);
 const r: any = await runWithToolContext("trace", () => executeBashCommand({ command: `grep -rn "${pattern}" ${appDir}`, timeout: 30_000 } as any), { userMessage: userRequest } as any);
-const out = String(r?.data?.stdout ?? r?.error ?? "");
+const out = String(r?.data?.searchHints ?? "");
 log(`6. tool result back to the LLM after ${Date.now() - t} ms (${out.length} chars). Head:`);
-console.log(out.split("=== Grep Results")[0]!.split("\n").map((l) => "             " + l).join("\n"));
+console.log(out.split("\n").map((l) => "             " + l).join("\n"));
 await rt.close();
 process.exit(0);

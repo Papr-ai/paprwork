@@ -1,3 +1,4 @@
+import { getStreamProfiler } from "../../../core/utils/streamProfiler.js";
 import { isRecoverableProviderStreamDrop } from "../../../core/constants/streamCancellation.js";
 import { sanitizeToolOutput } from "../../../core/tools/index.js";
 import { isFailedToolResult } from "../../../core/utils/interruptedToolResult.js";
@@ -626,6 +627,13 @@ export async function* orchestrateModelStream(
     sequence?: Array<{ type: "text" | "tool" | "thinking"; data: any }>;
   },
 ): AsyncGenerator<ChatStreamChunk, StreamOrchestratorResult> {
+  // Stream boundaries, not exclusive provider or tool CPU time. Only ordinal
+  // labels reach the opt-in local profiler; never tool names, ids or contents.
+  const profile = getStreamProfiler(chatId);
+  let step = 0;
+  let firstOutput = false;
+  let toolNumber = 0;
+  const calls = profile ? new Map<string, number>() : undefined;
   const TEXT_BUFFER_MIN = streamOptions?.textBufferMin ?? 50;
   const REASONING_BUFFER_MIN = 1; // Stream reasoning in real-time (no batching)
   let textBuffer = "";
@@ -752,6 +760,17 @@ export async function* orchestrateModelStream(
       error?: unknown;
     };
     const chunkType = chunk.type;
+    if (profile) {
+      if (chunkType === "start-step") {
+        firstOutput = false;
+        profile.mark(`step.${++step}.start`);
+      } else if (chunkType === "finish-step") {
+        profile.mark(`step.${step}.finish`);
+      } else if (!firstOutput && (chunkType === "text-delta" || chunkType === "reasoning-delta") && chunk.text) {
+        firstOutput = true;
+        profile.mark(`step.${step}.firstOutput`);
+      }
+    }
     if (chunkType !== "text-delta") {
       console.log(`[AgentService] Received chunk type: ${String(chunkType)}`);
     }
@@ -894,6 +913,10 @@ export async function* orchestrateModelStream(
       case "tool-call": {
         const toolCall = parseToolCallChunk(rawChunk);
         if (!toolCall) break;
+        if (calls && profile) {
+          calls.set(toolCall.toolCallId, ++toolNumber);
+          profile.mark(`step.${step}.tool.${toolNumber}.call`);
+        }
 
         toolCalls.push(toolCall);
 
@@ -950,6 +973,11 @@ export async function* orchestrateModelStream(
       case "tool-result": {
         const parsedToolResult = parseToolResultChunk(rawChunk);
         if (!parsedToolResult) break;
+        if (calls && profile) {
+          const ordinal = calls.get(parsedToolResult.toolCallId);
+          if (ordinal !== undefined) profile.mark(`step.${step}.tool.${ordinal}.result`);
+          calls.delete(parsedToolResult.toolCallId);
+        }
 
         const rawResult = parsedToolResult.result;
         const sanitizedResult = sanitizeToolOutput(rawResult, apiKeys);
@@ -1003,6 +1031,11 @@ export async function* orchestrateModelStream(
       case "tool-error": {
         const toolError = parseToolErrorChunk(rawChunk);
         if (!toolError) break;
+        if (calls && profile && toolError.toolCallId !== undefined) {
+          const ordinal = calls.get(toolError.toolCallId);
+          if (ordinal !== undefined) profile.mark(`step.${step}.tool.${ordinal}.error`);
+          calls.delete(toolError.toolCallId);
+        }
 
         const sanitizedError = sanitizeToolOutput(
           toolError.error || JSON.stringify(toolError),

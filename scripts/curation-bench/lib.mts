@@ -1,4 +1,5 @@
 // Shared helpers for the Curation Bench scripts.
+import { searchIntents } from "../../src/core/tools/codeEmbed/grepSyntax.js";
 import * as fs from "fs";
 import * as readline from "readline";
 import * as zlib from "zlib";
@@ -38,8 +39,8 @@ export function readCorpusFilter(p: string, text: string): boolean {
   return Buffer.byteLength(text) <= 400_000;
 }
 
-/** The grep pattern bash.ts would see (detectPaprGrepCommand's regex, without the Papr-path check). */
+/** Match the shipped lexer; no disk access or execution of stored commands. */
 export function detectGrep(cmd: string): string | null {
-  const m = cmd.match(/\bgrep\s+(?:-[a-zA-Z]+\s+)*(?:"([^"]+)"|'([^']+)'|([^"'\s]+))\s+(.+)/i);
-  return m ? (m[1] ?? m[2] ?? m[3]!) : null;
+  const searches = searchIntents(cmd, { PAPR_HOME: "/workspace", HOME: "/home" });
+  return (searches.find((s) => s.mode === "discover") ?? searches[0])?.pattern ?? null;
 }

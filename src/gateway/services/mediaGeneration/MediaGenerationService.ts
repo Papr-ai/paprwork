@@ -1,24 +1,37 @@
 import { loadMediaAuthContext } from "./mediaAuth.js";
-import { listMediaModels, resolveMediaModel } from "./models.js";
+import {
+  listMediaModels,
+  matchesMediaConstraints,
+  MEDIA_MODELS,
+  resolveMediaAuth,
+  selectMediaModel,
+} from "./models.js";
 import { generateMediaBytes } from "./providers.js";
 import { persistGeneratedMedia } from "./storage.js";
 import type {
   GenerateMediaInput,
   GeneratedMediaArtifact,
   ListMediaModelsResult,
+  MediaConstraints,
 } from "./types.js";
 
-export async function listAvailableMediaModels(): Promise<ListMediaModelsResult> {
-  const ctx = await loadMediaAuthContext();
-  return listMediaModels(ctx);
+export async function listAvailableMediaModels(
+  constraints: MediaConstraints = {},
+): Promise<ListMediaModelsResult> {
+  const supported = MEDIA_MODELS.some(
+    (model) => model.implemented && matchesMediaConstraints(model, constraints),
+  );
+  const ctx = supported ? await loadMediaAuthContext() : {};
+  return listMediaModels(ctx, constraints);
 }
 
 export async function generateMedia(
   input: GenerateMediaInput,
   options?: { jobDir?: string },
 ): Promise<GeneratedMediaArtifact> {
-  const ctx = await loadMediaAuthContext();
-  const resolved = resolveMediaModel(input.modelId, ctx);
+  const selected = selectMediaModel(input.modelId, input);
+  if ("error" in selected) throw new Error(selected.error);
+  const resolved = resolveMediaAuth(selected.model, await loadMediaAuthContext());
   if (!resolved.model) {
     throw new Error(resolved.error ?? `Model "${input.modelId}" is unavailable.`);
   }
