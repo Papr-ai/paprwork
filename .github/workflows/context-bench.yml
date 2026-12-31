@@ -50,7 +50,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "run=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # Weekly + manual runs always measure (Jev and the memory server change without a paprwork commit).
+          # PRs and merges only run when retrieval code changed: otherwise the numbers can't move.
+          case "${{ github.event_name }}" in
+            pull_request) ;;
+            push) BASE="${{ github.event.before }}"; HEAD="${{ github.sha }}"
+                  if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE" 2>/dev/null; then echo "run=1" >> "$GITHUB_OUTPUT"; exit 0; fi ;;
+            *) echo "run=1" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
           RE='^(src/core/tools/(bash\.ts|codeEmbed/|codeJevRerank\.ts|paprMemory\.ts|paprClient\.ts)|src/gateway/services/storage/|scripts/context-bench/|\.github/workflows/context-bench\.yml)'
           if git diff --name-only "$BASE...$HEAD" | grep -Eq "$RE"; then echo "run=1"; else echo "run=0"; fi >> "$GITHUB_OUTPUT"
 
@@ -94,7 +101,15 @@ jobs:
           CTX_BENCH_SKIP_MEMORY: ${{ secrets.CONTEXT_BENCH_PAPR_API_KEY == '' && '1' || '0' }}
         run: |
           if [ -z "$PAPR_API_KEY" ]; then echo "::warning::no bench Papr key: live arms skipped"; exit 0; fi
+          # Reuse Jev answers for unchanged (question, candidates); the weekly run skips the cache to catch Jev drift.
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            export CTX_BENCH_JEV_CACHE=ctx/jev_cache.json
+            gcloud storage cp -q "$BENCH/jev_cache/$DATA_VERSION.json" "$CTX_BENCH_JEV_CACHE" 2>/dev/null || true
+          fi
           python scripts/context-bench/run.py jev memory structured
+          if [ -n "${CTX_BENCH_JEV_CACHE:-}" ] && [ -f "$CTX_BENCH_JEV_CACHE" ]; then
+            gcloud storage cp -q "$CTX_BENCH_JEV_CACHE" "$BENCH/jev_cache/$DATA_VERSION.json" || true
+          fi
 
       - name: Gate
         if: steps.scope.outputs.run == '1'
