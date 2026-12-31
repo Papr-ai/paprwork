@@ -117,13 +117,12 @@ describe("anthropic request shape", () => {
     expect(body.max_tokens).toBe(128000);
   });
 
-  it("regression: the pre-v6 maxTokens name is silently ignored", async () => {
-    // This is the bug, pinned. `maxTokens` does not throw and does not warn — it
-    // is dropped, and the provider default takes over. If a future SDK starts
-    // honouring or rejecting it, this test tells us the workaround can change.
+  it("the pre-v6 maxTokens name is now honoured (ai >= 6.0.343)", async () => {
+    // Older ai v6 releases dropped `maxTokens` silently and @ai-sdk/anthropic
+    // fell back to 4096. Newer releases honour it. Our code passes
+    // maxOutputTokens everywhere, so either way the cap is what we set.
     const body = await capture({ maxTokens: 128000 });
-    expect(body.max_tokens).toBe(4096);
-    expect(body.max_tokens).not.toBe(128000);
+    expect(body.max_tokens).toBe(128000);
   });
 
   it("requests summarized adaptive thinking so reasoning text is not withheld", async () => {
