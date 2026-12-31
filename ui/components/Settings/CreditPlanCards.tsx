@@ -23,6 +23,7 @@ import {
   type PaprPlanTrack,
 } from "../../../src/core/types/paprCreditPlans";
 import { ExpertBuilder, Features, ReplacesStrip } from "./CreditPlanParts";
+import { planButtonBusyLabel } from "../../../src/core/utils/paprPlanSwitch";
 import "./CreditPlanCards.css";
 
 export type CreditPlanAction = PaprCreditPlanId | `expert:${PaprExpertBuildSize}` | null;
@@ -62,7 +63,7 @@ function PlanButton(props: CardProps & { plan: PaprCreditPlanCard; solid?: boole
       title={canManageBilling ? undefined : "Only the workspace owner can change plans"}
       onClick={() => onChoosePlan(plan.id, track)}
     >
-      {pending === plan.id ? "Opening checkout…" : `${currentPlan ? "Switch to" : "Start on"} ${plan.name}`}
+      {pending === plan.id ? planButtonBusyLabel(currentPlan, plan.id) : `${currentPlan ? "Switch to" : "Start on"} ${plan.name}`}
     </button>
   );
 }

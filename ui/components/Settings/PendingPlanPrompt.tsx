@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import type { PaprCreditPlanId, PaprPlanTrack } from "../../../src/core/types/paprCreditPlans";
 import { planChoiceName, type PendingPlanChoice } from "../../../src/core/utils/paprPlanLink";
 import { PENDING_PLAN_EVENT, clearPendingPlan, readPendingPlan } from "../../utils/pendingPlan";
+import { planButtonBusyLabel } from "../../../src/core/utils/paprPlanSwitch";
 
 /** Live view of the pending choice (updates when a new link arrives). */
 export function usePendingPlan(): PendingPlanChoice | null {
@@ -25,7 +26,7 @@ interface Props {
   canManageBilling: boolean;
   busy: boolean;
   onCheckout: (plan: PaprCreditPlanId, track: PaprPlanTrack) => Promise<boolean>;
-  /** Already paying for another credits plan: switching happens in Stripe's portal. */
+  /** Already paying for another credits plan: switches in place, no Stripe page. */
   onSwitchPlan: () => Promise<void>;
 }
 
@@ -68,7 +69,7 @@ export function PendingPlanPrompt({ choice, currentPlan, canManageBilling, busy,
               });
             }}
           >
-            {busy ? "Opening…" : switching ? "Change plan" : "Continue to checkout"}
+            {busy ? (switching ? planButtonBusyLabel(currentPlan, choice.plan) : "Opening checkout…") : switching ? "Change plan" : "Continue to checkout"}
           </button>
         ) : null}
         <button type="button" className="papr-plan__link-btn" onClick={clearPendingPlan}>
