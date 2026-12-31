@@ -166,6 +166,12 @@ jobs:
             J=0
             for a in local_jev cloud_jev; do
               [ -f cb/$a.json ] || continue
+              # Most Jev calls fell back (the bench key hit its interaction limit, or Jev was down): don't score it.
+              if node -e "const j=require('./cb/$a.json').jev; process.exit(j && j.calls && j.fallbacks*2 > j.calls ? 0 : 1)"; then
+                echo; echo "### $a"; echo "⚠️ Jev unavailable ($(node -p "const j=require('./cb/$a.json').jev; j.fallbacks+'/'+j.calls") calls fell back, usually a 429 on the bench key): not scored."
+                echo "::warning::$a: Jev unavailable, arm skipped" >&2
+                continue
+              fi
               echo; echo "### $a"; npx tsx scripts/curation-bench/gate.mts cb/$a.json --baseline scripts/curation-bench/baseline.json --arm $a || J=1
             done
             echo; echo "Floor: 41 of 50 grep misses. Baseline tolerance: 1 row. Vectors: \`${{ steps.key.outputs.key }}\`"
