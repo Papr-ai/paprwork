@@ -34,6 +34,8 @@ export interface BuildersView {
   period: string;
   plan: string | null;
   pendingPlan?: { plan: string; at: number } | null;
+  periodStart?: string;
+  periodEnd?: string;
   seats: number;
   stripeSeats: number | null;
   seatsInSync: boolean;
@@ -111,6 +113,22 @@ export function describeSeatChange(view: BuildersView, from: string, to: string)
   }
   return { chargesNow: false, deltaPerMonth: delta,
     summary: `−$${-delta}/mo from renewal. Keeps ${name(from)} credits until then.` };
+}
+
+/**
+ * Under "Your credits this period" after a downgrade: the seat keeps the higher plan's
+ * credits until renewal. "Max 5x credits until Jan 21, then Cloud." Null otherwise.
+ */
+export function downgradeNote(view: BuildersView | null, userId: string | undefined, locale?: string): string | null {
+  const row = view?.builderUsage.find((r) => r.userId === userId);
+  if (!row?.planUntilPeriodEnd || !row.plan || row.planUntilPeriodEnd === row.plan) return null;
+  const name = (k: string) => (view?.planOptions ?? []).find((o) => o.key === k)?.name ?? k;
+  const short = (k: string) => name(k).replace(/^Cloud (?=Max)/, "");
+  const end = view?.periodEnd ? new Date(view.periodEnd) : null;
+  const when = end && !Number.isNaN(end.getTime())
+    ? ` until ${end.toLocaleDateString(locale ?? "en-US", { month: "short", day: "numeric" })}`
+    : " until renewal";
+  return `${short(row.planUntilPeriodEnd)} credits${when}, then ${name(row.plan)}.`;
 }
 
 /** Short plan label for menus: "Max 20x · $300". */
