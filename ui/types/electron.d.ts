@@ -480,7 +480,7 @@ export interface ElectronAPI {
     startCreditsCheckout: (input: {
       plan: import("../../src/core/types/paprCreditPlans").PaprCreditPlanId;
       track?: import("../../src/core/types/paprCreditPlans").PaprPlanTrack;
-    }) => Promise<{ success: boolean; error?: string }>;
+    }) => Promise<{ success: boolean; error?: string; switched?: boolean; message?: string }>;
     getBuilderSeats: () => Promise<{
       success: boolean;
       view?: import("../../src/core/utils/paprCreditSeats").BuildersView;
