@@ -1,5 +1,8 @@
 # Context Bench
 
+**Review-session preflight:** see [decision, fixtures and local commands](../../docs/CODE_SEARCH_DECISIONS.md#evidence-and-replay). This runs in addition to the private baseline, not as extra rows in its denominator.
+
+
 Regression gate for how an agent recovers **earlier context**: something said 300 messages ago in a long chat, a fact
 from another chat, a line in a document, or a question whose answer sits in the graph or an app database. Curation
 Bench covers code files; this covers everything else the agent has to remember.

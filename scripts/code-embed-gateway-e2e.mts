@@ -25,8 +25,8 @@ for (let k = 0; k < 3; k++) { const t1 = Date.now(); const d2 = await deviceHits
 const { codePointersForGrep } = await import("../src/core/tools/codeSearchV2.js");
 console.log("pointers:", JSON.stringify(await codePointersForGrep(app, grep, "backoff when the upload fails", "backoff when the upload fails", dh.hits, "", "fix the upload backoff")));
 r = await executeBashCommand({ command: grep } as any);
-const out: string = r?.data?.stdout ?? "";
+const out: string = r?.data?.searchHints ?? "";
 console.log(JSON.stringify(r).slice(0, 2500));
-const ok = rt?.tier === "cloud" && /Code pointers/.test(out) && /lib\/retry\.ts/.test(out.split("=== Grep")[0]) && stats.embed_document >= 3;
+const ok = rt?.tier === "cloud" && r.data.stdout === "" && r.data.exitCode === 1 && /Code pointers/.test(out) && /lib\/retry\.ts/.test(out) && stats.embed_document >= 3;
 console.log(ok ? "PASS gateway hybrid grep (cloud tier, graph + server-embedded hits)" : "FAIL");
 process.exit(ok ? 0 : 1);

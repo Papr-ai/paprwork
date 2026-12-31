@@ -94,6 +94,8 @@ export function createAssistantStoredMessage(args: {
         completionTokens: args.usage.completionTokens,
         cacheReadTokens: args.usage.cacheReadTokens,
         cacheWriteTokens: args.usage.cacheWriteTokens,
+        astraStepCostUsd: args.usage.astraStepCostUsd,
+        aggregate: true,
       })
     : undefined;
 
@@ -173,6 +175,8 @@ export function createErrorStoredMessage(args: {
         completionTokens: args.usage.completionTokens,
         cacheReadTokens: args.usage.cacheReadTokens,
         cacheWriteTokens: args.usage.cacheWriteTokens,
+        astraStepCostUsd: args.usage.astraStepCostUsd,
+        aggregate: true,
       })
     : undefined;
 

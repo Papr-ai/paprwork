@@ -14,6 +14,7 @@ import {
 } from "./toolResultTruncationSettings.js";
 import { resolvePaprUserDataPath } from "../../../core/utils/paprWorkspace.js";
 import path from "path";
+import { shortSearchPreview } from "./shortSearchPreview.js";
 
 /** Default hard ceiling (~10K tokens at ~4 chars/token). Overridable in settings. */
 export const ABSOLUTE_TOOL_RESULT_MAX_CHARS = 40_000;
@@ -348,7 +349,8 @@ export function truncateToCharLimit(
   }
 
   if (maxChars <= HEAD_TAIL_TRUNCATION_MAX_CHARS) {
-    return truncateHeadTail(resultStr, maxChars, toolCallId, toolName);
+    return shortSearchPreview(resultStr, maxChars, toolCallId, toolName)
+      ?? truncateHeadTail(resultStr, maxChars, toolCallId, toolName);
   }
 
   return truncateHeadOnly(resultStr, maxChars, toolCallId, toolName);

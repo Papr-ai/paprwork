@@ -370,11 +370,11 @@ function extractBashStdout(result: unknown): string {
   if (!isRecord(unwrapped)) return "";
 
   if (typeof unwrapped.stdout === "string") {
-    return unwrapped.stdout;
+    return typeof unwrapped.searchHints === "string" && unwrapped.searchHints.includes(HYBRID_MEMORY_HEADER) ? unwrapped.searchHints : unwrapped.stdout;
   }
 
   if (isRecord(unwrapped.data) && typeof unwrapped.data.stdout === "string") {
-    return unwrapped.data.stdout;
+    return typeof unwrapped.data.searchHints === "string" && unwrapped.data.searchHints.includes(HYBRID_MEMORY_HEADER) ? unwrapped.data.searchHints : unwrapped.data.stdout;
   }
 
   return "";

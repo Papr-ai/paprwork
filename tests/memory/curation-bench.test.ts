@@ -11,6 +11,8 @@ describe("curation bench helpers", () => {
   test("detectGrep matches bash.ts detectPaprGrepCommand", () => {
     expect(detectGrep(`cd x; grep -rn "incomplete input" src`)).toBe("incomplete input");
     expect(detectGrep(`grep -rln 'code_indexer\\|codeIndex' --include="*.ts" src`)).toBe("code_indexer\\|codeIndex");
+    expect(detectGrep(`rg -C3 -g '*.ts' 'score|rating' . | head`)).toBe("score|rating");
+    expect(detectGrep(`cat data | grep score`)).toBeNull();
     expect(detectGrep(`ls -la`)).toBeNull();
   });
 

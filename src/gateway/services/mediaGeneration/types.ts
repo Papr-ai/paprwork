@@ -35,7 +35,13 @@ export interface ResolvedMediaModel extends MediaModelDefinition {
   oauthAccountId?: string;
 }
 
-export interface GenerateMediaInput {
+/** Explicit user constraints, independent of the model running the chat. */
+export interface MediaConstraints {
+  kind?: MediaKind;
+  provider?: MediaProviderId;
+}
+
+export interface GenerateMediaInput extends MediaConstraints {
   prompt: string;
   modelId: string;
   aspectRatio?: string;
@@ -63,6 +69,8 @@ export interface GeneratedMediaArtifact {
 }
 
 export interface ListMediaModelsResult {
+  /** No matching generator in this build, not a request to set up credentials. */
+  unsupportedReason?: string;
   available: Array<{
     id: string;
     label: string;

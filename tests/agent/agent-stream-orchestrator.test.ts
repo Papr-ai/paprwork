@@ -1,4 +1,5 @@
-import { describe, expect, test } from "vitest";
+import { finishStreamProfiler, startStreamProfiler } from "../../src/core/utils/streamProfiler.js";
+import { describe, expect, test, vi } from "vitest";
 import { orchestrateModelStream } from "../../src/gateway/services/agent/streamOrchestrator.js";
 
 async function* chunkStream(
@@ -256,4 +257,37 @@ describe("agent stream orchestrator — caller-owned sequence on abort", () => {
     expect(finalState?.toolResults).toHaveLength(1);
     expect(finalState?.toolResults[0].result).toEqual({ error: "dbId or localPath is required" });
   });
+});
+
+
+test("opt-in profiling pairs parallel tool boundaries by ordinal without recording payloads", async () => {
+  vi.stubEnv("PAPR_STREAM_PROFILE", "1");
+  const chat = "timing-test";
+  const profile = startStreamProfiler(chat);
+  try {
+    const chunks = [
+      { type: "start-step" },
+      { type: "reasoning-delta", text: "private" },
+      { type: "text-delta", text: "more" },
+      { type: "tool-call", toolCallId: "a", toolName: "lookup", input: {} },
+      { type: "tool-call", toolCallId: "b", toolName: "other", input: {} },
+      { type: "tool-result", toolCallId: "b", toolName: "other", output: "value" },
+      { type: "tool-error", toolCallId: "a", toolName: "lookup", error: "failed" },
+      { type: "finish-step" },
+      { type: "start-step" },
+      { type: "text-delta", text: "answer" },
+      { type: "finish-step" },
+      { type: "finish" },
+    ];
+    const it = orchestrateModelStream(chunkStream(chunks), chat, []);
+    while (!(await it.next()).done) { /* drain stream */ }
+    expect(profile.getGaps().map((g) => g.to)).toEqual([
+      "step.1.start", "step.1.firstOutput", "step.1.tool.1.call", "step.1.tool.2.call",
+      "step.1.tool.2.result", "step.1.tool.1.error", "step.1.finish",
+      "step.2.start", "step.2.firstOutput", "step.2.finish",
+    ]);
+  } finally {
+    finishStreamProfiler(chat);
+    vi.unstubAllEnvs();
+  }
 });

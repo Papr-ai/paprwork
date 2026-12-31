@@ -194,6 +194,7 @@ import { getWorkspaceService } from "./WorkspaceService.js";
 import type { WorkspaceContextData } from "../../core/agents/SystemPrompt.js";
 import { getPaprWorkspacePathsForAgent } from "../../core/utils/paprAgentPaths.js";
 import type { TokenUsageForCost } from "./CostCalculation.js";
+import { astraTurnMeter } from "./agent/astraTurnMeter.js";
 import {
   consumeTurnStart,
   isYieldRequested,
@@ -887,6 +888,7 @@ export class AgentService {
      * to this rather than replacing what came before. See turnUsageAccounting.ts.
      */
     let committedUsage: StoredTokenUsage | undefined;
+    const astraCost = astraTurnMeter(config.model);
     let piAiContextTokens = 0; // For pi-ai: last step's actual context window size
     let cumulativePromptTokens = 0;
     /**
@@ -1176,9 +1178,10 @@ export class AgentService {
         // row this annotates.
         const storage = resolveStreamStorage();
         if (assistantMessageSaved && storage?.recordTurnMetrics) {
+          const { describeDecisions } = await import("../../core/tools/codeEmbed/searchTrace.js");
           await storage.recordTurnMetrics(
             assistantMessageId,
-            summary,
+            { ...summary, localSearchTrace: describeDecisions(turnMetrics, toolCalls) },
             durationMs,
           );
         }
@@ -1626,7 +1629,9 @@ export class AgentService {
       // (AI SDK path), so both paths can apply Jev excerpts.
       const jevTrimRegistry = createJevTrimRegistry(toolTrimArm, userMessage);
       const piToolContext = {
+        onAstraUsage: astraCost?.pi,
         chatId,
+        assistantMessageId,
         turnMetrics,
         shouldYield: () => isYieldRequested(chatId),
         jevTrim: jevTrimRegistry,
@@ -1648,6 +1653,7 @@ export class AgentService {
       const providerOptions: {
         openai?: {
           reasoningEffort: OpenAIReasoningEffort;
+          forceReasoning?: boolean;
           reasoningSummary: "detailed";
         };
         google?: {
@@ -1675,12 +1681,12 @@ export class AgentService {
         };
       } = {};
 
-      // For OpenAI GPT-5.x models with reasoning effort and summary
+      // Responses: the installed SDK needs explicit reasoning capability for Astra 6.3.
       if (config.provider === "openai" && config.reasoning?.effort) {
-        const { toOpenAIReasoningEffort } =
+        const { openAIReasoningOptions } =
           await import("../utils/modelNormalizer.js");
         providerOptions.openai = {
-          reasoningEffort: toOpenAIReasoningEffort(
+          ...openAIReasoningOptions(
             config.reasoning.effort,
             config.model,
           ),
@@ -1863,6 +1869,15 @@ export class AgentService {
             ),
           )
         : {};
+
+      // Isolated, user-approved Platform reviews. Never expand a restricted tool list or affect other models.
+      if (runtime.tools && !options?.allowedToolIds && process.platform === "darwin" &&
+          (config.model === "gpt-6-3-astra" || config.model === "gpt-6.3-astra")) {
+        const { studioEnabled, studioTool } = await import("../../core/tools/astraReview.js");
+        if (studioEnabled(config.provider, config.model, process.platform, process.env.GATEWAY_MODE)) {
+          Object.assign(registryTools, { astra_review: studioTool(abortController.signal) });
+        }
+      }
 
       // Which schemas ride in the request. Decided once, here, and never
       // revised mid-turn: the tool block sits in the cached prefix, so one
@@ -2255,6 +2270,7 @@ export class AgentService {
             return;
           }
 
+          astraCost?.sdk(step.usage);
           const { inputTokens, outputTokens } = step.usage;
 
           // Update token tracking for next prepareStep. Whether inputTokens
@@ -2436,6 +2452,7 @@ export class AgentService {
 
             // Create model object matching pi-ai's Model interface
             // Manual registry entry when pi-ai has not listed the id yet
+            const is63 = piModelId === "gpt-6.3-astra";
             const isMini = piModelId === "gpt-5.4-mini";
             const is56Luna = piModelId === "gpt-5.6-luna";
             const is56Terra = piModelId === "gpt-5.6-terra";
@@ -2484,19 +2501,19 @@ export class AgentService {
 
             finalModel = {
               id: piModelId,
-              name: displayName,
+              name: is63 ? "GPT-6.3 Astra" : displayName,
               api: piApiId,
               provider: piProvider,
               baseUrl: "https://chatgpt.com/backend-api",
               reasoning: true,
               input: ["text", "image"],
               cost: {
-                input: inputCost,
-                output: outputCost,
-                cacheRead: 0.25,
-                cacheWrite: 0,
+                input: is63 ? 8 : inputCost,
+                output: is63 ? 40 : outputCost,
+                cacheRead: is63 ? 0.4 : 0.25,
+                cacheWrite: is63 ? 10 : 0,
               },
-              contextWindow: 1000000, // 1M tokens
+              contextWindow: is63 ? 1050000 : 1000000,
               maxTokens: 128000,
             };
           } else {
@@ -3216,6 +3233,7 @@ export class AgentService {
             // per-step provider reports so it is one — so it supersedes the
             // previous reading from the *same* stream and adds to earlier ones.
             tokenUsage = addTurnUsage(committedUsage, streamUsage);
+            if (astraCost) tokenUsage.astraStepCostUsd = astraCost.total();
             // contextTokens = actual context window size from pi-ai (last step's
             // input + cacheRead + cacheWrite). Separate from billing totals.
             if (payload.usage.contextTokens) {

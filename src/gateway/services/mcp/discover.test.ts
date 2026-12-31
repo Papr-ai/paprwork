@@ -8,15 +8,15 @@ const app = (slug: string, installs: number, category?: string, ns = "pub"): Com
 });
 
 describe("papr_discover_apps ranking", () => {
-  it("leaves out apps the user already has, most installed first", () => {
+  it("shows every app, new ones first, and marks the ones the user has", () => {
     const out = rankDiscover([app("a", 3), app("b", 90), app("c", 40), app("mine", 500)], [{ namespaceId: "pub", slug: "mine" }]);
-    expect(out.apps.map((a) => a.slug)).toEqual(["b", "c", "a"]);
-    expect(out.view).toBe("discover");
+    expect(out.apps.map((a) => a.slug)).toEqual(["b", "c", "a", "mine"]);
+    expect(out.apps.map((a) => a.have)).toEqual([false, false, false, true]);
   });
 
   it("matches owned apps by appId too (installed copies live in another namespace)", () => {
     const out = rankDiscover([app("x", 5)], [{ appId: "id-x", namespaceId: "me", slug: "x-copy" }]);
-    expect(out.apps).toEqual([]);
+    expect(out.apps.map((a) => [a.slug, a.have])).toEqual([["x", true]]);
   });
 
   it("builds category chips by frequency and filters by one", () => {
