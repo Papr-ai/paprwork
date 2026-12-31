@@ -5,7 +5,6 @@
  * and returns Turso/repo credentials for the app owner — not the host key identity.
  */
 
-import { runtimeAuditHeaders } from "../mcp/connectorAudit.js";
 import type {
   AppRuntimeRouteAuth,
   AppRuntimeRepoCredentials,
@@ -65,7 +64,6 @@ function runtimeHeaders(auth: AppRuntimeRouteAuth): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-Cloud-App-Host-Key": getCloudAppHostKey(),
-    ...runtimeAuditHeaders(),
   };
   if (auth.paprApiKey) {
     headers["X-API-Key"] = auth.paprApiKey;

@@ -78,13 +78,21 @@ export function assertMigrateSql(sql: string): void {
   assertNoEngineOwnedTableWrite(sql);
 }
 
-/** Schema migrations and job code both change the main branch. Data writes alone do not grant either. */
+/**
+ * Who may change a database's schema: the publisher, their workspace team, or a signed-in person
+ * the app is shared with as contributor or above (role is server-resolved). An anonymous share link
+ * has no role, so it never can, even with write access.
+ */
+/**
+ * Who may change a database's schema from the host: the same people who may
+ * change its jobs (owner, writing teammate). It becomes a migration file on main,
+ * so contributors and links propose instead (their migrations run on Accept).
+ */
 export function canMigrateSchema(access: { mode: string; role?: string; canWrite: boolean }): boolean {
   return canAuthorJobs(access);
 }
 
-/** Match Memory's policy: require a server-resolved role for non-owner code changes. */
-export function canAuthorJobs(access: { mode: string; role?: string; canWrite: boolean }): boolean {
-  const maintainer = access.role === "maintainer" || access.role === "admin";
-  return access.canWrite && (access.mode === "owner" || (access.mode === "team" && maintainer));
+/** Who may read a job's code or create / change jobs: owner, or a workspace teammate with write. Never contributors or links (jobs run with the publisher's keys). */
+export function canAuthorJobs(access: { mode: string; canWrite: boolean }): boolean {
+  return access.canWrite && (access.mode === "owner" || access.mode === "team");
 }
