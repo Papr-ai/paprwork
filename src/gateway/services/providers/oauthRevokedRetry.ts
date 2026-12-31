@@ -22,6 +22,9 @@ export function isOAuthTokenRejection(err: unknown): boolean {
   return (
     /\b401\b/.test(text) ||
     /OAuth access token (has been revoked|is invalid|has expired)/i.test(text) ||
+    // ChatGPT sign-in (chatgpt.com/backend-api) words an expired or rotated
+    // token this way, with no 401 in the message pi-ai hands us.
+    /authentication token (?:has been invalidated|is expired|has expired)/i.test(text) ||
     /authentication_error/.test(text)
   );
 }

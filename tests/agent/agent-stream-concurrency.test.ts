@@ -251,7 +251,7 @@ describe("AgentService holds its lease only for the turn", () => {
   }
 
   test("releases before the final done chunk, not after export", () => {
-    const done = requireIndex('type: "done",\n        chatId,\n        payload: { finalMessage: assistantMsg }');
+    const done = requireIndex('finalMessage: assistantMsg,\n          ...(turnMetrics.modelFinishReason === "length"');
     const release = source.lastIndexOf("releaseConcurrencyLease();", done);
     const exportCall = requireIndex("this.chatExporter.exportChat(", done);
     expect(release).toBeGreaterThan(requireIndex('recordTurnMetricsOnce("completed")'));

@@ -1,6 +1,7 @@
 /**
  * useRailPeeks — builds the Chats / Apps / Docs peek groups from real data:
  * favorites become "Pinned", recency becomes "Recent". Nothing new is stored.
+ * Rows also carry what "Organize by" needs: when (at), tab group, and people (from asks on that chat).
  */
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useChat } from "../../hooks/useChat";
@@ -10,6 +11,9 @@ import { isUserFacingChatId } from "../../utils/chatVisibility";
 import { useAppActivity, useChatActivity, type ChatActivity } from "../Chat/chatActivity";
 import type { Artifact } from "../../stores/artifactsStore";
 import type { SidebarFavorite } from "./useSidebarFavorites";
+import { useTabGroupStore } from "../../stores/tabGroupStore";
+import { useAskStore } from "../../stores/askStore";
+import { groupOf } from "../../lib/tabGroups";
 import { relativeTime, type PeekGroup, type PeekRow } from "./RailPeek";
 
 // The peek scrolls (header + footer stay put), so show a real list, not a teaser.
@@ -30,6 +34,23 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
   const appActivityOf = useAppActivity();
   const { artifacts, loadArtifacts } = useArtifacts();
   const { createTab, switchToTab } = useTabs();
+  const tabGroups = useTabGroupStore((s) => s.groups);
+  const asks = useAskStore((s) => s.asks);
+  // Tab groups key by tab id ("chat-<id>", "app-<id>", "document-<id>").
+  const groupFor = useCallback((tabId: string) => {
+    const g = groupOf(tabGroups, tabId);
+    return g ? { name: g.name, color: g.color } : undefined;
+  }, [tabGroups]);
+  // People on a chat = whoever asked you something from it.
+  const peopleByChat = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const a of asks ?? []) {
+      if (!a.chatId || !a.fromName) continue;
+      const list = m.get(a.chatId) ?? [];
+      if (!list.includes(a.fromName)) m.set(a.chatId, [...list, a.fromName]);
+    }
+    return m;
+  }, [asks]);
 
   useEffect(() => {
     void loadArtifacts();
@@ -67,6 +88,9 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
         id: c.id,
         title: c.title || "New Chat",
         sub: relativeTime(c.updatedAt || c.createdAt),
+        at: c.updatedAt || c.createdAt,
+        group: groupFor(`chat-${c.id}`),
+        people: peopleByChat.get(c.id),
         activity: activityOf(c.id),
         onOpen: () => {
           void loadMessages(c.id);
@@ -79,7 +103,7 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
       { title: "Pinned", pinned: true, rows: pinned },
       { title: "Recent", rows: recent },
     ];
-  }, [chats, activityOf, favorites, pinnedRows, loadMessages, createTab, switchToTab]);
+  }, [chats, activityOf, favorites, pinnedRows, loadMessages, createTab, switchToTab, groupFor, peopleByChat]);
 
   const artifactGroups = useCallback(
     (type: "app" | "document"): PeekGroup[] => {
@@ -99,6 +123,8 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
           id: a.id,
           title: a.title,
           sub: relativeTime(a.lastOpenedAt ?? a.updatedAt),
+          at: a.lastOpenedAt ?? a.updatedAt,
+          group: groupFor(`${a.type}-${a.id}`),
           activity: a.type === "app" ? appActivityOf(a.id) : undefined,
           onOpen: () => openArtifact(a),
         }));
@@ -107,7 +133,7 @@ export function useRailPeeks({ favorites, openFavorite, removeFavorite }: Args) 
         { title: "Recent", rows: recent },
       ];
     },
-    [artifacts, pinnedRows, openArtifact, appActivityOf],
+    [artifacts, pinnedRows, openArtifact, appActivityOf, groupFor],
   );
 
   const appGroups = useMemo(() => artifactGroups("app"), [artifactGroups]);

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { appsPublicUrl } from "./config.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "./auth.js";
+import { SESSION_LOST, withSessionRetry } from "./sessionRetry.js";
 
 export interface BuildProgress {
   say?: string;
@@ -49,18 +50,20 @@ export function memoryBuildApi(memoryBaseUrl: string, caller: McpCaller, fetchIm
   const call = async (url: string, init: RequestInit = {}): Promise<BuildRun> => {
     let res: Response;
     try {
-      res = await fetchImpl(url, {
-        ...init,
-        headers: { accept: "application/json", "content-type": "application/json", "X-Session-Token": caller.sessionToken },
-        signal: AbortSignal.timeout(20_000),
-      });
+      res = await withSessionRetry(caller, (session) =>
+        fetchImpl(url, {
+          ...init,
+          headers: { accept: "application/json", "content-type": "application/json", "X-Session-Token": session },
+          signal: AbortSignal.timeout(20_000),
+        }),
+      );
     } catch {
       throw new BuildError("Papr is unreachable right now. Try again in a moment.");
     }
     const body = (await res.json().catch(() => null)) as (BuildRun & { detail?: { message?: string } }) | null;
     if (res.status === 404) throw new BuildError("No such build. Start a new one with papr_build_app.");
     if (res.status === 429) throw new BuildError("Too many builds started in a minute. Wait a moment and try again.");
-    if (res.status === 401) throw new BuildError("Your Papr sign-in expired. Reconnect Papr and try again.");
+    if (res.status === 401) throw new BuildError(SESSION_LOST);
     if (!res.ok || !body) throw new BuildError(body?.detail?.message ?? `Papr returned HTTP ${res.status}.`);
     return body;
   };
@@ -99,10 +102,11 @@ export interface BuildToolsOptions {
 
 export function registerBuildTools(server: McpServer, api: BuildApi, opts: BuildToolsOptions = {}): void {
   const card = opts.cardUri ? { _meta: { ui: { resourceUri: opts.cardUri } } } : {};
-  const startPen = async (args: { request: string; chatId?: string }) => {
+  // kind tells the card and the watch page whether to expect an app or an answer.
+  const startPen = (kind: "build" | "ask") => async (args: { request: string; chatId?: string }) => {
     try {
       const run = await api.start(args.request, args.chatId);
-      const watch = buildPageUrl(run.runId);
+      const watch = buildPageUrl(run.runId) + (kind === "ask" ? "?k=ask" : "");
       return {
         ...text(
           `Pen started (run ${run.runId}). It usually takes a few minutes. The card above updates live by itself and shows ` +
@@ -110,7 +114,7 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
             `keep chatting. Don't call papr_build_status to poll; call it only if the user asks how it's going. ` +
             `Watch it on the web: ${watch}`,
         ),
-        structuredContent: { runId: run.runId, chatId: run.chatId, status: run.status, startedAt: run.startedAt ?? new Date().toISOString(), buildUrl: watch },
+        structuredContent: { runId: run.runId, chatId: run.chatId, status: run.status, kind, startedAt: run.startedAt ?? new Date().toISOString(), buildUrl: watch },
       };
     } catch (e) {
       return fail(e);
@@ -138,7 +142,7 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       ...card,
     },
-    startPen,
+    startPen("build"),
   );
 
   server.registerTool(
@@ -154,7 +158,7 @@ export function registerBuildTools(server: McpServer, api: BuildApi, opts: Build
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       ...card,
     },
-    startPen,
+    startPen("ask"),
   );
 
   const status = async (args: { runId: string }) => {

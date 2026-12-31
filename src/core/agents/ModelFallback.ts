@@ -315,6 +315,14 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
   ],
   openrouter: [
     {
+      id: "meta/muse-glimmer-1.5",
+      name: "Muse Glimmer 1.5",
+      provider: "openrouter",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
+    },
+    {
       id: "thinkingmachines/inkling-2-mini",
       name: "Inkling 2 Mini",
       provider: "openrouter",
@@ -377,14 +385,6 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
       contextWindow: 1048576,
       supportsThinking: true,
       supportsVision: false,
-    },
-    {
-      id: "deepseek/deepseek-v4.1-flash-1214",
-      name: "DeepSeek V4.1 Flash (Dec)",
-      provider: "openrouter",
-      contextWindow: 1048576,
-      supportsThinking: true,
-      supportsVision: true,
     },
     {
       id: "qwen/qwen4-35b-a3b",
@@ -485,6 +485,14 @@ const AVAILABLE_MODELS: Record<Provider, ModelInfo[]> = {
       contextWindow: 262144,
       supportsThinking: false,
       supportsVision: false,
+    },
+    {
+      id: "muse-glimmer-1.5:latest",
+      name: "Muse Glimmer 1.5",
+      provider: "ollama",
+      contextWindow: 1048576,
+      supportsThinking: true,
+      supportsVision: true,
     },
     {
       id: "inkling-2-mini:latest",

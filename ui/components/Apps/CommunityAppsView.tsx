@@ -68,12 +68,8 @@ import {
 } from "../../utils/cloudCatalogInstall";
 import { openCloudInstalledAppWithChat } from "../../utils/openCloudInstalledAppWithChat";
 import type { CloudAppDependenciesFile } from "../../../src/core/types/cloudAppDependencies";
+import { getGatewayHttpBase } from "../../utils/gatewayHttpBase";
 
-const GATEWAY =
-  typeof import.meta !== "undefined" &&
-  import.meta.env?.VITE_GATEWAY_PORT
-    ? `http://${import.meta.env.VITE_GATEWAY_HOST || "localhost"}:${import.meta.env.VITE_GATEWAY_PORT || "18789"}`
-    : "http://localhost:18789";
 
 
 interface CommunityCatalog {
@@ -415,7 +411,7 @@ export function CommunityAppsView({
 
   const fetchLineage = useCallback(async () => {
     try {
-      const res = await fetch(`${GATEWAY}/api/cloud/lineage`);
+      const res = await fetch(`${getGatewayHttpBase()}/api/cloud/lineage`);
       if (!res.ok) return;
       const body = (await res.json()) as CloudLineageIndex;
       setLineageIndex(body);

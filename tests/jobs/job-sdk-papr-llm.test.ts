@@ -115,6 +115,19 @@ describe("papr_llm (gateway client)", () => {
     expect(seen).toHaveLength(1);
   });
 
+  it("a billing refusal (402) is final, plainly worded, and leaves the run marker", async () => {
+    replies = [{ status: 402, body: { error: "premium_requires_payg: needs pay as you go" } }];
+    const r = await run(
+      "from papr_llm import complete, LLMError\n" +
+        "try:\n  complete('Q')\nexcept LLMError as e:\n  print('ERR', e.status, e)",
+    );
+    expect(r.stdout).toContain("ERR 402");
+    expect(r.stdout).toContain("pay as you go is off");
+    expect(r.stdout).toContain("Reconnect Claude or ChatGPT");
+    expect(r.stderr).toContain("PAPR_RUN_BLOCKED: billing");
+    expect(seen).toHaveLength(1); // never retried: a retry cannot fix a plan
+  });
+
   it("rejects bad arguments before calling the gateway", async () => {
     const r = await run(
       "from papr_llm import complete, LLMError\n" +

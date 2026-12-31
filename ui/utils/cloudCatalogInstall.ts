@@ -11,6 +11,7 @@ import type { CloudAppDependenciesFile } from "../../src/core/types/cloudAppDepe
 import { normalizeRequirements } from "../../src/core/types/bundles";
 import type { RequirementItem } from "../../src/core/types/bundles";
 import { cloudAppInstallOverlayActions } from "../stores/cloudAppInstallOverlayStore";
+import { getGatewayHttpBase } from "./gatewayHttpBase";
 
 export type CloudInstallMode = "fork" | "track";
 
@@ -22,10 +23,6 @@ export interface CloudCatalogInstallSelection {
   installDbPolicy?: CloudInstallDbPolicy;
 }
 
-const GATEWAY =
-  typeof import.meta !== "undefined" && import.meta.env?.VITE_GATEWAY_PORT
-    ? `http://${import.meta.env.VITE_GATEWAY_HOST || "localhost"}:${import.meta.env.VITE_GATEWAY_PORT || "18789"}`
-    : "http://localhost:18789";
 
 export interface CloudInstallResponse {
   app?: { id: string; title?: string };
@@ -438,7 +435,7 @@ export async function installCloudCatalogApp(
   cloudAppInstallOverlayActions.begin(entry.name);
 
   try {
-    const res = await fetch(`${GATEWAY}/api/cloud/install`, {
+    const res = await fetch(`${getGatewayHttpBase()}/api/cloud/install`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -499,7 +496,7 @@ export async function fetchAppFeatureAvailability(appId: string): Promise<
   import("../../src/core/types/cloudAppDependencies").AppFeatureAvailabilityReport
 > {
   const res = await fetch(
-    `${GATEWAY}/api/apps/${encodeURIComponent(appId)}/feature-availability`,
+    `${getGatewayHttpBase()}/api/apps/${encodeURIComponent(appId)}/feature-availability`,
   );
   if (!res.ok) {
     const body = (await res.json()) as { error?: string };
@@ -516,7 +513,7 @@ let lineageLast: LineageIndex | null = null;
 /** Shared by every catalog view/card: one request in flight, reused for 10s. */
 export async function fetchCloudLineageIndex(force = false): Promise<LineageIndex | null> {
   if (!force && lineageLast && Date.now() - lineageAt < 10_000) return lineageLast;
-  lineageInflight ??= fetch(`${GATEWAY}/api/cloud/lineage`)
+  lineageInflight ??= fetch(`${getGatewayHttpBase()}/api/cloud/lineage`)
     .then((res) => (res.ok ? (res.json() as Promise<LineageIndex>) : null))
     .then((index) => {
       if (index) {

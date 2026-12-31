@@ -22,6 +22,7 @@ const SECTIONS: ReadonlySet<string> = new Set<AppsSection>([
   "archived",
   "team",
   "community",
+  "cloud",
 ]);
 
 export function toAppsSection(

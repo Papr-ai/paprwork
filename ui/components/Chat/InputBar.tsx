@@ -40,7 +40,6 @@ import { useChatStore } from "../../stores/chatStore";
 import { useOllama } from "../../hooks/useOllama";
 import { useDebouncedCallback } from "../../hooks/useDebouncedCallback";
 import { useDismissOnOutsideClick } from "../../hooks/useDismissOnOutsideClick";
-import { getUnavailableModelMessage } from "../../utils/modelAvailabilityMessage";
 import "./InputBar.css";
 
 interface InputBarProps {
@@ -82,6 +81,8 @@ interface InputBarProps {
   billingMode?: "metered" | "subscription";
   /** Who pays: provider mark on the pill, word next to the context circle. */
   payer?: ChatPayer;
+  /** Switched to Papr credits after a limit (chatCredits running). */
+  switchedToCredits?: boolean;
   /** Whose subscription allowance the context panel should read. */
   planProvider?: PlanProvider | null;
   /** Fires after file context pills are added (e.g. drag-drop) so parent can clear drag-over UI */
@@ -103,6 +104,8 @@ interface InputBarProps {
   isResumingStream?: boolean;
   onResumeStream?: () => void;
   onDismissProviderNotice?: () => void;
+  onCreditsGo?: (always: boolean) => void;
+  onCreditsStop?: () => void;
   /** Apps pill for the bottom left (once the chat has started; the new chat shows the full panel). */
   appsMenu?: React.ReactNode;
   /** Pill shown first among the context pills (a pending Get from Apps). */
@@ -146,6 +149,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
       authType,
       billingMode = "metered",
       payer = null,
+      switchedToCredits = false,
       planProvider = null,
       contextPanelSignal,
       onOpenContextInspector,
@@ -153,6 +157,8 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
       isResumingStream = false,
       onResumeStream,
       onDismissProviderNotice,
+      onCreditsGo,
+      onCreditsStop,
       appsMenu,
       contextLead,
       contextNotice = null,
@@ -217,8 +223,6 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
     // Use first model as default if none selected
     const currentModel = selectedModel || CHAT_MODELS[0];
     const visiblePickerModels = pickerModels ?? [currentModel];
-    const modelAvailable = isModelAvailable?.(currentModel) ?? true;
-    const unavailableMessage = getUnavailableModelMessage(currentModel);
 
     // Sync message state with store when chatId changes
     useEffect(() => {
@@ -669,6 +673,9 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                 isResuming={isResumingStream}
                 onResume={onResumeStream}
                 onDismiss={onDismissProviderNotice}
+                onCreditsGo={onCreditsGo}
+                onCreditsStop={onCreditsStop}
+                onOpenSettings={onOpenSettings}
               />
             ) : null}
             {selectedModel ? (
@@ -710,11 +717,6 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                   </svg>
                 </button>
                 {appsMenu}
-                {!modelAvailable && (
-                  <p className="model-unavailable-notice">
-                    {unavailableMessage}
-                  </p>
-                )}
               </div>
               <div className="input-footer__actions">
                 <ModelSettingsButton
@@ -722,6 +724,7 @@ export const InputBar = forwardRef<InputBarRef, InputBarProps>(
                   resolved={modelSettings}
                   authType={authType}
                   payer={payer}
+                  switchedToCredits={switchedToCredits}
                   onChangeSettings={onChangeModelSettings}
                   pickerModels={visiblePickerModels}
                   isModelAvailable={isModelAvailable}

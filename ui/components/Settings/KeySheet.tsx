@@ -38,7 +38,7 @@ export interface KeySheetContext {
 /** Wait this long after the last keystroke before checking the name. */
 const NAME_CHECK_MS = 300;
 
-const AUDIENCES: IntegrationKeyVaultAudience[] = ["user", "members", "namespace", "org"];
+const AUDIENCES: IntegrationKeyVaultAudience[] = ["user", "device", "members", "namespace", "org"];
 const USE = [
   { value: "ask" as const, label: "Ask each time", hint: "You approve every use" },
   { value: "always" as const, label: "Always allow", hint: "Jobs and automations use it without asking" },
@@ -68,6 +68,8 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
   const { keys, addKey, updateKey, deleteKey, getKeyValue, loadKeys } = useCustomKeys();
   const isNew = !keyItem;
   const shared = keyItem?.vaultOrigin === "shared";
+  // apps.papr.ai: keys live only in the cloud vault, so there's no local copy of a teammate's key to remove.
+  const cloudOnly = !!(window.electronAPI?.customKeys as { cloudOnly?: boolean } | undefined)?.cloudOnly;
   const owner = keyItem && shared ? ctx.ownerName(keyItem) : null;
 
   const [name, setName] = useState(keyItem?.name ?? "");
@@ -79,7 +81,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
   const [scope, setScope] = useState<IntegrationKeyOrgScopeValue>(() =>
     keyItem
       ? orgScopeValueFromKey({ orgScope: keyItem.orgScope, organizationId: keyItem.organizationId, activeOrganizationId: ctx.activeOrgId })
-      : { mode: "all" },
+      : { mode: "current", organizationId: ctx.activeOrgId ?? undefined },
   );
   const [use, setUse] = useState<"always" | "ask">(keyItem?.permission ?? "ask");
   const [expose, setExpose] = useState<"server" | "client">((keyItem?.clientAccess ?? "server") as "server" | "client");
@@ -198,8 +200,15 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
       // The key is saved locally at this point. The cloud push can queue behind other vault
       // work for a long time, so don't hold the sheet open on it: wait briefly for a
       // conflict answer, then close and let the push finish in the background.
+      // "This device only": take the cloud copy down (a new device-only key never had one).
+      const prev = keyItem?.vaultAudience ?? "user";
+      const toDevice = audience === "device";
+      if (toDevice && (isNew || prev === "device")) {
+        void loadKeys(true);
+        return onClose();
+      }
       const sync = syncWithAlerts(
-        { name, previousAudience: keyItem?.vaultAudience ?? "user", nextAudience: audience, targetOrgId: scopeInput.organizationId, mode: "update" },
+        { name, previousAudience: prev, nextAudience: audience, targetOrgId: scopeInput.organizationId, mode: toDevice ? "delete" : "update" },
         ownerOf,
       ).catch(() => null);
       const warn = await Promise.race([sync, new Promise<null>((r) => setTimeout(() => r(null), SYNC_WAIT_MS))]);
@@ -220,7 +229,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
     if (!window.confirm(msg)) return;
     setBusy(true);
     try {
-      if (!shared) {
+      if (!shared && keyItem.vaultAudience !== "device") {
         const warn = await syncWithAlerts(
           { name: keyItem.name, previousAudience: keyItem.vaultAudience ?? "user", mode: "delete", targetOrgId: keyItem.organizationId },
           ownerOf,
@@ -273,7 +282,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
         lock ? (
           <>
             <span className="cx-grow">Managed by {owner ?? "a teammate"}</span>
-            <Btn disabled={busy} onClick={() => void remove()}>Remove from this Mac</Btn>
+            {cloudOnly ? <Btn onClick={onClose}>Close</Btn> : <Btn disabled={busy} onClick={() => void remove()}>Remove from this Mac</Btn>}
           </>
         ) : (
           <>
@@ -392,7 +401,7 @@ export function KeySheet({ keyItem, ctx, onClose }: { keyItem: CustomKey | null;
       </AccessCard>
       {lock && <p className="cx-p" style={{ marginTop: 10 }}>Only {owner ?? "the teammate who shared it"} can change its value or who can use it.</p>}
 
-      <Fine>Stored in {shared ? "your team's cloud vault" : "your Mac's keychain and your cloud vault"}.</Fine>
+      <Fine>Stored in {shared ? "your team's cloud vault" : audience === "device" ? "this Mac's keychain only" : "your Mac's keychain and your cloud vault"}.</Fine>
     </Sheet>
   );
 }

@@ -152,6 +152,13 @@ export async function runRequestedJob(
   jobsService?: { runJob: (jobId: string, params?: Record<string, string>) => Promise<unknown> },
 ): Promise<boolean> {
   try {
+    // A job installed from the cloud runs here only after the user turns it on.
+    const { isJobHeld } = await import("../jobs/heldJobs.js");
+    const { getPaprRoot } = await import("../../../core/utils/paprRoot.js");
+    if (await isJobHeld(getPaprRoot(), request.jobId).catch(() => false)) {
+      console.warn(`[CloudSync] Not running ${request.jobId}: installed from the cloud and not turned on here`);
+      return false;
+    }
     const svc = jobsService ?? (await import("../JobsService.js")).getJobsService();
     console.log(`[CloudSync] Running ${request.jobId} on this Mac (asked from ${request.source ?? "cloud"}, ${request.requestId})`);
     await svc.runJob(request.jobId, request.params);
@@ -282,6 +289,12 @@ export function startPeriodicPull(host: CloudSyncPeriodicHost): void {
     // even when the namespace pull below is deferred by a pending upload
     // (audit A2: one unpublished edit anywhere used to block this forever).
     await settleHoldsQuietly();
+    // "In your cloud": tell the user about apps and jobs made in the cloud that
+    // aren't here. Read-only (installs nothing), so it runs every tick even when
+    // the namespace pull below waits for a local upload.
+    await import("../syncV3/cloudNotHereRun.js")
+      .then(({ checkCloudNotHere }) => checkCloudNotHere())
+      .catch(() => undefined);
     try {
       const deferPull = await host.shouldDeferGitPull();
       if (deferPull.defer) {

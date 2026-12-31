@@ -17,7 +17,6 @@ import { traceDiagnosticPhase } from "../../core/utils/performanceDiagnostics.js
  */
 
 import {
-  buildCloudVaultRequestBody,
   mapCustomKeyMetadataToVaultEntry,
   resolveActiveNamespaceId,
 } from "../../core/utils/cloudReposScope.js";
@@ -26,7 +25,7 @@ import {
   shouldPushKeyToCloud,
   type SharedVaultKeyInput,
 } from "../../core/storage/sharedVaultMirror.js";
-import type { CloudRepoScope, CloudVaultKeyEntry } from "../../core/utils/cloudReposScope.js";
+import type { CloudVaultKeyEntry } from "../../core/utils/cloudReposScope.js";
 import type { IntegrationKeyVaultAudience } from "../../core/storage/customKeysVault.js";
 import { getCustomKeysService } from "./CustomKeysService.js";
 import { resolveVaultKeySource } from "./cloudAgentGateway/resolveCloudProviderAuth.js";
@@ -39,6 +38,10 @@ import { getPaprApiKey } from "../utils/keyResolver.js";
 import { waitForGatewayRoutesReady } from "./gatewayReadiness.js";
 import { mapWithConcurrency } from "../utils/mapWithConcurrency.js";
 import { VAULT_KEY_READ_CONCURRENCY } from "./vaultKeyReadConcurrency.js";
+import {
+  isRetryableVaultPushError,
+  vaultPushRetryDelayMs,
+} from "./vaultPushRetry.js";
 
 interface VaultSyncRouteOpts {
   /** Caller already waited on gateway routes (full sync). */
@@ -48,13 +51,7 @@ interface VaultSyncRouteOpts {
 const GATEWAY_PORT = parseInt(process.env.GATEWAY_PORT ?? "18789", 10);
 const GATEWAY_ROUTES_WAIT_MS = 120_000;
 const PUSH_TIMEOUT_MS = 120_000; // 52 keys × ~2s each on GCP Secret Manager
-const PULL_TIMEOUT_MS = 15_000;
 const PULL_SHARED_TIMEOUT_MS = 60_000; // returns values — can be slow with many org keys
-
-interface VaultKeyInfo {
-  name: string;
-  syncedAt: string;
-}
 
 interface VaultShareConflict {
   name: string;
@@ -72,10 +69,6 @@ interface VaultSyncResponse {
   conflicts?: VaultShareConflict[];
 }
 
-interface VaultListKeysResponse {
-  keys: VaultKeyInfo[];
-}
-
 interface VaultPullSharedKeyResponse {
   name: string;
   value: string;
@@ -90,6 +83,20 @@ interface VaultPullSharedKeyResponse {
 
 interface VaultPullSharedResponse {
   keys: VaultPullSharedKeyResponse[];
+}
+
+interface VaultPullOwnKeyResponse {
+  name: string;
+  value: string;
+  shareScope: "user" | "namespace" | "org" | "members";
+  permission?: string;
+  clientAccess?: "server" | "client";
+  penAccess?: "read" | "ask" | "full" | null;
+  allowedUserIds?: string[] | null;
+}
+
+interface VaultPullOwnResponse {
+  keys: VaultPullOwnKeyResponse[];
 }
 
 interface VaultDeleteResponse {
@@ -118,6 +125,8 @@ interface VaultState {
   lastSyncAt: string | null;
   lastError: string | null;
   keyCount: number;
+  /** Other workspaces that refused the last "all workspaces" key push. */
+  workspaceFanOutFailures?: import("./vaultWorkspaceFanOut.js").FanOutFailure[];
 }
 
 const VAULT_PUSH_DEBOUNCE_MS = 2_000;
@@ -133,10 +142,17 @@ export class VaultSyncService {
   private pushDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pushInFlight: Promise<VaultSyncResponse | null> | null = null;
   private pushPendingAfterInflight = false;
+  /** Retry after a push failed for a transient reason (see vaultPushRetry.ts). */
+  private pushRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private pushRetryAttempt = 0;
   private fullSyncInFlight: Promise<VaultSyncResponse | null> | null = null;
   private workspaceController = new AbortController();
   private workspacePaused = false;
   private readonly localWrites = new Set<Promise<unknown>>();
+  /** Keys set to "all workspaces" in the last build (orgs/_shared). */
+  private allWorkspaceKeyNames = new Set<string>();
+  private fanOutInFlight: Promise<void> | null = null;
+  private fanOutPending: { entries: CloudVaultKeyEntry[]; signal: AbortSignal } | null = null;
 
   /** Fence outgoing work before workspace paths or credentials change. */
   async beginWorkspaceSwitch(): Promise<void> {
@@ -145,6 +161,7 @@ export class VaultSyncService {
     this.workspaceController = new AbortController();
     if (this.pushDebounceTimer) clearTimeout(this.pushDebounceTimer);
     this.pushDebounceTimer = null;
+    this.clearPushRetry();
     this.pushPendingAfterInflight = false;
     this.pushInFlight = null;
     this.fullSyncInFlight = null;
@@ -240,7 +257,7 @@ export class VaultSyncService {
   }
 
   /**
-   * Push → pull user key names → pull shared mirrors (coalesced).
+   * Push → restore own keys missing here → pull shared mirrors (coalesced).
    * Use on init and workspace switch so overlapping callers share one run.
    */
   async runFullSync(): Promise<VaultSyncResponse | null> {
@@ -270,14 +287,15 @@ export class VaultSyncService {
       this.enqueuePush(routeOpts),
     );
     if (!this.isCurrent(signal)) return null;
-    await Promise.all([
-      traceDiagnosticPhase("vault:pull-key-names", () =>
-        this.pullKeys(routeOpts),
-      ),
-      traceDiagnosticPhase("vault:pull-shared-keys", () =>
-        this.pullSharedKeys(routeOpts),
-      ),
-    ]);
+    // Sequential on purpose: the shared-mirror write reloads the org key file from
+    // disk, so running it alongside restore can drop a key restore just added.
+    await traceDiagnosticPhase("vault:restore-own-keys", () =>
+      this.pullKeys(routeOpts),
+    );
+    if (!this.isCurrent(signal)) return null;
+    await traceDiagnosticPhase("vault:pull-shared-keys", () =>
+      this.pullSharedKeys(routeOpts),
+    );
     if (this.isCurrent(signal) && this.state.lastError) {
       throw new Error(`Vault sync incomplete: ${this.state.lastError}`);
     }
@@ -341,6 +359,9 @@ export class VaultSyncService {
 
     const eligible = keyList.filter(
       (meta) => meta.scope !== "global" && shouldPushKeyToCloud(meta),
+    );
+    this.allWorkspaceKeyNames = new Set(
+      eligible.filter((meta) => meta.scope === "shared").map((meta) => meta.name),
     );
 
     const mapped = await mapWithConcurrency(
@@ -453,6 +474,7 @@ export class VaultSyncService {
       await import("../utils/vaultPushStateStore.js");
     if (!this.isCurrent(signal)) return null;
     const { toPush, skippedNames } = filterVaultEntriesNeedingPush(vaultEntries);
+    this.startWorkspaceFanOut(vaultEntries, signal);
     if (skippedNames.length > 0) {
       console.log(
         `[VaultSync] Skipping ${skippedNames.length} unchanged key(s) locally (fingerprint match)`,
@@ -506,6 +528,7 @@ export class VaultSyncService {
         toPush.filter((entry) => !refused.has(entry.name.trim().toUpperCase())),
       );
       await traceDiagnosticPhase("vault:apply-push-result", () => this.applyForWorkspace(signal, () => this.applyVaultPushResultFromBackground(result)));
+      this.clearPushRetry();
       return result;
     } catch (err) {
       const msg = (err as Error).message;
@@ -520,34 +543,103 @@ export class VaultSyncService {
       this.state.status = "error";
       this.state.lastError = msg;
       console.error("[VaultSync] Push failed:", msg);
+      this.schedulePushRetry(err, msg, signal);
       return null;
     }
   }
 
-  private async fetchVaultKeyNamesForScope(
-    scope: CloudRepoScope,
-    signal: AbortSignal,
-  ): Promise<string[]> {
-    const { scope: resolvedScope, namespace_id: namespaceId } =
-      buildCloudVaultRequestBody([], scope);
-    const params = new URLSearchParams({ scope: resolvedScope });
-    if (namespaceId) {
-      params.set("namespace_id", namespaceId);
+  private clearPushRetry(): void {
+    if (this.pushRetryTimer) clearTimeout(this.pushRetryTimer);
+    this.pushRetryTimer = null;
+    this.pushRetryAttempt = 0;
+  }
+
+  /** Push again on a backoff when the failure can clear on its own (5xx, 429, network). */
+  private schedulePushRetry(err: unknown, msg: string, signal: AbortSignal): void {
+    if (!isRetryableVaultPushError(err, msg)) {
+      this.clearPushRetry();
+      return;
     }
-
-    const data = await traceDiagnosticPhase("vault:pull-names-http", async () => {
-      const resp = await fetch(`http://localhost:${this.gatewayPort}/api/cloud/vault/keys?${params}`, { signal });
-      if (!resp.ok) throw Object.assign(new Error(`Vault names request failed (${resp.status})`), { status: resp.status });
-      return await resp.json() as VaultListKeysResponse;
-    });
-
-    return data.keys.map((k) => k.name);
+    if (this.pushRetryTimer) return;
+    const delayMs = vaultPushRetryDelayMs(this.pushRetryAttempt);
+    this.pushRetryAttempt += 1;
+    console.warn(
+      `[VaultSync] Will retry vault push in ${Math.round(delayMs / 1000)}s (attempt ${this.pushRetryAttempt})`,
+    );
+    this.pushRetryTimer = setTimeout(() => {
+      this.pushRetryTimer = null;
+      if (!this.isCurrent(signal) || this.workspacePaused) return;
+      void this.enqueuePush();
+    }, delayMs);
+    this.pushRetryTimer.unref?.();
   }
 
   /**
-   * Pull user-scoped vault key names for cross-device awareness.
-   * Values are NOT pulled (list endpoint has no values). Names are never
-   * written to the local keychain from this path.
+   * "All workspaces" personal keys (Claude/ChatGPT sign-in) must reach every
+   * workspace's cloud vault, not just the open one — otherwise web runs elsewhere
+   * keep a stale, revoked copy. Runs in the background so the active workspace's
+   * push never waits on other orgs; one run at a time, the latest entries win.
+   */
+  private startWorkspaceFanOut(entries: CloudVaultKeyEntry[], signal: AbortSignal): void {
+    if (this.allWorkspaceKeyNames.size === 0) return;
+    if (this.fanOutInFlight) {
+      this.fanOutPending = { entries, signal };
+      return;
+    }
+    this.fanOutInFlight = this.fanOutToOtherWorkspaces(entries, signal).finally(() => {
+      this.fanOutInFlight = null;
+      const next = this.fanOutPending;
+      this.fanOutPending = null;
+      if (next && this.isCurrent(next.signal)) this.startWorkspaceFanOut(next.entries, next.signal);
+    });
+  }
+
+  private async fanOutToOtherWorkspaces(
+    entries: CloudVaultKeyEntry[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    try {
+      const { fanOutPersonalKeysToWorkspaces, selectFanOutEntries } = await import(
+        "./vaultWorkspaceFanOut.js"
+      );
+      const personal = selectFanOutEntries(entries, this.allWorkspaceKeyNames);
+      if (personal.length === 0 || !this.isCurrent(signal)) return;
+      const { readActiveWorkspacePointer } = await import("../../core/utils/paprWorkspace.js");
+      const { getPaprUserId } = await import("../utils/paprUserId.js");
+      const { listMemberWorkspaceOrgIds } = await import("./vaultWorkspaceFanOut.js");
+      const orgIds = listMemberWorkspaceOrgIds({ userId: getPaprUserId() });
+      if (orgIds.length === 0) return;
+      const result = await fanOutPersonalKeysToWorkspaces({
+        gatewayPort: this.gatewayPort,
+        entries: personal,
+        activeOrgId: readActiveWorkspacePointer()?.organizationId,
+        orgIds,
+        signal,
+      });
+      if (!this.isCurrent(signal)) return;
+      this.state.workspaceFanOutFailures = result.failures;
+      if (result.pushed.length > 0) {
+        console.log(
+          `[VaultSync] Pushed ${personal.length} all-workspace key(s) to ${result.pushed.length} other workspace(s)`,
+        );
+      }
+      for (const f of result.failures) {
+        console.warn(
+          `[VaultSync] Workspace ${f.organizationId} refused all-workspace keys (${f.status}): ${f.error}`,
+        );
+      }
+    } catch (err) {
+      if (signal.aborted) return;
+      console.warn("[VaultSync] All-workspace key push failed:", (err as Error).message);
+    }
+  }
+
+  /**
+   * Restore keys this user owns that exist in the cloud vault but not on this
+   * device (new or wiped Mac). Every key a user creates is backed up to their
+   * vault unless it is "This device only", so it comes back automatically.
+   * Never overwrites: names already on this device are sent as excludeNames and
+   * the server does not even read their values.
    */
   async pullKeys(opts?: VaultSyncRouteOpts): Promise<string[]> {
     const signal = this.workspaceController.signal;
@@ -560,35 +652,53 @@ export class VaultSyncService {
       if (!opts?.skipRoutesReady) {
         await this.ensureGatewayRoutesReady();
       }
+      const customKeys = getCustomKeysService();
+      const localNames = (await customKeys.listKeys()).map((k) => k.name);
+      if (!this.isCurrent(signal)) return [];
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), PULL_TIMEOUT_MS);
-
-      if (!this.isCurrent(signal)) { clearTimeout(timer); return []; }
-      const userScopedNames = await this.fetchVaultKeyNamesForScope(
-        "user", AbortSignal.any([controller.signal, signal]),
-      ).finally(() => clearTimeout(timer));
-
+      const timer = setTimeout(() => controller.abort(), PULL_SHARED_TIMEOUT_MS);
+      const { mergeCloudActingUserBody } = await import("../utils/cloudActingUser.js");
+      const data = await traceDiagnosticPhase("vault:pull-own-http", async () => {
+        try {
+          const resp = await fetch(
+            `http://localhost:${this.gatewayPort}/api/cloud/vault/pull-own`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(
+                mergeCloudActingUserBody({
+                  namespace_id: resolveActiveNamespaceId() ?? undefined,
+                  excludeNames: localNames,
+                }),
+              ),
+              signal: AbortSignal.any([controller.signal, signal]),
+            },
+          );
+          // Older memory servers don't have the route yet: nothing to restore.
+          if (resp.status === 404) return { keys: [] } as VaultPullOwnResponse;
+          if (!resp.ok) throw Object.assign(new Error(`Vault restore request failed (${resp.status})`), { status: resp.status });
+          return await resp.json() as VaultPullOwnResponse;
+        } finally { clearTimeout(timer); }
+      });
       if (!this.isCurrent(signal)) return [];
-      const customKeys = getCustomKeysService();
-      const localKeys = await customKeys.listKeys();
-      const localNames = new Set(localKeys.map((k) => k.name));
 
-      const missingLocally = userScopedNames.filter((n) => !localNames.has(n));
-
-      if (missingLocally.length > 0) {
+      const have = new Set(localNames.map((n) => n.trim().toUpperCase()));
+      const missing = selectKeysToRestore(data.keys ?? [], have);
+      const restored = await this.applyForWorkspace(signal, () =>
+        restoreOwnKeys(customKeys, missing),
+      );
+      if (restored.length > 0) {
         console.log(
-          `[VaultSync] ${missingLocally.length} user-scoped vault key(s) exist in cloud but not locally (names omitted from logs)`,
+          `[VaultSync] Restored ${restored.length} of your key(s) from the cloud vault (names omitted from logs)`,
         );
-        // We log but don't auto-add — values aren't available from list endpoint.
       }
-
-      return userScopedNames;
+      return restored;
     } catch (err) {
       if (!this.isCurrent(signal)) return [];
       this.state.status = "error";
       this.state.lastError = (err as Error).message;
-      console.warn("[VaultSync] Pull failed:", (err as Error).message);
+      console.warn("[VaultSync] Restore failed:", (err as Error).message);
       return [];
     }
   }
@@ -844,6 +954,51 @@ export class VaultSyncService {
       targetOrgId: opts?.targetOrgId,
     });
   }
+}
+
+/** Keys from the cloud that this device does not have yet (case-insensitive, deduped). */
+export function selectKeysToRestore<T extends { name: string; value: string }>(
+  keys: readonly T[],
+  localUpperNames: ReadonlySet<string>,
+): T[] {
+  const seen = new Set(localUpperNames);
+  const out: T[] = [];
+  for (const key of keys) {
+    const upper = key.name?.trim().toUpperCase();
+    if (!upper || !key.value || seen.has(upper)) continue;
+    seen.add(upper);
+    out.push(key);
+  }
+  return out;
+}
+
+/** Write restored keys as the user's own (editable) keys in the active org. */
+export async function restoreOwnKeys(
+  customKeys: Pick<ReturnType<typeof getCustomKeysService>, "addKey">,
+  keys: readonly VaultPullOwnKeyResponse[],
+): Promise<string[]> {
+  const restored: string[] = [];
+  for (const key of keys) {
+    const members = key.shareScope === "members" ? (key.allowedUserIds ?? []).filter(Boolean) : [];
+    // A members key with nobody left on it can't be pushed back as members.
+    const audience = key.shareScope === "members" && members.length === 0 ? "user" : key.shareScope;
+    try {
+      await customKeys.addKey({
+        name: key.name,
+        value: key.value,
+        permission: mapCloudVaultPermission(key.permission),
+        ...(key.penAccess ? { penAccess: key.penAccess } : {}),
+        clientAccess: key.clientAccess ?? "server",
+        vaultAudience: audience,
+        ...(members.length ? { vaultAudienceMemberIds: members } : {}),
+        source: "manual",
+      });
+      restored.push(key.name);
+    } catch (err) {
+      console.warn("[VaultSync] Could not restore one key:", (err as Error).message);
+    }
+  }
+  return restored;
 }
 
 // ── Singleton ──────────────────────────────────────────────────────────────

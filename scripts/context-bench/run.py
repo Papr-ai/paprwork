@@ -7,7 +7,7 @@ gold is a whole earlier message: hit only if that message comes back complete. T
 would actually read. Latency = retrieval only (query embed + search + rerank), not the LLM answering.
 usage: run.py [lex] [dense] [jev] [memory] [structured] [all]
 """
-import json, os, re, sys, time, math, sqlite3
+import hashlib, json, os, re, sys, time, math, sqlite3
 import numpy as np, requests
 from rank_bm25 import BM25Okapi
 from concurrent.futures import ThreadPoolExecutor
@@ -92,18 +92,39 @@ def r_fuse(*fns):
     return f
 
 
+# Jev answers are cached by (model, question, candidates): unchanged inputs never call Jev again, which keeps the bench
+# inside the bench key's interaction limit. The weekly run leaves CTX_BENCH_JEV_CACHE unset so Jev drift still shows.
+JEV_CACHE_PATH = os.environ.get("CTX_BENCH_JEV_CACHE")
+JEV_CACHE = json.load(open(JEV_CACHE_PATH)) if JEV_CACHE_PATH and os.path.exists(JEV_CACHE_PATH) else {}
+JEV_LIMITED = [False]  # set on the first 429: stop calling, and report the Jev arm as skipped instead of regressed
+JEV_STATS = {"cached": 0, "called": 0}
+
+
 def jev(q, cand):
     st = {"question": q["query"][:600],
           "candidates": {f"c{j}": U[i]["text"][:900] for j, i in enumerate(cand)}}
     qs = {f"c{j}": {"type": "noul", "instructions":
                     f"Does candidate c{j} contain the information that answers the question?"} for j in range(len(cand))}
+    key = hashlib.sha256(json.dumps(["jev-latest", st], sort_keys=True).encode()).hexdigest()
     t = time.time()
+    if key in JEV_CACHE:
+        JEV_STATS["cached"] += 1
+        p = np.array(JEV_CACHE[key]["p"])
+        return [cand[j] for j in np.argsort(-p)], JEV_CACHE[key]["ms"], True
+    if JEV_LIMITED[0]:
+        return cand, 0.0, False
     try:
         r = requests.post(MEM + "/v1/typesafe/systemone", headers=H,
                           json={"model": "jev-latest", "state": st, "questions": qs}, timeout=30)
+        if r.status_code == 429:
+            JEV_LIMITED[0] = True
+            return cand, 0.0, False
         a = r.json()["answers"]
         p = np.array([a[f"c{j}"]["noul"] for j in range(len(cand))])
-        return [cand[j] for j in np.argsort(-p)], (time.time() - t) * 1000, True
+        ms = (time.time() - t) * 1000
+        JEV_STATS["called"] += 1
+        JEV_CACHE[key] = {"p": p.tolist(), "ms": round(ms)}
+        return [cand[j] for j in np.argsort(-p)], ms, True
     except Exception:
         return cand, (time.time() - t) * 1000, False
 
@@ -239,6 +260,15 @@ if __name__ == "__main__":
         out += evaluate("bm25 on graph Qs", r_bm25, only={"graph_or_db"}, expands=("message",))
     if JEV_FAIL[0]:
         print("jev failures:", JEV_FAIL[0])
+    if on("jev"):
+        print(f"jev answers: {JEV_STATS['cached']} cached, {JEV_STATS['called']} called")
+        if JEV_CACHE_PATH and not JEV_LIMITED[0]:
+            json.dump(JEV_CACHE, open(JEV_CACHE_PATH, "w"))
+    if JEV_LIMITED[0]:
+        # A 429 is the bench key's interaction limit, not a ranking change: drop the Jev rows and leave a marker the gate
+        # reports as skipped (with a warning) instead of a regression.
+        out = [r for r in out if "+jev" not in r["method"]] + [{"method": "__skipped__", "reason": "jev_rate_limited"}]
+        print("::warning::Jev returned 429 (bench key interaction limit): Jev arm skipped, not scored")
     fn = f"{DATA}/results_{'_'.join(which)}.json"
     json.dump(out, open(fn, "w"), indent=1)
     print("wrote", fn)

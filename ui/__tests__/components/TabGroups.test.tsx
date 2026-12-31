@@ -1,13 +1,12 @@
 /**
- * Tab groups UI: the group button + menu, Pen's sort overview (drag a tile, tap-then-tap,
- * drop on New group, use the groups), and the store's fold + "new tabs join your group" rules.
+ * Tab groups UI: the tabs button + menu (no Sort with Pen), the New group sheet's suggested groups,
+ * and the store's fold + "new tabs join your group" rules.
  */
 import React from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { GroupMenu } from "../../components/Tabs/groups/GroupMenu";
-import { SortOverview } from "../../components/Tabs/groups/SortOverview";
-import { toDraft } from "../../components/Tabs/groups/sortDraft";
+import { NewGroupSheet } from "../../components/Tabs/groups/NewGroupSheet";
 import { useTabGroupStore } from "../../stores/tabGroupStore";
 import { useTabStore } from "../../stores/tabStore";
 import type { Tab } from "../../types/tabs";
@@ -27,10 +26,13 @@ beforeEach(() => {
 describe("GroupMenu", () => {
   it("names the group you're in, flags a hidden tab that needs you, and switches", () => {
     const onGo = vi.fn();
-    render(<GroupMenu groups={groups} view="fund" shownCount={1} allCount={4} hidden={[tabs[1], tabs[2], tabs[3]]}
-      needs={(t) => t.id === "c"} open pulse={false} onToggle={() => {}} onGo={onGo} onNew={() => {}} onSort={() => {}} />);
-    const pill = screen.getByRole("button", { name: /Fundraising/ });
-    expect(pill).toHaveTextContent("1");
+    const onClear = vi.fn();
+    render(<GroupMenu groups={groups} view="fund" allCount={4} hidden={[tabs[1], tabs[2], tabs[3]]}
+      needs={(t) => t.id === "c"} open pulse={false} onToggle={() => {}} onOpen={() => {}} onGo={onGo} onClear={onClear} onNew={() => {}} />);
+    const pill = screen.getByRole("button", { name: "Tabs: Fundraising" });
+    expect(pill).toHaveTextContent("Fundraising");
+    fireEvent.click(screen.getByRole("button", { name: "Show all tabs" }));
+    expect(onClear).toHaveBeenCalled();
     expect(screen.getByLabelText("A hidden tab needs you")).toBeInTheDocument();
     const menu = screen.getByRole("menu");
     const product = within(menu).getByRole("menuitem", { name: /Product/ });
@@ -38,81 +40,82 @@ describe("GroupMenu", () => {
     expect(within(menu).getByRole("menuitem", { name: /Fundraising/ })).toHaveTextContent("Pre-seed");
     fireEvent.click(product);
     expect(onGo).toHaveBeenCalledWith("prod");
-    expect(within(menu).getByText("Re-sort with Pen")).toBeInTheDocument();
+    expect(within(menu).queryByText(/Sort with Pen/)).toBeNull();
   });
 
-  it("shows All tabs and Sort with Pen before any group exists", () => {
-    render(<GroupMenu groups={[]} view="all" shownCount={4} allCount={4} hidden={[]} needs={() => false}
-      open pulse={false} onToggle={() => {}} onGo={() => {}} onNew={() => {}} onSort={() => {}} />);
-    expect(screen.getByRole("button", { name: /All tabs/ })).toBeInTheDocument();
-    expect(screen.getByText("Sort with Pen")).toBeInTheDocument();
+  it("shows All tabs and New group (no Sort with Pen) before any group exists", () => {
+    render(<GroupMenu groups={[]} view="all" allCount={4} hidden={[]} needs={() => false}
+      open pulse={false} onToggle={() => {}} onOpen={() => {}} onGo={() => {}} onClear={() => {}} onNew={() => {}} />);
+    // All tabs: just the icon on the bar, no name and no ×.
+    expect(screen.getByRole("button", { name: "Tabs: All tabs" })).not.toHaveTextContent("All tabs");
+    expect(screen.queryByRole("button", { name: "Show all tabs" })).toBeNull();
+    expect(screen.getByText("New group")).toBeInTheDocument();
+    expect(screen.queryByText(/Sort with Pen/)).toBeNull();
     expect(screen.queryByLabelText("A hidden tab needs you")).toBeNull();
   });
 });
 
-describe("SortOverview", () => {
-  it("with a tab picked, tapping a tile in another group moves it there", () => {
-    const onUse = vi.fn();
-    render(<SortOverview tabs={tabs} initial={draft()} loading={false} onUse={onUse} onClose={() => {}} />);
-    const tiles = screen.getAllByRole("button").filter((b) => b.classList.contains("tg-tile"));
-    const [first] = tiles;
-    const home = first.closest("section");
-    const other = tiles.find((t) => t.closest("section") !== home)!;
-    const target = other.closest("section");
-    fireEvent.click(first);
-    fireEvent.click(other);
-    expect(screen.getByTitle(first.title).closest("section")).toBe(target);
+describe("GroupMenu hover", () => {
+  it("opens on hover and closes after the pointer leaves", () => {
+    vi.useFakeTimers();
+    const onOpen = vi.fn();
+    const { container } = render(<GroupMenu groups={[]} view="all" allCount={4} hidden={[]} needs={() => false}
+      open={false} pulse={false} onToggle={() => {}} onOpen={onOpen} onGo={() => {}} onClear={() => {}} onNew={() => {}} />);
+    const anchor = container.querySelector(".tg-anchor")!;
+    fireEvent.mouseEnter(anchor);
+    vi.advanceTimersByTime(200);
+    expect(onOpen).toHaveBeenLastCalledWith(true);
+    fireEvent.mouseLeave(anchor);
+    vi.advanceTimersByTime(300);
+    expect(onOpen).toHaveBeenLastCalledWith(false);
+    vi.useRealTimers();
+  });
+});
+
+describe("NewGroupSheet", () => {
+  it("shows Pen's suggested groups instead of fixed names; picking one fills the name and its tabs", () => {
+    const onCreate = vi.fn();
+    render(<NewGroupSheet tabs={tabs} activeId="d" onClose={() => {}} onCreate={onCreate}
+      ideas={[{ key: "ops", name: "Ops alerts", color: "#0161E0", tabIds: ["b", "c"] }]} />);
+    expect(screen.queryByText("Board prep")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Ops alerts/ }));
+    expect(screen.getByPlaceholderText("Name it")).toHaveValue("Ops alerts");
+    fireEvent.click(screen.getByRole("button", { name: "Create group" }));
+    expect(onCreate).toHaveBeenCalledWith("Ops alerts", ["b", "c"]);
   });
 
-  it("says so when Pen couldn't sort, with Try again", () => {
-    const retry = vi.fn();
-    render(<SortOverview tabs={tabs} initial={{ groups: [], unsure: tabs.map((t) => t.id) }} loading={false} failed onRetry={retry} onUse={() => {}} onClose={() => {}} />);
-    expect(screen.getByText("Pen couldn't sort your tabs")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(retry).toHaveBeenCalled();
+  it("asks Pen which tabs belong when a suggestion is picked, and ticks them", async () => {
+    const onCreate = vi.fn();
+    const onFill = vi.fn(async () => ["b", "c", "d"]);
+    render(<NewGroupSheet tabs={tabs} activeId={null} onClose={() => {}} onCreate={onCreate} onFill={onFill}
+      ideas={[{ key: "ops", name: "Ops alerts", color: "#0161E0", tabIds: ["b", "c"] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Ops alerts/ }));
+    expect(onFill).toHaveBeenCalledWith(expect.objectContaining({ name: "Ops alerts" }));
+    expect(await screen.findByText("3 picked")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create group" }));
+    expect(onCreate).toHaveBeenCalledWith("Ops alerts", ["b", "c", "d"]);
   });
 
-  const draft = () => toDraft({ groups: [{ key: "g1", name: "Fundraising", goal: "investors", tabIds: ["a"] }, { key: "product", name: "Product", tabIds: ["b"] }], unsure: ["c", "d"] });
-  const sec = (name: string) => screen.getByDisplayValue(name).closest("section")!;
-  const tile = (title: string) => screen.getByTitle(title);
-
-  it("drags a tile into another group, tap-then-tap moves one, and Use applies it", () => {
-    const onUse = vi.fn();
-    render(<SortOverview tabs={tabs} initial={draft()} loading={false} onUse={onUse} onClose={() => {}} />);
-    expect(screen.getByText("Pen sorted 2 tabs into 2 groups")).toBeInTheDocument();
-    expect(screen.getByText("Not sure")).toBeInTheDocument();
-
-    const dt = { setData: vi.fn(), effectAllowed: "" };
-    fireEvent.dragStart(tile("SEV2 alert"), { dataTransfer: dt });
-    fireEvent.dragOver(sec("Product"), { dataTransfer: dt });
-    expect(sec("Product")).toHaveClass("is-over");
-    fireEvent.drop(sec("Product"), { dataTransfer: dt });
-    expect(within(sec("Product")).getByTitle("SEV2 alert")).toBeInTheDocument();
-
-    fireEvent.click(tile("Release Desk"));
-    expect(screen.getByText(/Now tap the group/)).toHaveTextContent("Release Desk");
-    fireEvent.click(sec("Fundraising"));
-    expect(within(sec("Fundraising")).getByTitle("Release Desk")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Use these groups" }));
-    const used = onUse.mock.calls[0][0];
-    expect(used.groups.map((g: { name: string; tabIds: string[] }) => [g.name, g.tabIds])).toEqual([["Fundraising", ["a", "b"]], ["Product", ["c"]]]);
+  it("lists the picked tabs first once a suggestion is chosen; ticking by hand doesn't reorder", async () => {
+    const order = () => [...document.querySelectorAll(".tg-pickrow__t")].map((e) => e.textContent);
+    const title = (id: string) => tabs.find((t) => t.id === id)!.title;
+    render(<NewGroupSheet tabs={tabs} activeId={null} onClose={() => {}} onCreate={() => {}} onFill={async () => ["d", "b"]}
+      ideas={[{ key: "ops", name: "Ops alerts", color: "#0161E0", tabIds: ["c"] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: /Ops alerts/ }));
+    expect(order()[0]).toBe(title("c"));
+    await screen.findByText("2 picked");
+    const after = order();
+    expect(after.slice(0, 2)).toEqual([title("d"), title("b")]);
+    fireEvent.click(document.querySelectorAll(".tg-pickrow")[after.length - 1]);
+    expect(order()).toEqual(after);
   });
 
-  it("drop on New group starts a group named for you to edit; names are editable", () => {
-    render(<SortOverview tabs={tabs} initial={draft()} loading={false} onUse={() => {}} onClose={() => {}} />);
-    fireEvent.click(tile("New Chat"));
-    fireEvent.click(screen.getByText("Drop a tab here to start one").closest("section")!);
-    const name = screen.getByDisplayValue("New group");
-    expect(within(name.closest("section")!).getByTitle("New Chat")).toBeInTheDocument();
-    fireEvent.change(screen.getByDisplayValue("Fundraising"), { target: { value: "Raise" } });
-    expect(screen.getByDisplayValue("Raise")).toBeInTheDocument();
-  });
-
-  it("shows a loading state until Pen answers", () => {
-    render(<SortOverview tabs={tabs} initial={null} loading onUse={() => {}} onClose={() => {}} />);
-    expect(screen.getByText("Pen is sorting your tabs…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Use these groups" })).toBeDisabled();
+  it("says Pen is looking while suggestions load, and shows none when there are none", () => {
+    const { rerender } = render(<NewGroupSheet tabs={tabs} activeId={null} ideas={null} onClose={() => {}} onCreate={() => {}} />);
+    expect(screen.getByText(/Pen is looking/)).toBeInTheDocument();
+    rerender(<NewGroupSheet tabs={tabs} activeId={null} ideas={[]} onClose={() => {}} onCreate={() => {}} />);
+    expect(screen.queryByText(/Pen is looking/)).toBeNull();
+    expect(screen.queryByLabelText("Suggested groups")).toBeNull();
   });
 });
 

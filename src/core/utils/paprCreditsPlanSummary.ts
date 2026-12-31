@@ -87,3 +87,12 @@ export function buildCreditsPlanSummary(input: {
     credits,
   };
 }
+
+/**
+ * True when the server says this seat can spend Papr credits right now.
+ * Orgs not billed in credits have no credits block, so they are never "out".
+ */
+export function paprCreditsAvailable(summary: Pick<PaprPlanSummary, "credits"> | null | undefined): boolean {
+  if (!summary) return false;
+  return !summary.credits || summary.credits.you.state !== "blocked";
+}

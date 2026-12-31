@@ -19,6 +19,7 @@ import { useSettingsNavigationStore } from "../../stores/settingsNavigationStore
 import { CreditPlanCards, type CreditPlanAction } from "./CreditPlanCards";
 import { CreditsUsagePanel } from "./CreditsUsagePanel";
 import { MemberRequestsCard } from "./MemberRequestsCard";
+import { downgradeNote } from "../../../src/core/utils/paprCreditSeats";
 import { PendingPlanPrompt, usePendingPlan } from "./PendingPlanPrompt";
 import type {
   PaprCreditPlanId,
@@ -146,6 +147,14 @@ export function PaprPlanSection() {
       setMemberNames(out);
     }).catch(() => undefined);
   }, [summary?.credits, summary?.isWorkspaceAdmin]);
+  // After a downgrade the seat keeps the higher plan's credits until renewal: say so under the meter.
+  const [creditsNote, setCreditsNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!summary?.credits || !summary.canManageBilling) { setCreditsNote(null); return; }
+    void Promise.all([window.electronAPI.papr.getBuilderSeats(), window.electronAPI.papr.getProfile()])
+      .then(([seats, me]) => setCreditsNote(downgradeNote(seats.view ?? null, me.profile?.userId)))
+      .catch(() => setCreditsNote(null));
+  }, [summary]);
   const navigationToken = useSettingsNavigationStore((state) => state.token);
   const pendingPlanFocus = useSettingsNavigationStore(
     (state) => state.pendingPlanFocus,
@@ -253,9 +262,12 @@ export function PaprPlanSection() {
       const result = await window.electronAPI.papr.startCreditsCheckout({ plan, track });
       setActionMessage(
         result.success
-          ? "Checkout opened in your browser. Your plan updates here once payment completes."
+          ? result.switched
+            ? result.message || "Plan updated."
+            : "Checkout opened in your browser. Your plan updates here once payment completes."
           : result.error || "Could not start checkout",
       );
+      if (result.success && result.switched) await loadSummary(true);
       return result.success;
     } finally {
       setCreditAction(null);
@@ -371,7 +383,9 @@ export function PaprPlanSection() {
                 canManageBilling={summary.canManageBilling}
                 busy={creditAction !== null}
                 onCheckout={handleCreditsCheckout}
-                onSwitchPlan={() => handlePortal("subscriptions")}
+                onSwitchPlan={async () => {
+                  await handleCreditsCheckout(pendingPlan.plan, pendingPlan.track);
+                }}
               />
             ) : null}
 
@@ -415,7 +429,7 @@ export function PaprPlanSection() {
 
             {summary.credits ? (
               <>
-                <CreditsUsagePanel credits={summary.credits} />
+                <CreditsUsagePanel credits={summary.credits} note={creditsNote} />
                 {summary.isWorkspaceAdmin && <MemberRequestsCard names={memberNames} />}
               </>
             ) : (

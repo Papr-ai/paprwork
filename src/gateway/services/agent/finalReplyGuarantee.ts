@@ -27,6 +27,7 @@
  * Aborted turns (the user pressed Stop), transport failures (auto-continue
  * owns those) and turns with interrupted tools keep their own handling.
  */
+import { isUsageLimitError } from "./providerErrorMessage.js";
 import { isRecoverableProviderStreamDrop } from "../../../core/constants/streamCancellation.js";
 import { isOAuthTokenRejection } from "../providers/oauthRevokedRetry.js";
 import type { StreamChunk } from "../../../core/types/index.js";
@@ -74,6 +75,8 @@ export type NoReplyReason =
   | "wrap_up_empty"
   /** No text, no reasoning, no tools — even after the silent retry. */
   | "empty_response"
+  /** The provider refused the request: the account hit its usage limit. */
+  | "usage_limit"
   /** Anything else that ended without visible text. */
   | "no_text";
 
@@ -130,8 +133,16 @@ export function classifyNoReply(input: {
   wrapUp: WrapUpOutcome;
   toolCallCount: number;
   thinkingText: string;
+  /** The turn's provider error, if any. */
+  providerError?: string;
 }): NoReplyReason {
   if (input.yieldedToUser) return "yielded_to_user";
+  if (
+    input.toolCallCount === 0 &&
+    isUsageLimitError({ message: input.providerError })
+  ) {
+    return "usage_limit";
+  }
   if (input.wrapUp.kind === "error") return "wrap_up_error";
   if (input.wrapUp.kind === "empty") return "wrap_up_empty";
   if (input.toolCallCount === 0 && !input.thinkingText.trim()) {
@@ -191,6 +202,42 @@ export function errorMessageOf(error: unknown): string {
   }
 }
 
+/** "~20073 min" → "about 14 days". Undefined when the text has no wait. */
+export function humanizeRetryWait(message: string): string | undefined {
+  const m = /try again in\s*~?\s*([0-9]+(?:\.[0-9]+)?)\s*(min|minute|minutes|h|hour|hours|s|sec|seconds)\b/i.exec(message);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  const unit = m[2].toLowerCase();
+  const minutes = unit.startsWith("h") ? n * 60 : unit.startsWith("s") ? n / 60 : n;
+  if (minutes < 1.5) return "about a minute";
+  if (minutes < 90) return `about ${Math.round(minutes)} minutes`;
+  const hours = minutes / 60;
+  if (hours < 36) return `about ${Math.round(hours)} hours`;
+  return `about ${Math.round(hours / 24)} days`;
+}
+
+/**
+ * A usage-limit refusal in words a person can act on. The ChatGPT sign-in
+ * reports "You have hit your ChatGPT usage limit (free plan). Try again in
+ * ~20073 min."; before this the turn was silently retried and shown as "The
+ * model returned an empty response."
+ */
+export function describeUsageLimitForChat(message: string | undefined): string {
+  const text = (message ?? "").split("\n")[0] ?? "";
+  const which = /chatgpt/i.test(text)
+    ? "your ChatGPT"
+    : /claude/i.test(text)
+      ? "your Claude"
+      : "this model's";
+  const plan = /\(([a-z ]+) plan\)/i.exec(text)?.[1];
+  const wait = humanizeRetryWait(text);
+  return (
+    `_You've hit ${which} usage limit${plan ? ` (${plan} plan)` : ""}.` +
+    (wait ? ` It resets in ${wait}.` : "") +
+    ` Switch to another model in the composer to keep working now._`
+  );
+}
+
 /** The note that closes a turn the model left without a reply. Never empty. */
 export function buildNoReplyFallback(input: {
   reason: NoReplyReason;
@@ -200,6 +247,9 @@ export function buildNoReplyFallback(input: {
 }): string {
   if (input.reason === "yielded_to_user") {
     return "_Paused after this step to read your new message._";
+  }
+  if (input.reason === "usage_limit") {
+    return describeUsageLimitForChat(input.errorMessage);
   }
   if (input.reason === "empty_response") {
     return (

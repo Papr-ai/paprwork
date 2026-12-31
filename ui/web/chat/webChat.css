@@ -1,0 +1,45 @@
+/* apps.papr.ai/chat: only the page frame. Everything inside is Papr Work's own chat CSS. */
+/* The desktop window is transparent and the OS paints behind it; liquid-glass.css makes --bg a
+   translucent gradient for that. A web page has nothing behind it, so paint a solid page (same
+   colours as Settings / Focus) and tell the browser both schemes are supported. */
+:root { color-scheme: light dark; }
+html:has(body.is-chat), body.is-chat { background: #f2f3f5; color: var(--text-primary); }
+@media (prefers-color-scheme: dark) { html:has(body.is-chat), body.is-chat { background: #0b0c10; } }
+
+/* Like the desktop chat pane: exactly one screen tall, the messages scroll, the input stays
+   pinned to the bottom. The site's <main> (centered, padded) would push the input off screen. */
+body.is-chat { overflow: hidden; height: 100dvh; }
+/* body is border-box, so its rail padding (left on desktop, bottom on phones) is already taken out. */
+body.is-chat main.cmain { max-width: none; margin: 0; padding: 0; height: 100%; }
+body.is-chat #chat-root { height: 100%; }
+.wchat { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+.wchat > .chat-container { flex: 1; min-height: 0; min-width: 0; }
+.wchat__err { margin: 0 auto 8px; width: min(720px, calc(100% - 32px)); color: #b91c1c; font-size: 13px; }
+
+/* Phones: the rail is a 64px bar along the bottom; the chat takes the rest. */
+@media (max-width: 640px) {
+  body.is-chat .message-list { padding-top: 12px; }
+  body.is-chat .input-bar { margin-inline: 8px; }
+  /* 16px stops iOS Safari zooming in when the box gets focus. */
+  body.is-chat textarea { font-size: 16px; }
+}
+
+/* The live build card for work Pen handed off (BuildCardFrame): the same card Claude shows. */
+.wbuild { position: relative; margin-top: 10px; max-width: 640px; }
+.wbuild__frame { display: block; width: 100%; border: 0; border-radius: 16px; background: transparent; color-scheme: normal; transition: height .2s ease; }
+.wbuild__stop {
+  margin-top: 6px; border: 0; background: none; padding: 2px 0; cursor: pointer;
+  font: inherit; font-size: 12px; color: var(--text-secondary, #6b7280);
+}
+.wbuild__stop:hover { color: var(--text-primary); text-decoration: underline; }
+.wbuild--full { position: fixed; inset: 0; z-index: 1000; max-width: none; margin: 0; background: #f2f3f5; }
+@media (prefers-color-scheme: dark) { .wbuild--full { background: #0b0c10; } }
+.wbuild--full .wbuild__frame { height: 100%; border-radius: 0; }
+/* Wide screens: Expand opens the app in a panel on the right, the chat stays on the left
+   (like Claude and the desktop). The same iframe moves, so nothing reloads. Phones keep fullscreen. */
+@media (min-width: 1024px) {
+  .wbuild--full { left: auto; width: var(--wpanel); border-left: 1px solid var(--border-color, rgba(0,0,0,.08));
+    box-shadow: -12px 0 32px rgba(0,0,0,.06); }
+  body.wchat-split { --wpanel: min(52vw, 920px); }
+  body.wchat-split .wchat { padding-right: var(--wpanel); transition: padding-right .2s ease; }
+}

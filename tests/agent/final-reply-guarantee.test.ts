@@ -11,6 +11,8 @@ import { streamText } from "ai";
 import {
   buildNoReplyFallback,
   classifyNoReply,
+  describeUsageLimitForChat,
+  humanizeRetryWait,
   needsFinalReplyFallback,
   runWrapUpWithRetry,
   shortErrorForUser,
@@ -181,6 +183,7 @@ describe("buildNoReplyFallback", () => {
     "wrap_up_error",
     "wrap_up_empty",
     "empty_response",
+    "usage_limit",
     "no_text",
   ];
 
@@ -649,5 +652,41 @@ describe("a dropped connection during the wrap-up", () => {
     expect(calls.n).toBe(2);
     expect(result.outcome.kind).toBe("error");
     expect(chunks.some((c) => (c as { type: string }).type === "error")).toBe(false);
+  });
+});
+
+describe("usage limit (ChatGPT free plan, Dec 2026)", () => {
+  const codex = "You have hit your ChatGPT usage limit (free plan). Try again in ~20073 min.";
+  const empty: WrapUpOutcome = { kind: "empty", attempts: 2 };
+
+  it("is classified as a usage limit, not an empty response", () => {
+    expect(
+      classifyNoReply({ yieldedToUser: false, wrapUp: empty, toolCallCount: 0, thinkingText: "", providerError: codex }),
+    ).toBe("usage_limit");
+    expect(
+      classifyNoReply({ yieldedToUser: false, wrapUp: empty, toolCallCount: 0, thinkingText: "" }),
+    ).not.toBe("usage_limit");
+    // A limit hit after tools ran is not this case: the tools' work stands.
+    expect(
+      classifyNoReply({ yieldedToUser: false, wrapUp: empty, toolCallCount: 2, thinkingText: "", providerError: codex }),
+    ).not.toBe("usage_limit");
+  });
+
+  it("says which account, which plan, and when it resets", () => {
+    const note = describeUsageLimitForChat(codex);
+    expect(note).toContain("ChatGPT usage limit (free plan)");
+    expect(note).toContain("about 14 days");
+    expect(note).toMatch(/another model/);
+  });
+
+  it("still reads when the wait is missing", () => {
+    expect(describeUsageLimitForChat("usage limit reached")).toMatch(/usage limit\./);
+  });
+
+  it("humanizes waits", () => {
+    expect(humanizeRetryWait("Try again in ~45 min")).toBe("about 45 minutes");
+    expect(humanizeRetryWait("try again in 3 hours")).toBe("about 3 hours");
+    expect(humanizeRetryWait("try again in 30s")).toBe("about a minute");
+    expect(humanizeRetryWait("nothing here")).toBeUndefined();
   });
 });

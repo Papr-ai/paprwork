@@ -414,6 +414,15 @@ export function useAgent() {
           setWaitingForAgentSlot(chatId, true);
           break;
 
+        case "payer": {
+          // Your sign-in couldn't take this turn and it now runs on Papr credits (chatCreditsFallback).
+          const p = chunk.payload as { payer?: string; why?: "limit" | "plan"; resetsAt?: string };
+          if (p?.payer === "credits") {
+            useChatStore.getState().setChatCredits(chatId, { state: "running", why: p.why ?? "limit", resetsAt: p.resetsAt });
+          }
+          break;
+        }
+
         case "concurrency-acquired":
           setWaitingForAgentSlot(chatId, false);
           break;
@@ -1396,8 +1405,21 @@ export function useAgent() {
         case "error":
           {
             // Handle error
-            const payload = chunk.payload as { error: string; code?: string };
+            const payload = chunk.payload as {
+              error: string;
+              code?: string;
+              credits?: { ask?: boolean; why?: "limit" | "plan"; resetsAt?: string };
+            };
             const rawError = payload.error || "Unknown error";
+            // Papr credits could carry this turn: the composer chip asks before anything is spent.
+            if (payload.credits?.ask) {
+              useChatStore.getState().setChatCredits(chatId, {
+                state: "ask",
+                why: payload.credits.why ?? "limit",
+                resetsAt: payload.credits.resetsAt,
+              });
+              setLastTurnOutcome(chatId, "providerRefused");
+            }
 
             if (requestId) {
               if (rejectedRequestIdsRef.current.has(requestId)) {
@@ -2507,6 +2529,15 @@ export function useAgent() {
           // Gated on the same hidden-continue check, so an auto-continue
           // cannot clear the banner that is meant to be blocking it.
           setNeedsStreamRecovery(chatId, false);
+          // A new message answers an open "Continue on Papr credits?" with "not this one".
+          // Credits in use stay on until the provider resets.
+          {
+            const c = useChatStore.getState().chatStates.get(chatId)?.credits;
+            if (c?.state === "ask") useChatStore.getState().setChatCredits(chatId, undefined);
+            else if (c?.resetsAt && Date.parse(c.resetsAt) <= Date.now()) {
+              useChatStore.getState().setChatCredits(chatId, undefined);
+            }
+          }
         }
 
         setTabStreaming(tabId, true);

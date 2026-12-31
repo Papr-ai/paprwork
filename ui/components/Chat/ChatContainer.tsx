@@ -55,10 +55,12 @@ import {
 } from "../../utils/resolveChatModel";
 import { readIncomingFiles } from "../../utils/chatAttachmentFiles";
 import { shouldRehydrateAfterStoreWipe } from "../../utils/chatStateRecovery";
-import { getUnavailableModelMessage } from "../../utils/modelAvailabilityMessage";
+import { modelUnavailableNotice } from "../../utils/modelAvailabilityMessage";
 import {
   connectionRecoveryNotice,
   describeProviderNotice,
+  creditsAskNotice,
+  onCreditsNotice,
   type ProviderNotice,
 } from "../../utils/providerErrorPresentation";
 import {
@@ -211,11 +213,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     lastTurnOutcome,
     isFinishingWork,
     liveStreamRequestId,
+    chatCredits,
   } = useChatStore(
     useShallow((state) => {
       const cs = state.chatStates.get(chatId);
       return {
         chatState: cs,
+        chatCredits: cs?.credits,
         messages: cs?.messages ?? EMPTY_MESSAGES,
         chatIsLoading: cs?.isLoading ?? false,
         isSending: cs?.isSending ?? false,
@@ -263,6 +267,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     CHAT_MODELS.find((m) => m.id === "gemini-3.8-flash") || CHAT_MODELS[0];
 
   const [selectedModel, setSelectedModel] = useState<AIModel>(fallbackModel);
+  /** Model id whose "can't run" chip the user closed; a different model shows it again. */
+  const [unavailableDismissedFor, setUnavailableDismissedFor] = useState<string | null>(null);
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
   /** Section the inspector lands on when opened from a meter segment. */
   const [contextSection, setContextSection] = useState<string | null>(null);
@@ -312,13 +318,15 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
    * context card ("Subscription" / "Papr credits"). null = your own key or a local model.
    */
   const payer = useMemo<ChatPayer>(() => {
+    // Switched to Papr credits after a limit, until the provider resets.
+    if (chatCredits?.state === "running") return "credits";
     const p = selectedModel.provider;
     if (effectiveAuth === "oauth") return p === "anthropic" ? "anthropic" : "openai";
     if (effectiveAuth === "apiKey") return null;
     if (p === "google" && authStatus.google?.apiKey) return null;
     if ((p === "anthropic" || p === "openai" || p === "openai-codex" || p === "google") && authStatus?.paprProxy) return "credits";
     return null;
-  }, [selectedModel.provider, effectiveAuth, authStatus]);
+  }, [selectedModel.provider, effectiveAuth, authStatus, chatCredits?.state]);
 
   /** A subscription bills the plan; anything else bills per token. */
   const billingMode = useMemo<"metered" | "subscription">(
@@ -893,7 +901,8 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
       }
 
       if (!isModelAvailable(selectedModel)) {
-        setError(getUnavailableModelMessage(selectedModel));
+        // The status chip already says why; sending again brings it back if it was closed.
+        setUnavailableDismissedFor(null);
         return;
       }
 
@@ -1243,6 +1252,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     const modelName = selectedModel?.name;
     const detail = streamRecoveryDetail?.trim();
 
+    // Papr credits outrank the raw limit text: they are what you can do about it.
+    if (chatCredits) {
+      const input = { why: chatCredits.why, provider, modelName, resetsAt: chatCredits.resetsAt };
+      if (chatCredits.state === "ask") return creditsAskNotice(input);
+      if (!error && !needsStreamRecovery) return onCreditsNotice(input);
+    }
+
     if (error) {
       return describeProviderNotice({
         message: error,
@@ -1250,6 +1266,11 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         provider,
         modelName,
       });
+    }
+
+    // Lowest priority: a model that can't run only shows when nothing else is wrong.
+    if (!needsStreamRecovery && !isModelAvailable(selectedModel) && unavailableDismissedFor !== selectedModel.id) {
+      return modelUnavailableNotice(selectedModel);
     }
 
     if (!needsStreamRecovery) return null;
@@ -1283,6 +1304,9 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
     streamRecoveryDetail,
     streamRecoveryReason,
     selectedModel,
+    chatCredits,
+    isModelAvailable,
+    unavailableDismissedFor,
   ]);
 
   /**
@@ -1315,8 +1339,32 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
 
   const handleDismissProviderNotice = useCallback(() => {
     setError(null);
+    setUnavailableDismissedFor(selectedModel?.id ?? null);
     setNeedsStreamRecovery(chatId, false);
-  }, [chatId, setError, setNeedsStreamRecovery]);
+    // Closing the ask is "not now"; closing "On Papr credits" just hides it until next turn.
+    if (useChatStore.getState().chatStates.get(chatId)?.credits?.state === "ask") {
+      useChatStore.getState().setChatCredits(chatId, undefined);
+    }
+  }, [chatId, setError, setNeedsStreamRecovery, selectedModel?.id]);
+
+  /** "Continue on Papr credits": yes for this chat (or always), then retry the refused turn. */
+  const handleCreditsGo = useCallback(async (always: boolean) => {
+    const credits = useChatStore.getState().chatStates.get(chatId)?.credits;
+    const answer = always
+      ? gateway.send("notifications:proxy-consent", { answer: "allow" })
+      : gateway.send("notifications:proxy-consent", { chatId, answer: "once", until: credits?.resetsAt });
+    const r = await answer.catch(() => null);
+    if (!r?.success) return;
+    useChatStore.getState().setChatCredits(chatId, { state: "running", why: credits?.why ?? "limit", resetsAt: credits?.resetsAt });
+    setError(null);
+    await handleResumeStream();
+  }, [chatId, setError, handleResumeStream]);
+
+  /** "Stop using credits" for this chat: back to your sign-in, which waits for its reset. */
+  const handleCreditsStop = useCallback(() => {
+    void gateway.send("notifications:proxy-consent", { chatId, answer: "stop" }).catch(() => undefined);
+    useChatStore.getState().setChatCredits(chatId, undefined);
+  }, [chatId]);
 
   const handleChatDrop = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
@@ -1466,10 +1514,13 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ chatId }): React.R
         billingMode={billingMode}
         planProvider={planProvider}
         payer={payer}
+        switchedToCredits={chatCredits?.state === "running"}
         providerNotice={providerNotice}
         isResumingStream={isResumingStream}
         onResumeStream={() => void handleResumeStream()}
         onDismissProviderNotice={handleDismissProviderNotice}
+        onCreditsGo={(always) => void handleCreditsGo(always)}
+        onCreditsStop={handleCreditsStop}
         contextLead={get.pill}
         contextNotice={get.error}
         appsMenu={<ChatAppsMenu onGet={get.onGet} onOpenApp={openAppInContext} />}

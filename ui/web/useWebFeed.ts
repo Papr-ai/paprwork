@@ -31,6 +31,10 @@ export function buildWebFeed(asks: Ask[], waiting: Waiting[]): FocusFeed {
         when: a.took && a.promisedAt ? `you said ${promiseLabel(a.promisedAt)}` : a.due ? `due ${a.due}` : "" },
     })),
     asks: asks.map((a) => toFeedAsk(a as unknown as Record<string, unknown>)).filter((a) => !a.theirs),
+    // Web has only the server side: asks are the whole Need-you count (no local app / Papr notices, no Later).
+    todayAsks: asks.map((a) => toFeedAsk(a as unknown as Record<string, unknown>)).filter((a) => !a.theirs),
+    count: asks.filter((a) => !toFeedAsk(a as unknown as Record<string, unknown>).theirs).length,
+    total: asks.filter((a) => !toFeedAsk(a as unknown as Record<string, unknown>).theirs).length,
     theirTurn: asks.map((a) => toFeedAsk(a as unknown as Record<string, unknown>)).filter((a) => a.theirs),
     later: [], muted: [], people, avatars: {},
     waiting: waiting.map((w) => ({ ...w, toEmail: (w as { toEmail?: string | null }).toEmail ?? null, promised: w.promisedAt ? promiseLabel(w.promisedAt) : null, late: !!w.promisedAt && Date.parse(w.promisedAt) < Date.now() })),

@@ -1,5 +1,7 @@
 /** User-selected visibility for integration keys. */
 export type IntegrationKeyVaultAudience =
+  /** Only on this device: never pushed to the cloud vault, never restored. */
+  | "device"
   | "user"
   | "members"
   | "namespace"
@@ -9,6 +11,7 @@ export function normalizeIntegrationKeyVaultAudience(
   value?: IntegrationKeyVaultAudience | null,
 ): IntegrationKeyVaultAudience {
   if (
+    value === "device" ||
     value === "namespace" ||
     value === "org" ||
     value === "members"
@@ -50,7 +53,9 @@ export function resolveIntegrationKeyOrganizationId(input: {
   organizationId?: string;
   activeOrganizationId?: string | null;
 }): string {
-  if (input.orgScope === "all" || input.orgScope === undefined) {
+  // New keys default to the org the user is in. Only an explicit "all" goes to
+  // the shared (all orgs) vault, so a key never lands in other orgs by default.
+  if (input.orgScope === "all") {
     return SHARED_ORG_ID;
   }
 

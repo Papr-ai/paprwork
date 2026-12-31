@@ -19,7 +19,7 @@ const CARD_JS = String.raw`
 ${BUILD_VIEW_JS}
 const $ = (id) => document.getElementById(id);
 const host = window.parent;
-let seq = 1, ctx = {}, run = null, flipped = false, timer = 0, full = null;
+let seq = 1, ctx = {}, run = null, flipped = false, timer = 0, full = null, more = false;
 const choice = { other: false, answered: "" };
 const pending = new Map();
 const send = (m) => host.postMessage({ jsonrpc: "2.0", ...m }, "*");
@@ -39,38 +39,47 @@ let drawn = "";
 function render() {
   if (!run) return;
   // Redraw only when the build moved on, so Pen's line doesn't re-animate on every check.
-  const key = JSON.stringify([run.status, run.progress?.rev, run.progress?.say, run.progress?.doing, choice, flipped]);
+  const key = JSON.stringify([run.status, run.progress?.rev, run.progress?.say, run.progress?.doing, choice, flipped, more, run.message]);
   if (key === drawn) { const tab = document.querySelector(".bv-time"); if (tab) tab.textContent = bvElapsed(run); return; }
   drawn = key;
   const app = refOf(run.progress?.app || {});
   const done = run.status === "done";
   $("pc-title").textContent = buildTitle(run);
   bvTile($("pc-tile"), app);
-  $("pc-sub").textContent = done ? (app.published ? "Published · built by Pen" : "Built by Pen")
-    : run.status === "running" ? "Pen is building it in Papr" : run.status === "needs_input" ? (choice.answered ? "Sent to Pen" : "Pick one to keep going") : "Papr build";
+  // Stopped by the person: say so, never "Built by Pen" for a build that didn't finish.
+  const halted = done && run.stopped && !app.published;
+  const made = !!(app.appId || app.published), asking = run.kind === "ask";
+  $("pc-sub").textContent = halted ? "Stopped" : done ? (app.published ? "Published · built by Pen" : made ? "Built by Pen" : asking ? "Answered by Pen" : "From Pen")
+    : run.status === "running" ? (asking ? "Pen is working on it in Papr" : "Pen is building it in Papr") : run.status === "needs_input" ? (choice.answered ? "Sent to Pen" : "Pick one to keep going") : "Papr build";
   const acts = [];
-  if (done) {
-    const made = app.appId || app.published;
+  if (halted) {
+    $("pc-body").innerHTML = '<p class="pc-mu">You stopped Pen. Nothing more will change.</p>';
+    if ((run.progress?.items || []).length) acts.push('<button class="pc-link" data-act="flip">' + (flipped ? "Back" : "What Pen made before stopping") + "</button>");
+    if (flipped) $("pc-body").innerHTML = renderBuild(run, { receipt: true });
+    acts.push('<button class="pc-open" data-act="retry">Start again</button>');
+  } else if (done) {
+    // An app: "ready", Pen's one line, the app live. No app (Ask Pen, or a build that answered instead): Pen's whole answer.
     $("pc-body").innerHTML = flipped ? renderBuild(run, { receipt: true })
-      // "Ready" only when Pen actually made an app; otherwise show Pen's answer (research runs, or a run that stopped early).
-      : (made ? '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready.</p>" : "") +
-        (plain(run.message, made) ? '<p class="pc-mu">' + bvEsc(plain(run.message, made)) + "</p>" : "") +
-        (made && appHtml !== "" ? '<div class="pc-prev" id="pc-prev"></div>' : "");
-    if ((run.progress?.items || []).length) acts.push('<button class="pc-link" data-act="flip">' + (flipped ? "Back to the app" : "How Pen built it") + "</button>");
+      : made ? '<p class="pc-flag"><b>' + bvEsc(app.title || "Your app") + "</b> is ready.</p>" +
+          (plain(run.message, made) ? '<p class="pc-mu">' + bvEsc(plain(run.message, made)) + "</p>" : "") +
+          (appHtml !== "" ? '<div class="pc-prev" id="pc-prev"></div>' : "")
+      : '<div class="bv">' + (bvAnswer(run.message, more) || '<p class="pc-mu">Pen finished.</p>') + "</div>";
+    if ((run.progress?.items || []).length) acts.push('<button class="pc-link" data-act="flip">' + (flipped ? (made ? "Back to the app" : "Back to the answer") : made ? "How Pen built it" : "How Pen did it") + "</button>");
     // Same buttons as the live papr_open_app card: Expand (the app, in this chat) + Open in {app}.
     if (app.title) acts.push('<button class="pc-open pc-solid" data-act="here">Expand</button>');
     if (app.url) acts.push('<button class="pc-open" data-act="open">Open in ' + bvEsc(app.title || "Papr") + "</button>");
   } else {
     $("pc-body").innerHTML = renderBuild(run, { limit: 5, choose: choice });
-    if (run.status === "running") $("pc-note").textContent = "Keep chatting. The app shows up here when it's published.";
+    if (run.status === "running") $("pc-note").textContent = asking ? "Keep chatting. Pen's answer shows up here when it's ready." : "Keep chatting. The app shows up here when it's published.";
     if (run.status === "failed") acts.push('<button class="pc-open" data-act="retry">Try again</button>');
   }
   if (done || run.status !== "running") $("pc-note").textContent = "";
   $("pc-act").innerHTML = acts.join("");
+  bvFit($("pc-body"));
   size();
-  if (done && !flipped && (app.appId || app.published)) showPreview(app); else { unmount(preview); preview = null; }
+  if (done && !halted && !flipped && (app.appId || app.published)) showPreview(app); else { unmount(preview); preview = null; }
 }
-/** Pen's last words as plain text: no markdown, and (once there's an app) no sentence that's just its link. */
+/** Pen's one line under a finished app: no markdown, no sentence that's just its link. */
 function plain(msg, made) {
   let t = String(msg || "").split("\n\n")[0].replace(/\*\*|__|\u0060/g, "");
   if (made) t = t.split(/(?<=[.!?])\s+/).filter((x) => !/https?:\/\//.test(x)).join(" ");
@@ -88,9 +97,12 @@ async function poll() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 setInterval(() => { if (run && run.status === "running") render(); }, 1000);
 document.addEventListener("click", (e) => {
+  // Links in Pen's answer: the card's sandbox can't open tabs itself, so ask the host to.
+  const a = e.target.closest(".bv-md a[href]"); if (a) { e.preventDefault(); link(a.href); return; }
   const b = e.target.closest("[data-act]"); if (!b || !run) return;
   const act = b.dataset.act, app = refOf(run.progress?.app || {});
   if (act === "flip") { flipped = !flipped; render(); }
+  else if (act === "more") { more = !more; render(); }
   else if (act === "open") link(app.url);
   else if (act === "here") expand(app, b);
   else if (act === "retry") ask("Try that Papr build again.");
@@ -128,6 +140,7 @@ function mount(app, html, parent, cls, mode) {
       case "ui/request-display-mode": reply({ mode }); return;
       case "ui/notifications/size-changed": return;
       default:
+        if (m.method === "tools/call" && !ownApp(m.params, app)) { reply(null, "Not available here"); return; }
         if (m.id === undefined) { send({ method: m.method, params: m.params }); return; }
         try { reply(await request(m.method, m.params)); } catch (err) { reply(null, err?.message || err); }
     }
@@ -136,6 +149,11 @@ function mount(app, html, parent, cls, mode) {
   f.srcdoc = html;
   parent.append(f);
   return { frame: f, onMsg, toApp };
+}
+/** A nested app may only call tools for itself: any namespaceId/slug it sends must be its own. */
+function ownApp(params, app) {
+  const a = (params && params.arguments) || {};
+  return (a.namespaceId === undefined || a.namespaceId === app.namespaceId) && (a.slug === undefined || a.slug === app.slug);
 }
 function unmount(m) { if (!m) return; window.removeEventListener("message", m.onMsg); m.frame.remove(); }
 /** The finished card shows the app itself, live, under its name. */

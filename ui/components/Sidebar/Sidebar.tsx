@@ -11,6 +11,7 @@ import { useTabs } from "../../hooks/useTabs";
 import type { TabType } from "../../types/tabs";
 import { FocusPeek, openFocusGoal } from "./FocusPeek";
 import { useNeedsYouCount } from "../../stores/useNeedsYou";
+import { startAskSync } from "../../stores/askStore";
 import { ProfileFooter } from "./ProfileFooter";
 import { RailItem } from "./RailItem";
 import { RailPeek } from "./RailPeek";
@@ -155,6 +156,7 @@ export function Sidebar() {
   const agentName = useAgentName();
   const agentLook = useAgentIdentity((s) => s.look);
   const work = useAgentWork();
+  useEffect(() => { startAskSync(); }, []);
   const needsCount = useNeedsYouCount();
   const needsLabel = needsCount ? ` · ${needsCount} ${needsCount === 1 ? "needs" : "need"} you` : "";
   const workingLabel = `${agentName} is working · ${work.count} ${work.count === 1 ? "chat" : "chats"}`;

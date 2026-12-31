@@ -14,14 +14,22 @@ afterEach(async () => {
 
 const job = (id: string, appIds: string[]) => JSON.stringify({ id, name: "J", type: "python", appIds });
 
+const asked = { userAsked: true };
+
 describe("adoptableJobIds", () => {
+  it("never adopts a job on an automatic pull", async () => {
+    const upstream = new Map([["jobs/j1/job.json", job("j1", ["app1"])]]);
+    expect([...(await adoptableJobIds(dir, "app1", upstream))]).toEqual([]);
+    expect([...(await adoptableJobIds(dir, "app1", upstream, { userAsked: false }))]).toEqual([]);
+  });
+
   it("takes a cloud-made job of this app whose folder is free here", async () => {
     const upstream = new Map([
       ["jobs/j1/job.json", job("j1", ["app1"])],
       ["jobs/j1/main.py", "print(1)"],
       ["index.html", "<p/>"],
     ]);
-    const ids = await adoptableJobIds(dir, "app1", upstream);
+    const ids = await adoptableJobIds(dir, "app1", upstream, asked);
     expect([...ids]).toEqual(["j1"]);
     expect(adoptedJobRealPath(dir, "jobs/j1/main.py", ids)).toBe(path.join(dir, "Jobs", "j1", "main.py"));
     expect(adoptedJobRealPath(dir, "jobs/j1/../x", ids)).toBeNull();
@@ -37,6 +45,6 @@ describe("adoptableJobIds", () => {
       ["jobs/bad/job.json", "{"],
       ["jobs/nodef/main.py", "x"],
     ]);
-    expect([...(await adoptableJobIds(dir, "app1", upstream))]).toEqual([]);
+    expect([...(await adoptableJobIds(dir, "app1", upstream, asked))]).toEqual([]);
   });
 });

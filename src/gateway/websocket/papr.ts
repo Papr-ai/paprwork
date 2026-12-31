@@ -14,7 +14,10 @@ export async function setupPaprHandlers(
   try {
     switch (message.type) {
       case "papr:resume-cloud": {
-        const result = schedulePaprCloudResumeAfterBillingRestore();
+        const payload = (message.payload ?? {}) as { creditsAvailable?: unknown };
+        const result = schedulePaprCloudResumeAfterBillingRestore({
+          creditsAvailable: payload.creditsAvailable === true,
+        });
         sendResponse(ws, {
           id: message.id,
           success: true,

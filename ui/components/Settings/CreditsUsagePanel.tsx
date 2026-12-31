@@ -66,7 +66,7 @@ function AskButtons({ reason, requested }: { reason: string; requested: string[]
   );
 }
 
-export function CreditsUsagePanel({ credits }: { credits: PaprCreditsSummary }) {
+export function CreditsUsagePanel({ credits, note }: { credits: PaprCreditsSummary; note?: string | null }) {
   const { you, org } = credits;
   const blocked = you.state === "blocked";
   const memberNote = !you.seat
@@ -86,6 +86,7 @@ export function CreditsUsagePanel({ credits }: { credits: PaprCreditsSummary }) 
       ) : null}
       <Meter label="Your credits this period" used={you.used} grant={you.seat ? you.grant : 0}
         state={you.state} suffix={memberNote} />
+      {note ? <p className="papr-plan__hint">{note}</p> : null}
       {org && org.seats > 1 ? (
         <Meter label={`Organization (${org.seats} seats)`} used={org.used} grant={org.grant} state={org.state} />
       ) : null}

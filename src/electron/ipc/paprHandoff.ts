@@ -7,6 +7,7 @@
  * The code is the only thing in the link; the session is minted for this Mac on redeem.
  * Pure helpers live here so they're testable without Electron.
  */
+import { memoryBaseUrl } from "../../core/billing/billingContext.js";
 
 const PAPR_SCHEME = (process.env.PAPR_PROFILE || "").trim().toLowerCase() === "dev" ? "papr-dev" : "papr";
 export const HANDOFF_URL_PREFIX = `${PAPR_SCHEME}://auth/handoff`;
@@ -74,13 +75,7 @@ export function parseOpenLink(url: string): HandoffRedeemResult["intent"] | null
   }
 }
 
-export function memoryBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
-  return (
-    env.PAPR_MEMORY_SERVER_URL ??
-    env.PAPR_AI_PROXY_BASE_URL?.replace(/\/v1\/ai\/?$/, "") ??
-    "https://memory.papr.ai"
-  ).replace(/\/$/, "");
-}
+export { memoryBaseUrl };
 
 export class HandoffRedeemError extends Error {}
 

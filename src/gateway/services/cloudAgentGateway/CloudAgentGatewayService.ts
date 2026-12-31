@@ -18,6 +18,7 @@ import { collectAppProposalChanges } from "./appAgentProposal.js";
 import { drainCloudDirectWrites } from "../cloudDirect/cloudDirectWriteLog.js";
 import { drainCloudRunSignInExpired } from "./cloudRunAuthExpiry.js";
 import { appIdsInArgs, readAppMeta } from "./buildCardAppMeta.js";
+import { readPlanState } from "./buildCardPlanState.js";
 import type {
   CloudAgentRunRequest,
   CloudAgentRunResponse,
@@ -332,6 +333,9 @@ export class CloudAgentGatewayService {
             chatId: chunk.chatId,
           };
         }
+        // Build card + memory's resume loop: open steps on Pen's plan as this turn ends.
+        const planState = await readPlanState(chatId);
+        if (planState) yield { ...planState, timestamp: new Date().toISOString(), chatId };
         if (exitCode !== 0 || followUps >= CLOUD_MAX_FOLLOW_UPS) break;
         const started = [...(await helperIds())].filter((id) => !before.has(id));
         if (!started.length) break;

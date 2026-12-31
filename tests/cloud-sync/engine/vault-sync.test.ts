@@ -42,13 +42,14 @@ describe("VaultSyncService", () => {
     expect(pushContent).toContain("/api/cloud/vault/sync");
   });
 
-  it("has pullKeys method that calls /api/cloud/vault/keys", () => {
+  it("has pullKeys method that restores own keys via /api/cloud/vault/pull-own", () => {
     const content = fs.readFileSync(
       path.join(SRC, "src/gateway/services/VaultSyncService.ts"),
       "utf-8",
     );
     expect(content).toMatch(/async pullKeys\(/);
-    expect(content).toContain("/api/cloud/vault/keys");
+    expect(content).toContain("/api/cloud/vault/pull-own");
+    expect(content).toContain("excludeNames: localNames");
   });
 
   it("has onKeyChanged and onKeyDeleted handlers", () => {
@@ -95,7 +96,7 @@ describe("VaultSyncService", () => {
     expect(content).toContain("scheduleDebouncedPushAll");
   });
 
-  it("full sync waits routes once, pushes, then pulls in parallel", () => {
+  it("full sync waits routes once, pushes, restores own keys, then pulls shared", () => {
     const content = fs.readFileSync(
       path.join(SRC, "src/gateway/services/VaultSyncService.ts"),
       "utf-8",
@@ -105,10 +106,14 @@ describe("VaultSyncService", () => {
       content.indexOf("private async ensureGatewayRoutesReady"),
     );
     const pushIdx = block.indexOf("vault:push");
-    const parallelIdx = block.indexOf("Promise.all");
+    const restoreIdx = block.indexOf("vault:restore-own-keys");
+    const sharedIdx = block.indexOf("vault:pull-shared-keys");
     expect(pushIdx).toBeGreaterThan(-1);
-    expect(parallelIdx).toBeGreaterThan(pushIdx);
-    expect(block).toContain("vault:pull-key-names");
+    expect(restoreIdx).toBeGreaterThan(pushIdx);
+    // Not in parallel: the shared write reloads the key file and can drop restored keys.
+    expect(sharedIdx).toBeGreaterThan(restoreIdx);
+    expect(block).not.toContain("Promise.all");
+    expect(block).toContain("vault:restore-own-keys");
     expect(block).toContain("vault:pull-shared-keys");
     expect(block).toContain("skipRoutesReady: true");
   });
@@ -155,6 +160,7 @@ describe("VaultSyncService", () => {
     );
     expect(vaultContent).toContain("shouldPushKeyToCloud");
     expect(mirrorContent).toContain('meta.vaultOrigin !== "shared"');
+    expect(mirrorContent).toContain('meta.vaultAudience !== "device"');
   });
 
   it("getState returns vault status", () => {
@@ -185,17 +191,6 @@ describe("VaultSyncService", () => {
     expect(content).toContain("filterVaultEntriesNeedingPush");
     expect(content).toContain("markVaultPushFingerprints");
     expect(content).toContain("All keys match last push");
-  });
-
-  it("pulls user-scoped vault keys only (not org/namespace catalogs)", () => {
-    const content = fs.readFileSync(
-      path.join(SRC, "src/gateway/services/VaultSyncService.ts"),
-      "utf-8",
-    );
-    expect(content).toContain('fetchVaultKeyNamesForScope(\n        "user"');
-    expect(content).not.toContain("vaultPullScopes");
-    expect(content).not.toContain('scopes.push("namespace")');
-    expect(content).not.toContain('scopes.push("org")');
   });
 
   it("has syncForWorkspaceSwitch for org/namespace changes", () => {
@@ -265,9 +260,9 @@ describe("Vault API models alignment", () => {
     expect(vaultContent).toContain("result.conflicts");
   });
 
-  it("VaultKeyInfo matches server model", () => {
-    expect(vaultContent).toContain("name: string");
-    expect(vaultContent).toContain("syncedAt: string");
+  it("pull-own response carries name, value and share scope", () => {
+    expect(vaultContent).toContain("interface VaultPullOwnKeyResponse");
+    expect(vaultContent).toContain('shareScope: "user" | "namespace" | "org" | "members"');
   });
 });
 

@@ -23,7 +23,7 @@ interface StoredCustomKeyRecord {
   source?: "manual" | "oauth";
   managedBy?: "oauth";
   oauthProvider?: "openai" | "anthropic" | "google";
-  vaultAudience?: "user" | "namespace" | "org";
+  vaultAudience?: "device" | "user" | "members" | "namespace" | "org";
   vaultOrigin?: "local" | "shared";
   sharedShareScope?: "namespace" | "org";
   sharedOwnerUserId?: string;

@@ -2,7 +2,8 @@
  * CustomKeysStorage - Secure storage for custom API keys
  * Uses Electron safeStorage (macOS Keychain / Windows DPAPI)
  *
- * Integration keys default to the shared vault (all organizations). Session/auth tokens stay global.
+ * Integration keys default to the active organization. "All my orgs" (shared vault) is opt-in.
+ * Session/auth tokens stay global.
  */
 
 import fs from "fs/promises";
@@ -79,7 +80,7 @@ export interface CustomKeyInput {
   permission?: "always" | "ask";
   penAccess?: "read" | "ask" | "full";
   clientAccess?: KeyClientAccess;
-  /** Default: all organizations (shared vault). Use "organization" for one org only. */
+  /** Default: the active organization. Use "all" for every org (shared vault). Updates keep the existing scope. */
   orgScope?: IntegrationKeyOrgScope;
   /** Parse org id when orgScope is organization (defaults to active org). */
   organizationId?: string;
@@ -164,8 +165,10 @@ export class CustomKeysStorage {
       throw new Error("organizationId is required");
     }
 
+    // Already active: the in-memory map is the source of truth (this process is the
+    // only writer). Re-reading the file here raced concurrent IPC writes: a list
+    // that reloaded mid-add put the old map back and the next save dropped the key.
     if (this.activeOrganizationId === normalizedOrgId) {
-      await this.loadOrgKeys(normalizedOrgId);
       return;
     }
 
@@ -255,12 +258,25 @@ export class CustomKeysStorage {
     keysFile: string,
     keys: Map<string, CustomKey>,
   ): Promise<void> {
-    const data = Object.fromEntries(keys);
-    const tempFile = `${keysFile}.tmp`;
-    await fs.mkdir(path.dirname(keysFile), { recursive: true });
-    await fs.writeFile(tempFile, JSON.stringify(data, null, 2), "utf-8");
-    await fs.rename(tempFile, keysFile);
+    // Snapshot now, write in order: concurrent IPC requests used to share one .tmp
+    // path, so one rename could fail (ENOENT) or an older snapshot could land last.
+    const json = JSON.stringify(Object.fromEntries(keys), null, 2);
+    const prev = this.fileWrites.get(keysFile) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(async () => {
+      const tempFile = `${keysFile}.${process.pid}.${++this.tmpSeq}.tmp`;
+      await fs.mkdir(path.dirname(keysFile), { recursive: true });
+      await fs.writeFile(tempFile, json, "utf-8");
+      await fs.rename(tempFile, keysFile);
+    });
+    this.fileWrites.set(keysFile, next);
+    try {
+      await next;
+    } finally {
+      if (this.fileWrites.get(keysFile) === next) this.fileWrites.delete(keysFile);
+    }
   }
+  private readonly fileWrites = new Map<string, Promise<void>>();
+  private tmpSeq = 0;
 
   private async loadGlobalKeys(): Promise<void> {
     this.globalKeys = await this.readKeysFile(this.globalKeysFile);
@@ -412,10 +428,6 @@ export class CustomKeysStorage {
       organizationId: input.organizationId,
       activeOrganizationId: this.activeOrganizationId,
     });
-    // No orgScope resolves to the shared vault. Report it as "shared", the
-    // scope findKeyEntryByName gives it back as; reporting "org" made every
-    // update of such a key throw "already exists with a different org scope"
-    // (MCP sign-in saves its OAuth state twice per connect and hit this).
     if (organizationId === CustomKeysStorage.SHARED_ORG_ID) {
       return { scope: "shared", organizationId };
     }
@@ -837,11 +849,9 @@ export class CustomKeysStorage {
   }
 
   async getKeyByName(name: string): Promise<string | null> {
-    let key = this.findKeyByName(name);
-    if (!key && this.activeOrganizationId) {
-      await this.loadOrgKeys(this.activeOrganizationId);
-      key = this.findKeyByName(name);
-    }
+    // No reload-on-miss: the in-memory map is the source of truth (this process is
+    // the only writer). Re-reading the file mid-write brought deleted keys back.
+    const key = this.findKeyByName(name);
     if (!key) return null;
 
     try {
@@ -875,8 +885,14 @@ export class CustomKeysStorage {
 
   async addKey(input: CustomKeyInput): Promise<CustomKey> {
     const now = new Date().toISOString();
-    const target = this.resolveStorageTarget(input);
     let existing = this.findKeyEntryByName(input.name);
+    // An update that doesn't pick a scope keeps the key where it is (e.g. MCP
+    // sign-in re-saving its OAuth state, or set_key changing a value), so an
+    // existing all-orgs key doesn't throw "different org scope" or get moved.
+    const target =
+      input.orgScope === undefined && existing && existing.scope !== "global" && !isPaprPlatformApiKeyName(input.name)
+        ? { scope: existing.scope, organizationId: existing.organizationId }
+        : this.resolveStorageTarget(input);
 
     if (
       existing &&

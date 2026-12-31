@@ -71,6 +71,7 @@ import {
   mergeAppWorkspaceFields,
   readActiveAppWorkspaceScope,
   readAppWorkspaceFieldsFromDisk,
+  repairPulledMetadataWorkspaceScope,
   shouldPruneStrayWorkspaceAppCopy,
   shouldShowAppInMyApps,
   withWorkspaceScope,
@@ -2052,6 +2053,74 @@ export class AppService {
       .catch(() => {
         /* non-fatal */
       });
+  }
+
+  /**
+   * Install one of the user's own published apps that isn't on this computer
+   * (made in Claude, on the web, by cloud Pen or on another computer) under its
+   * own id, so it is the same app, not a copy. Only when the user asks for it
+   * ("In your cloud" in Apps). Returns null when it could not be loaded
+   * (nothing is left behind).
+   */
+  private async alignClonedMetadataScope(
+    appDir: string,
+    scope: ReturnType<typeof readActiveAppWorkspaceScope>,
+  ): Promise<void> {
+    if (!scope) return;
+    const file = path.join(appDir, "metadata.json");
+    const raw = await fs.readFile(file, "utf8").catch(() => null);
+    if (raw === null) return;
+    const repair = repairPulledMetadataWorkspaceScope(raw, withWorkspaceScope({}, scope), scope);
+    if (repair.repaired) await fs.writeFile(file, repair.content, "utf8");
+  }
+
+  async adoptOwnCloudApp(entry: {
+    appId: string;
+    name?: string | null;
+    description?: string | null;
+    icon?: string | null;
+    updatedAt?: string | null;
+  }): Promise<MiniApp | null> {
+    await this.initialize();
+    const id = entry.appId;
+    if (this.apps.has(id)) return this.apps.get(id) ?? null;
+    const userId = getPaprUserId()?.trim();
+    if (!userId) return null;
+    const appDir = path.join(this.appsDir, id);
+    const hadDir = existsSync(appDir);
+    try {
+      const { cloneCatalogAppIntoSandbox } = await import("./cloudAgentGateway/cloudAppCatalog.js");
+      if (!(await cloneCatalogAppIntoSandbox(this.appsDir, id))) return null;
+      const scope = readActiveAppWorkspaceScope();
+      // The cloud lists it in this workspace; its metadata.json may still name
+      // the one it was made in. Disk scope decides what My apps shows, so align
+      // it here (same repair a pull does) or the app installs but stays hidden.
+      await this.alignClonedMetadataScope(appDir, scope);
+      const hints = await this.readMetadataHintsFromAppDir(appDir);
+      const now = new Date().toISOString();
+      const app: MiniApp = {
+        id,
+        title: hints.title ?? entry.name ?? id,
+        description: hints.description ?? entry.description ?? "",
+        type: "app",
+        createdAt: now,
+        updatedAt: hints.updatedAt ?? entry.updatedAt ?? now,
+        ownerUserId: userId,
+        ...(scope ? withWorkspaceScope({}, scope) : {}),
+        ...((hints.icon ?? entry.icon) ? { icon: (hints.icon ?? entry.icon)! } : {}),
+      };
+      this.apps.set(id, app);
+      await this.saveApps();
+      await this.watchApp(id);
+      notifyJobOwnershipChanged(this.paprRootDir);
+      this.broadcastAppListUpdated();
+      return app;
+    } catch (err) {
+      console.warn(`[AppService] Could not bring cloud app ${id} here:`, (err as Error).message);
+      this.apps.delete(id);
+      if (!hadDir) await fs.rm(appDir, { recursive: true, force: true }).catch(() => undefined);
+      return null;
+    }
   }
 
   /**

@@ -16,12 +16,12 @@ describe("customKeysVault", () => {
     ).toBe(SHARED_ORG_ID);
   });
 
-  it("defaults unset org scope to the shared (all orgs) vault", () => {
+  it("defaults unset org scope to the active org, not all orgs", () => {
     expect(
       resolveIntegrationKeyOrganizationId({
         activeOrganizationId: "org-a",
       }),
-    ).toBe(SHARED_ORG_ID);
+    ).toBe("org-a");
   });
 
   it("defaults organization-scoped keys to the active org when explicit", () => {

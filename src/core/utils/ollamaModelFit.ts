@@ -35,6 +35,8 @@ const FLINT_PREFERENCE_ORDER: readonly string[] = ["flint:latest", "flint:40b", 
  * Middle layers are looped at inference (more compute per token, not more RAM). Needs 32GB+.
  */
 export const INKLING_RAM_REQUIREMENTS: Record<string, number> = {
+  "muse-glimmer-1.5:latest": 32,
+  "muse-glimmer-1.5": 32,
   "inkling-2-mini:latest": 32,
   "inkling-2-mini:26b-a5b": 32,
   "inkling-2-mini": 32,

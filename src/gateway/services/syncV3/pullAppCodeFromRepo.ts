@@ -149,11 +149,15 @@ async function resolveLinkedJobRealPaths(
   paprDir: string,
   appId: string,
   upstreamFiles: ReadonlyMap<string, string>,
-): Promise<Map<string, string>> {
+  adoptNewJobs: boolean,
+): Promise<{ paths: Map<string, string>; adoptable: Set<string> }> {
   const out = new Map<string, string>();
   const { ownedRealPathFor } = await import("./collectAppOpFiles.js");
   const { adoptableJobIds, adoptedJobRealPath } = await import("./adoptPulledJobs.js");
-  const adoptable = await adoptableJobIds(paprDir, appId, upstreamFiles);
+  // Jobs new to this computer come down only when the user asked (Get updates,
+  // Install from "In your cloud"), never on an automatic pull: a job made in the
+  // cloud must not land and run here unseen.
+  const adoptable = await adoptableJobIds(paprDir, appId, upstreamFiles, { userAsked: adoptNewJobs });
   for (const repoPath of upstreamFiles.keys()) {
     if (!repoPath.startsWith("jobs/")) continue;
     if (repoPath.split("/").some((part) => part === ".." || part === "")) continue;
@@ -162,7 +166,7 @@ async function resolveLinkedJobRealPaths(
       adoptedJobRealPath(paprDir, repoPath, adoptable);
     if (real) out.set(repoPath, real);
   }
-  return out;
+  return { paths: out, adoptable };
 }
 
 /** The job file as publish reads it (job.json: definition only); null when absent. */
@@ -284,6 +288,8 @@ export async function pullAppCodeFromRepo(
     dryRun?: boolean;
     /** The user confirmed an update that removes more than MASS_DELETE_THRESHOLD files. */
     confirmDeletes?: boolean;
+    /** User-initiated: take jobs new to this computer (they arrive paused). */
+    adoptNewJobs?: boolean;
   },
 ): Promise<PullAppCodeFromRepoResult> {
   const { PhaseTimer } = await import("../../utils/phaseTiming.js");
@@ -442,7 +448,12 @@ export async function pullAppCodeFromRepo(
         () => [],
       );
     }
-    const linkedJobPaths = await resolveLinkedJobRealPaths(getPaprRoot(), trimmed, upstreamFiles);
+    const { paths: linkedJobPaths, adoptable: newJobIds } = await resolveLinkedJobRealPaths(
+      getPaprRoot(),
+      trimmed,
+      upstreamFiles,
+      options.adoptNewJobs === true && !options.dryRun,
+    );
     for (const [repoPath, realPath] of linkedJobPaths) {
       const content = await readLinkedJobFile(repoPath, realPath);
       if (content === null) localFiles.delete(repoPath);
@@ -756,6 +767,12 @@ export async function pullAppCodeFromRepo(
     }
 
     if (jobFilesWritten) {
+      // Jobs new to this computer arrive paused until the user turns them on.
+      if (newJobIds.size > 0) {
+        const { holdJobs } = await import("../jobs/heldJobs.js");
+        await holdJobs(getPaprRoot(), [...newJobIds]);
+        console.log(`[PullAppCode] ${trimmed}: new job(s) from the cloud, paused here: ${[...newJobIds].join(", ")}`);
+      }
       // The scheduler holds jobs in memory: pick up the new definition now.
       try {
         const { getJobsService } = await import("../JobsService.js");

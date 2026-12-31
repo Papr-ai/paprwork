@@ -15,7 +15,9 @@ import { openNoticeOwner } from "../../stores/noticeOs";
 import { appKeyOf, deliverAppNoticeAction } from "../../utils/deliverAppNoticeAction";
 import { ensureSettingsTab } from "../../lib/ensureSettingsTab";
 import { useTabStore } from "../../stores/tabStore";
-import { toFeedAsk, type FeedAsk } from "./page/asks";
+import type { FeedAsk } from "./page/asks";
+import { useAskStore, startAskSync } from "../../stores/askStore";
+import { needsToday } from "../../../src/core/notifications/needsToday";
 import { dueTag } from "../../../src/core/collab/dueTag";
 import { bringBack, closeNotice, muteSource, putOff, reopenNotice, setFocusMode, turnOffType, unmuteSource, useNeedsYou } from "../../stores/useNeedsYou";
 
@@ -49,11 +51,21 @@ function item(n: Notice, reason: string, card: Card | undefined, goal: string | 
 }
 
 function buildFeed(needs: Notice[], reasons: Record<string, string>, later: Notice[], muted: { id: string; until: string | null }[],
-  cards: Record<string, Card>, waiting: Waiting[], goals: Record<string, string | null>, team: Teammate[], asks: FeedAsk[] = []) {
+  cards: Record<string, Card>, waiting: Waiting[], goals: Record<string, string | null>, team: Teammate[], serverAsks: FeedAsk[] | null = null) {
+  // One rule for Pen's badge, Today and Tasks (core/notifications/needsToday): server asks reconciled with local notices.
+  const t = needsToday(needs, later, serverAsks);
+  const asks = serverAsks ?? [];
+  needs = t.needs;
   const people = [...new Set([...peopleOf(waiting, cards), ...asks.map((a) => a.fromName)].filter(Boolean))];
   return {
     /** Every open ask to you where the move is yours, ranked by Pen + Jev (the server's order). */
     asks: asks.filter((a) => !a.theirs),
+    /** Asks for Today: open, your move, not put off with Later. */
+    todayAsks: t.asks,
+    /** Need you today: Pen's badge and Today's "N need you". */
+    count: t.count,
+    /** Need you in total (Tasks): today's plus what you put off with Later. */
+    total: t.total,
     /** Asks to you where you asked them something back: their turn, shown under Waiting on. */
     theirTurn: asks.filter((a) => a.theirs),
     needs: needs.map((n) => item(n, reasons[n.key] ?? "", cards[mentionId(n) ?? ""], goals[n.key])),
@@ -77,17 +89,15 @@ export function useFocusFeed() {
   const [waiting, setWaiting] = useState<Waiting[]>([]);
   const [goals, setGoals] = useState<Record<string, string | null>>({});
   const [team, setTeam] = useState<Teammate[]>([]);
-  const [asks, setAsks] = useState<FeedAsk[]>([]);
-  useEffect(() => { void loadTeammates().then(setTeam).catch(() => {}); }, []);
+  const asks = useAskStore((s) => s.asks);
+  useEffect(() => { startAskSync(); void loadTeammates().then(setTeam).catch(() => {}); }, []);
   const ids = needs.map(mentionId).filter((x): x is string => !!x).join(",");
 
   const loadCard = (itemId: string) => void gateway.send("collab:card", { itemId }).then((r) => {
     const c = r.success ? (r.data as { card: Card | null }).card : null;
     if (c) setCards((m) => ({ ...m, [itemId]: c }));
   }).catch(() => {});
-  const loadAsks = () => void gateway.send("collab:asks", {}).then((r) => {
-    if (r.success) setAsks(((r.data as { asks?: Record<string, unknown>[] }).asks ?? []).map(toFeedAsk));
-  }).catch(() => {});
+  const loadAsks = () => void useAskStore.getState().load();
   const loadWaiting = () => void gateway.send("collab:waiting", {}).then((r) => setWaiting(r.success ? (r.data as { waiting?: Waiting[] }).waiting ?? [] : [])).catch(() => {});
 
   useEffect(() => { ids.split(",").filter(Boolean).forEach(loadCard); }, [ids]);
@@ -114,7 +124,9 @@ export function useFocusFeed() {
     window.addEventListener("gateway-broadcast", on);
     const sw = () => { loadWaiting(); loadAsks(); };
     window.addEventListener("papr-workspace-switch-complete", sw);
-    return () => { window.removeEventListener("gateway-broadcast", on); window.removeEventListener("papr-workspace-switch-complete", sw); };
+    const vis = () => { if (!document.hidden) sw(); };
+    document.addEventListener("visibilitychange", vis);
+    return () => { window.removeEventListener("gateway-broadcast", on); window.removeEventListener("papr-workspace-switch-complete", sw); document.removeEventListener("visibilitychange", vis); };
   }, []);
 
   const feed = useMemo(() => buildFeed(needs, reasons, later, muted, cards, waiting, goals, team, asks), [needs, reasons, later, muted, cards, waiting, goals, team, asks]);

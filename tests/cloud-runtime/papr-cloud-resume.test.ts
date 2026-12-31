@@ -23,3 +23,17 @@ test("restoring access shares existing vault activity", () => {
  expect(schedulePaprCloudResumeAfterBillingRestore()).toEqual({ resumed: true, scheduled: false });
  expect(mocks.schedule).not.toHaveBeenCalled(); expect(isPaprCloudPaused()).toBe(false);
 });
+
+// #1254 / Erik (Dec 20): paid at 4:21 PM, chats skipped Jev + memory until the
+// 10-minute credits-out flag expired at ~4:31. A billing refresh that shows
+// credits must clear it at once.
+test("a billing refresh that shows credits clears the credits-out flag now", async () => {
+ const { setPaprCreditsOut, isPaprCreditsOut } = await import("../../src/core/utils/paprQuota.js");
+ setPaprCreditsOut(true);
+ schedulePaprCloudResumeAfterBillingRestore();
+ expect(isPaprCreditsOut()).toBe(true); // no credits signal: leave it alone
+ schedulePaprCloudResumeAfterBillingRestore({ creditsAvailable: false });
+ expect(isPaprCreditsOut()).toBe(true);
+ schedulePaprCloudResumeAfterBillingRestore({ creditsAvailable: true });
+ expect(isPaprCreditsOut()).toBe(false);
+});

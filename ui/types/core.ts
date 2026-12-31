@@ -51,6 +51,7 @@ export type StreamChunkType =
   | "tool-result"
   | "tool-error"
   | "error"
+  | "payer" // this turn now runs on Papr credits (chatCreditsFallback)
   | "done";
 
 export interface StreamStartPayload {

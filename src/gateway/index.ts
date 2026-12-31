@@ -1171,6 +1171,11 @@ async function startGateway(): Promise<void> {
       }
     });
 
+    // "In your cloud": your apps and jobs that aren't on this computer. Nothing
+    // installs or runs until you choose (cloudNotHere.ts).
+    const { registerCloudNotHereRoutes } = await import("./services/syncV3/cloudNotHereRoutes.js");
+    registerCloudNotHereRoutes(app);
+
     app.post("/api/apps/:appId/sync-from-cloud", async (req, res) => {
       const { PhaseTimer } = await import("./utils/phaseTiming.js");
       try {
@@ -1220,6 +1225,7 @@ async function startGateway(): Promise<void> {
           fileResolutions,
           dryRun: body.dryRun === true,
           confirmDeletes: body.confirmDeletes === true,
+          adoptNewJobs: true,
         });
         timer.mark("pullAppFromCloud");
         if (result.code.skipped && result.code.reason) {

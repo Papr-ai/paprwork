@@ -142,6 +142,11 @@ import {
   type WrapUpOutcome,
   type WrapUpRetryResult,
 } from "./agent/finalReplyGuarantee.js";
+import { isUsageLimitError } from "./agent/providerErrorMessage.js";
+import {
+  MAX_IDENTICAL_FAILED_CALLS,
+  trailingFailedRepeat,
+} from "./agent/toolRepetitionKey.js";
 import { addTurnUsage } from "./agent/turnUsageAccounting.js";
 import { yieldOrReleaseLease } from "./agent/agentStreamConcurrency.js";
 import {
@@ -172,7 +177,7 @@ import {
   readFreshLiveTurn,
   updateLiveTurn,
 } from "./agent/liveTurn.js";
-import { RATE_LIMIT_EXHAUSTED_ERROR_CODE } from "../utils/providerRateLimitRetry.js";
+import { PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE, RATE_LIMIT_EXHAUSTED_ERROR_CODE } from "../utils/providerRateLimitRetry.js";
 import { streamCursorAgentTurn } from "./providers/cursorAgentStream.js";
 import {
   createAssistantStoredMessage,
@@ -1960,7 +1965,10 @@ export class AgentService {
         config.provider,
         config.model,
       );
-      const effectiveMaxTokens = config.maxTokens ?? 16000;
+      const { devOutputCap } = await import("./providers/devOutputCap.js");
+      const devCap = devOutputCap();
+      const effectiveMaxTokens = devCap ?? config.maxTokens ?? 16000;
+      if (devCap) console.warn(`[AgentService] Dev output cap on: ${devCap} tokens per step`);
       // The capped resolver, not the raw arithmetic: correcting the tool-block
       // measurement widens this budget (123,523 -> 173,474 at a 400K cap), and
       // handing a live turn more history than has been validated is a
@@ -2087,6 +2095,23 @@ export class AgentService {
           // Pen asked the person something (ask_user): end the turn and wait for the answer.
           const last = stopOptions.steps[stepCount - 1];
           if (last?.toolCalls?.some((c: any) => c?.toolName === "ask_user")) {
+            return true;
+          }
+
+          // Same call failing back to back with nothing changed: the model is
+          // not reading the error. End the turn; the wrap-up writes the reply.
+          const repeat = trailingFailedRepeat(stopOptions.steps);
+          if (repeat.count >= MAX_IDENTICAL_FAILED_CALLS) {
+            console.warn(
+              `[TurnEnd:ai-sdk] ${JSON.stringify({
+                ts: new Date().toISOString(),
+                chatId,
+                trigger: "repeated_failed_tool_call",
+                toolName: repeat.toolName,
+                repeats: repeat.count,
+                stepCount,
+              })}`,
+            );
             return true;
           }
 
@@ -2225,6 +2250,8 @@ export class AgentService {
 
         onStepFinish: async (step: StepResult<any>) => {
           cumulativeSteps++;
+          // AI SDK route: the pi-ai loop records its own finish reason (recordLoopEnd).
+          if (step.finishReason) turnMetrics.modelFinishReason = String(step.finishReason);
           // Published before the usage guard below: a provider that reports no
           // usage still ran a step, and the step count is the one number the
           // meter can always honestly show.
@@ -2718,6 +2745,8 @@ export class AgentService {
           apiKey: token,
           sessionId,
           signal: abortController.signal,
+          // Dev gateway only (PAPR_DEV_MAX_OUTPUT_TOKENS): pi-ai otherwise uses min(model max, 32K).
+          ...(devCap ? { maxTokens: devCap } : {}),
           reasoning: reasoningLevel,
           ...(usePiAiAnthropic
             ? {
@@ -3049,6 +3078,29 @@ export class AgentService {
           const errorText =
             typeof errorPayload?.error === "string" ? errorPayload.error : "";
           if (errorText) turnError = errorText.slice(0, 300);
+          // Your sign-in hit its limit: API key, or Papr credits once you've said yes (chatCreditsFallback).
+          if (
+            errorPayload?.code === PROVIDER_QUOTA_EXHAUSTED_ERROR_CODE &&
+            !producedOutput &&
+            !options?._isAuthFallbackRetry &&
+            config.authType === "oauth"
+          ) {
+            const { chatCreditsFallback } = await import("./agent/chatCreditsFallback.js");
+            const fb = await chatCreditsFallback({ chatId, provider: config.provider, why: "limit", errorText });
+            if (fb?.kind === "retry") {
+              console.warn(`[AgentService] Sign-in limit — retrying on ${fb.usePaprProxy ? "Papr credits" : "API key"}. chatId=${chatId}`);
+              authFallbackConfig = {
+                ...config,
+                provider: config.provider === "openai-codex" ? "openai" : config.provider,
+                apiKey: fb.apiKey, authType: fb.authType, usePaprProxy: fb.usePaprProxy,
+              };
+              if (fb.usePaprProxy) yield payerChunk(chatId, "limit", fb.resetsAt);
+              break;
+            }
+            if (fb?.kind === "ask") {
+              next.value.payload = { ...errorPayload, credits: { ask: true, why: "limit", resetsAt: fb.resetsAt } } as ErrorPayload;
+            }
+          }
           if (errorPayload?.code === RATE_LIMIT_EXHAUSTED_ERROR_CODE) {
             rateLimitExhausted = true;
             yield next.value;
@@ -3071,13 +3123,14 @@ export class AgentService {
               "../utils/chatgptPlan.js"
             );
             if (isChatGptModelUnsupported(errorText)) {
-              const { resolveOAuthRateLimitRetryCredentials } = await import(
-                "../utils/resolveJobSessionAuth.js"
-              );
-              const retry = await resolveOAuthRateLimitRetryCredentials(
-                config.provider,
-                config.model,
-              );
+              // Chat asks before spending Papr credits (chatCreditsFallback), same as a limit.
+              const { chatCreditsFallback } = await import("./agent/chatCreditsFallback.js");
+              const fb = await chatCreditsFallback({ chatId, provider: config.provider, why: "plan", errorText });
+              if (fb?.kind === "ask") {
+                next.value.payload = { ...errorPayload, error: errorText, credits: { ask: true, why: "plan" } } as ErrorPayload;
+              }
+              const retry = fb?.kind === "retry" ? fb : null;
+              if (retry?.usePaprProxy) yield payerChunk(chatId, "plan");
               if (retry) {
                 console.warn(
                   `[AgentService] ChatGPT plan refused ${config.model} — retrying via ` +
@@ -3694,8 +3747,12 @@ export class AgentService {
         !abortController.signal.aborted;
       turnMetrics.emptyCompletion = isEmpty;
 
+      // A usage limit is not an empty reply: retrying hits the same limit and
+      // hides the reason. Say so instead (finalReplyGuarantee: usage_limit).
+      const hitUsageLimit = isUsageLimitError({ message: turnError });
       if (
         isEmpty &&
+        !hitUsageLimit &&
         !options?._isSilentRetry &&
         !options?._isContextCompressRetry
       ) {
@@ -3761,13 +3818,18 @@ export class AgentService {
           wrapUp: wrapUpOutcome,
           toolCallCount: toolCalls.length,
           thinkingText,
+          providerError: turnError,
         });
         const { pendingSteps } = await this.loadPendingPlanState(chatId);
         const note = buildNoReplyFallback({
           reason,
           toolNames: toolCalls.map((call) => call.toolName),
           errorMessage:
-            wrapUpOutcome.kind === "error" ? wrapUpOutcome.message : undefined,
+            reason === "usage_limit"
+              ? turnError
+              : wrapUpOutcome.kind === "error"
+                ? wrapUpOutcome.message
+                : undefined,
           pendingPlanSteps: pendingSteps,
         });
         console.warn(
@@ -3863,7 +3925,12 @@ export class AgentService {
       yield {
         type: "done",
         chatId,
-        payload: { finalMessage: assistantMsg },
+        // cutOff: the last model step hit the output limit. Cloud runs (memory agent_runs) use it to
+        // resume or pause a build instead of treating Pen's last narration as the answer (#947).
+        payload: {
+          finalMessage: assistantMsg,
+          ...(turnMetrics.modelFinishReason === "length" ? { cutOff: true } : {}),
+        },
         timestamp: new Date().toISOString(),
       } as StreamChunk & { chatId: string };
 
@@ -6320,4 +6387,14 @@ export async function initializeAgentService(config: {
   const service = getAgentService();
   await service.initialize(config);
   return service;
+}
+
+/** Tells the composer this turn now runs on Papr credits (model pill + chip). */
+function payerChunk(chatId: string, why: "limit" | "plan", resetsAt?: string): StreamChunk & { chatId: string } {
+  return {
+    type: "payer",
+    chatId,
+    payload: { payer: "credits", why, ...(resetsAt ? { resetsAt } : {}) },
+    timestamp: new Date().toISOString(),
+  } as StreamChunk & { chatId: string };
 }
