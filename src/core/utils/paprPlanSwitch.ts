@@ -18,6 +18,8 @@ export function hasPaidCreditsPlan(plan: string | null | undefined): plan is Pap
 /** One line for the Billing screen after a switch. Mirrors the Team tab wording. */
 export function planSwitchMessage(plan: PaprCreditPlanId, result: SetBuilderResult | undefined): string {
   const name = creditsPlanName(plan);
+  // A downgrade waits for renewal whether or not Stripe answered; say that first.
+  if (result?.when === "period_end") return `You move to ${name} at renewal.`;
   if (result?.seats?.error) return `You're on ${name}. Billing will catch up within the hour.`;
-  return result?.when === "period_end" ? `You move to ${name} at renewal.` : `You're now on ${name}.`;
+  return `You're now on ${name}.`;
 }

@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import {
-  describeSeatChange, formatCredits, PAYG, type BuildersView, type MemberRequest,
+  describeSeatChange, formatCredits, PAYG, planLabel, type BuildersView, type MemberRequest,
 } from "../../../src/core/utils/paprCreditSeats";
 import { USD_PER_CREDIT } from "../../../src/core/types/paprCreditPlans";
 
@@ -23,6 +23,8 @@ export function MemberRequestsCard(props: { names: Record<string, string>; onCha
   const [error, setError] = useState<string | null>(null);
   const [caps, setCaps] = useState<Record<string, string>>({});
   const [orgCap, setOrgCap] = useState("");
+  // Seat requests: the plan the admin picks for them (defaults to the org's plan).
+  const [plans, setPlans] = useState<Record<string, string>>({});
 
   const load = async () => {
     const r = await window.electronAPI.papr.getBuilderSeats();
@@ -39,16 +41,17 @@ export function MemberRequestsCard(props: { names: Record<string, string>; onCha
     await load(); props.onChanged?.();
   };
   const name = (u: string) => props.names[u] ?? "A member";
-  const seatPrice = view.plan ? describeSeatChange(view, PAYG, view.plan) : null;
+  const planFor = (u: string) => plans[u] ?? view.plan ?? view.planOptions?.[0]?.key ?? null;
+  const seatChange = (u: string) => { const k = planFor(u); return k ? describeSeatChange(view, PAYG, k) : null; };
   const decide = (q: MemberRequest, approve: boolean) => run(`${q.userId}:${q.kind}`, () =>
     window.electronAPI.papr.decideMemberRequest({
       userId: q.userId, kind: q.kind, approve,
       capCredits: approve && q.kind === "limit" ? toCredits(caps[q.userId] ?? toUsd(q.suggestedCapCredits ?? 0)) : undefined,
-      plan: approve && q.kind === "seat" ? view.plan ?? undefined : undefined,
+      plan: approve && q.kind === "seat" ? planFor(q.userId) ?? undefined : undefined,
     }));
   const requests = view.memberRequests ?? [];
   const policy = view.memberPolicy ?? "auto";
-  const prorated = (seatPrice?.summary.match(/\$\d+/)?.[0]) ?? null;
+  const price = (u: string) => (seatChange(u)?.summary.match(/\$\d+/)?.[0]) ?? null;
 
   return (
     <div className="papr-plan__members">
@@ -63,13 +66,20 @@ export function MemberRequestsCard(props: { names: Record<string, string>; onCha
             const usd = caps[q.userId] ?? toUsd(q.suggestedCapCredits ?? 0);
             return <MoneyInput label="New monthly limit in dollars" usd={usd} onChange={(v) => setCaps({ ...caps, [q.userId]: v })} />;
           })()}
+          {q.kind === "seat" && (view.planOptions?.length ?? 0) > 1 && (
+            <select className="papr-plan__select" aria-label={`Plan for ${name(q.userId)}`} disabled={busy !== null}
+              value={planFor(q.userId) ?? ""} onChange={(e) => setPlans({ ...plans, [q.userId]: e.target.value })}>
+              {view.planOptions!.map((o) => <option key={o.key} value={o.key}>{planLabel(view, o.key)}</option>)}
+            </select>
+          )}
           <button type="button" className="papr-plan__secondary-btn" disabled={busy !== null} onClick={() => void decide(q, false)}>Decline</button>
           <button type="button" className="papr-plan__primary-btn" disabled={busy !== null} onClick={() => void decide(q, true)}>
-            {q.kind === "seat" ? `Approve${prorated ? ` · ${prorated}/mo` : ""}` : "Approve"}
+            {q.kind === "seat" ? `Approve${price(q.userId) ? ` · ${price(q.userId)}/mo` : ""}` : "Approve"}
           </button>
         </div>
       ))}
-      {requests.some((q) => q.kind === "seat") && seatPrice && <p className="papr-plan__hint">{seatPrice.summary}</p>}
+      {requests.filter((q) => q.kind === "seat").slice(0, 1).map((q) => seatChange(q.userId) &&
+        <p key="seat-hint" className="papr-plan__hint">{seatChange(q.userId)!.summary}</p>)}
       <label className="papr-plan__member-row">
         <span>Members can use credits</span>
         <select className="papr-plan__select" value={policy} disabled={busy !== null}
