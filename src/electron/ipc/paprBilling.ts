@@ -15,6 +15,7 @@ import {
   type PaprPlanTrack,
 } from "../../core/types/paprCreditPlans.js";
 import { countSeatHolders, fetchWorkspaceMembers } from "../../core/utils/paprWorkspaceTeam.js";
+import { hasPaidCreditsPlan, planSwitchMessage } from "../../core/utils/paprPlanSwitch.js";
 import { PAPR_USAGE_URL } from "../../core/utils/paprQuota.js";
 import {
   decideMemberRequest,
@@ -206,6 +207,13 @@ export function registerPaprBillingHandlers(deps: {
           throw new Error("Only the workspace owner can change plans.");
         }
         const profile = requireLoggedInProfile(deps.settingsStorage);
+        // Already paying for a credits plan: checkout refuses existing subscribers and the
+        // Stripe portal can't change plans, so switch this person's seat, like Settings → Team.
+        if (hasPaidCreditsPlan(summary.credits?.plan)) {
+          const result = await setBuilder(memoryBaseUrl(), profile.sessionToken!, profile.userId!, true, undefined, input.plan);
+          invalidatePlanSummaryCache();
+          return { success: true, switched: true, message: planSwitchMessage(input.plan, result) };
+        }
         // Individual = one person. Team = one seat per builder; members pay per credit
         // (matches the memory server's seat sync, which would correct the count anyway).
         const seats = input.track === "individual"
